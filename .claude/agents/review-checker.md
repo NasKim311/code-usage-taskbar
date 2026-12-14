@@ -36,7 +36,7 @@ reviewer와 같은 검토 기준을 쓴다. 설계서 `docs/superpowers/specs/20
 
 1. `CLAUDE.md`, 설계서, 해당 작업 항목(`docs/superpowers/plans/`의 해당 단계)을 읽는다.
 2. 메인 세션이 넘겨준 reviewer 보고를 지적별로 나눈다.
-3. 지적마다 해당 위치의 코드, 설계서 문장, 필요하면 빌드·테스트 결과(`build.cmd`, `dist\tests.exe`. Git Bash에서는 `cmd //c build.cmd`)로 확인한다. PowerShell은 쓰지 않는다. 빌드 결과물 말고는 파일을 만들거나 고치지 않는다.
+3. 지적마다 해당 위치의 코드, 설계서 문장, 필요하면 빌드·테스트 결과(`build.cmd`, `dist\tests.exe`. Git Bash에서는 `cmd //c .\\build.cmd`)로 확인한다. PowerShell은 쓰지 않는다. 빌드 결과물 말고는 파일을 만들거나 고치지 않는다.
 
 ## 보고 형식 (한국어)
 

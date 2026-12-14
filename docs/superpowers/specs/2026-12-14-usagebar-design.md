@@ -4,6 +4,7 @@
 - 상태: 시작 전 검토 결정 반영 완료. 16장 미정 사항 결정 대기
 - 보완: 2026-12-14 — 모든 모니터 표시(7.4), 겹침 방지 위치 규칙(7.2), UI 레이아웃 A·색상 2번 확정(6.1, 6.3), 개발 구조 C# 유지 확정(14장), 작업 방식 추가(15장)
 - 추가 결정: 2026-12-14 — 커밋 메시지 꼬리 줄 금지(15장), 자동 실행 기본값(6.6), 지원 OS(1장), 백업 보관(2장, 5.1), `/login` 계정 전환 대응(4.2, 6.5)
+- 구현 계획 확인 사항 결정: 2026-12-14 — 빌드 명령 보완(11.1), 형식이 틀린 창 처리(4.1), 추정값 색·오래됨 표시 범위(6.3, 8장), 툴팁 세부 문구(6.2, 6.4), 자동 실행 재활성화(10장)
 - 시작 전 검토 반영: 2026-12-14 — 검토 27개 항목을 추천안대로 결정. statusline 실행 셸 Git Bash 한정(1장, 5.1), usage.json 병합 규칙(4.2), 브리지 규칙(4.3), exe 삭제에 대비한 연결 형식·해제 방식(5장), 높이 기준·압축형 B 축소·치수(6.1, 7.2.2), 표기·상태 규칙(6.2, 6.3, 8장), 메뉴·첫 실행(6.5, 6.6), 설정 정리(9장), 빌드 명령(11.1), 테스트·검증 항목(12장, 13장), 작업 방식 보완(15장), 미정 사항(16장)
 
 ## 1. 목표
@@ -131,6 +132,7 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
 - `used_percentage`는 0~100이고 소수일 수 있다(문서 예시 `23.5`). `resets_at`은 Unix 초.
 - `rate_limits`는 claude.ai Pro·Max·Ultra 구독자(또는 한도를 둔 Claude apps 게이트웨이 사용자)에게만, 그것도 세션의 첫 API 응답 뒤에만 들어온다. statusline은 세션 시작 때도 실행되므로 첫 실행에는 보통 없다.
 - 창(`five_hour`, `seven_day`)은 따로따로 빠질 수 있고, `resets_at`이 지난 창은 Claude Code가 입력에서 뺀다.
+- 형식이 틀린 창(`resets_at`이 없음, 값이 숫자가 아님, 음수)은 입력에 없는 것으로 처리한다. 5시간·7일 창이 하나도 없는 `rate_limits`(예: `spend_limit`만 있음)는 `rate_limits`가 없는 것과 같이 처리한다(2026-12-14 결정).
 - `spend_limit` 등 그 밖의 필드는 읽지 않는다(범위 밖).
 - 입력에 계정을 구분할 값이 있는지는 확인되지 않았다(13장 검증 7).
 - 각 세션은 그 세션의 마지막 응답 때 값을 넘긴다. 쉬던 세션은 오래된 값을 넘길 수 있다(`refreshInterval`을 설정하면 최소 1초 간격으로 실행).
@@ -264,7 +266,7 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
 | 24시간 이상 | `3d4h` (시간은 두 자리로 채우지 않음: `5d2h`) |
 | 초기화 시각 경과 / 정보 없음 | `—` |
 
-- 툴팁의 "(1시간 20분 후)"도 같은 규칙(내림)을 쓴다.
+- 툴팁의 "(1시간 20분 후)"도 같은 규칙(내림)을 쓰고, 0인 뒤 단위는 생략한다("1시간 후", "3일 후"). 1분 미만은 "(1분 안에)", 영어는 "(in <1m)".
 
 ### 6.3 색상 단계 (임계값만 config로 변경 가능)
 
@@ -275,7 +277,7 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
 | 50% 미만 | 파랑 `#58A6FF` | 파랑 `#0969DA` |
 | 50% 이상 80% 미만 | 호박 `#E3B341` | 호박 `#9A6700` |
 | 80% 이상 | 빨강 `#FF6A69` | 빨강 `#CF222E` |
-| 오래된 데이터·추정값 | 회색 `#8B949E` | 회색 `#6E7781` |
+| 추정값(초기화 시각 경과, 8장) | 회색 `#8B949E` | 회색 `#6E7781` |
 
 - 막대 바탕(빈 부분): 다크 `rgba(255,255,255,0.18)`, 라이트 `rgba(0,0,0,0.12)`.
 - 표시 사용률은 `used_percentage`를 내림한 정수다(실제로 다 썼을 때만 100%). 색 단계도 이 정수로 판정한다(예: 79.6 → `79%`, 호박).
@@ -299,7 +301,8 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
 Last updated: 3 min ago
 ```
 
-- 상태별 툴팁 문구는 8장.
+- "마지막 갱신"은 1분 미만 "방금", 1시간 미만 "N분 전", 하루 미만 "N시간 전", 그 이상 "N일 전"(영어 "just now", "N min ago", "N h ago", "N d ago").
+- 상태별 툴팁 문구는 8장. 영어 문구 전체는 `src/Localization.cs`(구현 계획 C4의 초안)를 따른다.
 
 ### 6.5 우클릭 메뉴
 
@@ -400,7 +403,7 @@ Last updated: 3 min ago
 | 정상 | `5h 81% · 1h20m`, 막대 단계 색 | `5h 81%  7d 59%`, 사용률 단계 색 | 막대 단계 색 + `81` `59` | 6.4 |
 | 한쪽 창만 값 없음 (`null`) | 그 줄만 `--`, 막대 비움 | 그 묶음만 `--` | 그쪽만 `--` | 그 줄 "정보 없음" |
 | 해당 창의 `resets_at` 경과 (추정값) | 그 줄 `0% · —`, 그 줄 글자 회색, 막대 비움 | 그 묶음 `0%` 회색 | 그쪽 `0` 회색, 막대 비움 | 그 줄 "초기화됨 (다음 응답 때 갱신)" |
-| 갱신 후 `staleMinutes` 경과 | 값 그대로, 전체 50% 불투명 | 같음 | 같음 | 마지막 갱신 시각 |
+| 갱신 후 `staleMinutes` 경과 (사용량 값이 있을 때만. N/A·값 없음은 흐리게 하지 않음) | 값 그대로, 전체 50% 불투명 | 같음 | 같음 | 마지막 갱신 시각 |
 | usage.json 손상 | 직전 정상 값 유지, error.log 기록 | 같음 | 같음 | 직전 값 기준 |
 | 경로 불일치 (5.3) | 값은 위 규칙대로 | 같음 | 같음 | "다시 연결 필요" 줄 추가 |
 
@@ -435,7 +438,7 @@ Last updated: 3 min ago
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`의 `UsageBar` 값에 `"<exe 경로>"` 등록/삭제. 관리자 권한·PowerShell 불필요.
 
 - 첫 실행 때는 안내 창의 체크박스(기본 체크)로 정한다(6.6). 그 뒤에는 우클릭 메뉴로 켜고 끈다.
-- 작업 관리자에서 '사용 안 함'으로 바꾼 상태는 메뉴 체크에 반영한다(6.5).
+- 작업 관리자에서 '사용 안 함'으로 바꾼 상태는 메뉴 체크에 반영한다(6.5). 그 상태에서 자동 실행을 켜면 '사용'으로도 되돌린다(`StartupApproved\Run` 값 첫 바이트 02). 그러지 않으면 켜도 실제로 시작되지 않는다.
 
 ## 11. 빌드·배포
 
@@ -445,13 +448,17 @@ Last updated: 3 min ago
 
 ```
 %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe
-  /target:winexe /optimize+ /win32manifest:app.manifest /win32icon:assets\app.ico
+  /target:winexe /optimize+ /utf8output /codepage:65001
+  /win32manifest:app.manifest /win32icon:assets\app.ico
   /lib:%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\WPF
-  /r:System.Web.Extensions.dll /r:UIAutomationClient.dll /r:UIAutomationTypes.dll
+  /r:System.Web.Extensions.dll /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /r:WindowsBase.dll
   /out:dist\UsageBar.exe src\*.cs
 ```
 
 - `UIAutomationClient.dll`·`UIAutomationTypes.dll`은 `WPF` 하위 폴더에 있어 `/lib`가 없으면 `CS0006`(메타데이터 파일을 찾을 수 없음)으로 실패한다(2026-12-14 실측).
+- UIA 요소 사각형 형식(`System.Windows.Rect`)이 `WindowsBase.dll`에 있어 `/r:WindowsBase.dll`이 없으면 `CS0012`로 실패한다(2026-12-14 실측).
+- 소스는 UTF-8이고 `/codepage:65001`로 읽는다(한글 문자열이 CP949로 읽히지 않게). `/utf8output`은 컴파일러 메시지를 UTF-8로 낸다.
+- `assets\app.ico`가 없으면 `/win32icon`을 빼고 빌드한다(16장 5번이 정해지기 전에도 빌드되게).
 - `tests.exe`는 `/target:exe`로 `src\*.cs`(Program.cs 제외)와 `tests\*.cs`를 함께 빌드한다.
 - 결과물: `dist\UsageBar.exe` 단일 파일(수백 KB), 런타임은 Windows 10/11 기본 내장 .NET Framework 4.8.
 - 앱 아이콘(`assets\app.ico`)은 16장.
