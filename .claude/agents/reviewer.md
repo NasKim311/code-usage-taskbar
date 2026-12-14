@@ -31,7 +31,7 @@ effort: high
 1. `CLAUDE.md`와 설계서를 읽는다.
 2. 메인 세션이 알려준 작업 항목(`docs/superpowers/plans/`의 해당 단계)을 읽고, 그 범위를 벗어난 변경이 있는지 본다.
 3. 바뀐 내용을 모은다. 커밋은 Nas가 직접 하므로 마지막 커밋 이후의 변경이 이번 작업분이다: `git status`, `git diff HEAD`, 추적되지 않은 새 파일. 메인 세션이 범위를 따로 알려주면 그것을 따른다.
-4. 빌드·테스트할 수 있으면 실행해 근거로 쓴다(`build.cmd`, `dist\tests.exe`. Git Bash에서는 `cmd //c build.cmd`). PowerShell은 쓰지 않는다. 빌드 결과물 말고는 파일을 만들거나 고치지 않는다.
+4. 빌드·테스트할 수 있으면 실행해 근거로 쓴다(`build.cmd`, `dist\tests.exe`. Git Bash에서는 `cmd //c .\\build.cmd`). PowerShell은 쓰지 않는다. 빌드 결과물 말고는 파일을 만들거나 고치지 않는다.
 5. 지적마다 실제 코드와 설계서 문장으로 확인한다. 확인하지 못한 것은 추정이라고 밝힌다.
 
 ## 보고 형식 (한국어)
