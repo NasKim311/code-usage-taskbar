@@ -3,6 +3,7 @@
 - 작성일: 2026-12-14
 - 상태: 시작 전 검토 결정 반영 완료. 16장 미정 사항 결정 대기
 - 보완: 2026-12-14 — 모든 모니터 표시(7.4), 겹침 방지 위치 규칙(7.2), UI 레이아웃 A·색상 2번 확정(6.1, 6.3), 개발 구조 C# 유지 확정(14장), 작업 방식 추가(15장)
+- 추가 결정: 2026-12-14 — 커밋 메시지 꼬리 줄 금지(15장), 자동 실행 기본값(6.6), 지원 OS(1장), 백업 보관(2장, 5.1), `/login` 계정 전환 대응(4.2, 6.5)
 - 시작 전 검토 반영: 2026-12-14 — 검토 27개 항목을 추천안대로 결정. statusline 실행 셸 Git Bash 한정(1장, 5.1), usage.json 병합 규칙(4.2), 브리지 규칙(4.3), exe 삭제에 대비한 연결 형식·해제 방식(5장), 높이 기준·압축형 B 축소·치수(6.1, 7.2.2), 표기·상태 규칙(6.2, 6.3, 8장), 메뉴·첫 실행(6.5, 6.6), 설정 정리(9장), 빌드 명령(11.1), 테스트·검증 항목(12장, 13장), 작업 방식 보완(15장), 미정 사항(16장)
 
 ## 1. 목표
@@ -23,15 +24,17 @@ GitHub로 공개 배포하며, PowerShell이 차단된 사내망에서도 빌드
 | 배포 | GitHub 공개 배포 (MIT 라이선스) |
 | 기술 | C# 5 + Windows 기본 내장 .NET Framework 4.8 `csc.exe` (SDK·PowerShell 불필요). React 기반과 비교 후 유지 확정(2026-12-14, 14장) |
 | 이름 | UsageBar for Claude Code (`UsageBar.exe`) |
+| 지원 OS | Windows 10 22H2, Windows 11 22H2 이상, 64비트(x64). 쓰는 API만 보면 Windows 10 1703부터 되지만 테스트할 수 있는 버전까지만 지원한다 |
 
 ### 범위 밖 (v1)
 
 - 세로 작업표시줄(Windows 10 좌/우 배치) 표시 — v1은 그 작업표시줄에서 숨긴다(7.2.2)
 - Git Bash가 없어 Claude Code가 statusline을 PowerShell로 실행하는 환경(5.1)
+- Windows 10 22H2·Windows 11 22H2보다 오래된 Windows, ARM64
 - WSL·원격(SSH 등)에서 실행하는 Claude Code
 - `rate_limits`의 5시간·7일 외 항목(`spend_limit` 등 게이트웨이 한도)
 - 시안 C·D, 사용자가 레이아웃을 고르는 기능(6.1)
-- 여러 Claude 계정 동시 표시
+- 여러 Claude 계정 동시 표시(계정마다 `CLAUDE_CONFIG_DIR`을 따로 두고 함께 쓰는 경우 포함)
 - 토큰 수·비용 집계(JSONL 파싱), OAuth 사용량 API 호출
 - 자동 업데이트, 설치 프로그램(MSI 등), 코드 서명
 
@@ -40,6 +43,7 @@ GitHub로 공개 배포하며, PowerShell이 차단된 사내망에서도 빌드
 - 프로젝트 설정(`.claude/settings.json`, `.claude/settings.local.json`)이나 관리 설정에 `statusLine`이 있으면 사용자 설정보다 우선한다(공식 문서의 설정 우선순위). 그 프로젝트에서 작업하는 동안은 사용량이 갱신되지 않는다.
 - claude.ai 웹·앱 사용량도 같은 한도에 포함되지만, Claude Code가 다음 응답을 받을 때 반영된다.
 - IDE 확장·데스크톱 앱에서 statusline이 실행되는지는 공식 문서에 없다. 터미널 CLI 기준으로 안내한다.
+- 같은 설정 폴더에서 `/login`으로 계정을 바꾸면 이전 계정 값이 남아 새 계정 값이 반영되지 않거나 섞일 수 있다(4.2). 계정을 바꾼 뒤 우클릭 메뉴의 "표시 초기화"를 누른다.
 - `CLAUDE_CONFIG_DIR`를 셸 프로필에만 설정했다면 UsageBar(로그인 때 환경변수만 봄)는 그 값을 모른다. 연결 확인 창의 대상 경로를 보고 판단한다(5.1).
 
 ## 2. 정책·보안 원칙
@@ -48,7 +52,7 @@ GitHub로 공개 배포하며, PowerShell이 차단된 사내망에서도 빌드
    문서화되지 않은 API 호출, `.credentials.json` 등 자격 증명 파일 접근은 하지 않는다.
 2. **네트워크 통신 없음**: 프로그램은 어떤 외부 통신도 하지 않는다. (사내망 보안 심사 용이)
 3. **최소 저장**: statusline 입력 중 `rate_limits`의 5시간·7일 값과 갱신 시각만 저장한다. 경로·세션명·비용 등은 저장하지 않는다. error.log에도 입력 원문을 남기지 않는다(예외는 종류와 발생 위치만 기록, 4.3).
-4. **사용자 설정 보호**: `settings.json` 수정 전 반드시 백업(`%LOCALAPPDATA%\UsageBar\backups`, 최근 N개 보관 — N은 16장)하고, 해제 시 원래 값으로 되돌린다.
+4. **사용자 설정 보호**: `settings.json` 수정 전 반드시 백업(`%LOCALAPPDATA%\UsageBar\backups`. 처음 연결하기 전의 원본 1개는 영구 보관, 그 뒤 백업은 최근 10개)하고, 해제 시 원래 값으로 되돌린다.
 5. **상표**: "for Claude Code" 형태의 설명적 사용만 하고, Anthropic 로고·아이콘은 쓰지 않는다.
    README에 "Anthropic과 무관한 비공식 프로그램" 고지를 넣는다.
 
@@ -79,7 +83,7 @@ UsageBar.exe (인자 없음)  ─ 작업표시줄마다 미니 창 1개 (주 + �
 |---|---|
 | `%LOCALAPPDATA%\UsageBar\usage.json` | 최신 사용량 |
 | `%LOCALAPPDATA%\UsageBar\config.json` | 사용자 설정 |
-| `%LOCALAPPDATA%\UsageBar\backups\` | settings.json 백업 (최근 N개, 16장) |
+| `%LOCALAPPDATA%\UsageBar\backups\` | settings.json 백업. `settings.json.original`(처음 연결하기 전의 원본, 영구 보관) + `settings.json.YYYYMMDD-HHmmss`(최근 10개) |
 | `%LOCALAPPDATA%\UsageBar\error.log` | 오류 로그 (256KB를 넘으면 `error.log.1`로 이름을 바꾸고 새로 시작, 이전 것은 1개만 보관) |
 | `<Claude 설정 폴더>\settings.json` | statusline 연결 대상. 설정 폴더는 `CLAUDE_CONFIG_DIR` 환경변수, 없으면 `%USERPROFILE%\.claude` |
 
@@ -128,6 +132,7 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
 - `rate_limits`는 claude.ai Pro·Max·Ultra 구독자(또는 한도를 둔 Claude apps 게이트웨이 사용자)에게만, 그것도 세션의 첫 API 응답 뒤에만 들어온다. statusline은 세션 시작 때도 실행되므로 첫 실행에는 보통 없다.
 - 창(`five_hour`, `seven_day`)은 따로따로 빠질 수 있고, `resets_at`이 지난 창은 Claude Code가 입력에서 뺀다.
 - `spend_limit` 등 그 밖의 필드는 읽지 않는다(범위 밖).
+- 입력에 계정을 구분할 값이 있는지는 확인되지 않았다(13장 검증 7).
 - 각 세션은 그 세션의 마지막 응답 때 값을 넘긴다. 쉬던 세션은 오래된 값을 넘길 수 있다(`refreshInterval`을 설정하면 최소 1초 간격으로 실행).
 
 ### 4.2 usage.json 스키마와 저장 규칙
@@ -155,6 +160,7 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
 - 창 값을 하나라도 받아들였으면(교체 또는 같은 창 확인) `available: true`로 하고 `updated_at`을 현재 시각으로 바꾼다. 무시한 입력은 `updated_at`을 바꾸지 않는다.
 - "같은 `resets_at`"은 정확히 같은 값으로 판단한다. 같은 창 안에서 값이 흔들리는지는 13장 검증 7에서 확인하고, 흔들리면 허용 오차를 정한다(16장).
 - 저장은 `usage.json.<프로세스 ID>.tmp`에 쓴 뒤 교체(`File.Replace`, 최초엔 `File.Move`). 동시 실행(여러 Claude Code 세션)으로 실패하면 50ms 후 1회 재시도, 그래도 실패하면 포기한다(다음 갱신 때 반영됨).
+- **계정 전환**: 병합 규칙은 한 계정의 값이라는 전제다. 같은 설정 폴더에서 `/login`으로 계정을 바꾸면 새 계정 창의 `resets_at`이 더 이를 때 무시되거나 두 계정 값이 섞일 수 있다. 사용자가 우클릭 메뉴의 "표시 초기화"(6.5)로 usage.json을 지워 해결한다. 13장 검증 7에서 입력에 계정을 구분할 값이 확인되면, 계정이 바뀔 때 자동으로 초기화하도록 바꿀지 Nas에게 묻는다.
 - 앱은 시작할 때 남아 있는 `usage.json.*.tmp`를 지운다(쓰는 중인 파일은 지우기에 실패하므로 그대로 남는다).
 
 ### 4.3 statusline 브리지 규칙
@@ -176,7 +182,7 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
    - 이유: 공식 문서상 Windows에서 statusline은 Git Bash가 있으면 Git Bash, 없으면 PowerShell로 실행된다. PowerShell에서는 따옴표로 시작하는 명령이 문법 오류이고, Windows PowerShell 5.1은 프로그램 사이 파이프에서 바이트를 보존하지 않아 한글 등이 깨질 수 있다.
 2. settings.json 읽기. 없으면 `{}`로 간주, JSON 오류면 중단하고 안내.
 3. **확인 창**: 대상 settings.json의 전체 경로와 바뀔 `command`를 보여 주고 확인을 받는다.
-4. **백업**: `%LOCALAPPDATA%\UsageBar\backups\settings.json.YYYYMMDD-HHmmss`. 최근 N개만 남긴다(16장).
+4. **백업**: `%LOCALAPPDATA%\UsageBar\backups\settings.json.YYYYMMDD-HHmmss`. 시각이 붙은 백업은 최근 10개만 남긴다. `settings.json.original`이 아직 없으면(처음 연결) 같은 내용을 그 이름으로도 저장해 영구 보관한다(지우지 않음).
 5. 현재 `statusLine` 값에 따라:
 
 | 현재 상태 | 새 값 |
@@ -300,6 +306,7 @@ Last updated: 3 min ago
 - statusline 연결 / statusline 연결 해제 / 다시 연결 (상태에 따라 하나만 표시: 미연결 → 연결, 연결됨 → 연결 해제, 경로 불일치(5.3) → 다시 연결)
 - Windows 시작 시 자동 실행 (체크). 체크 상태는 Run 값과 작업 관리자의 '사용 안 함' 상태(`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`)를 함께 반영한다.
 - 설정 파일 열기 (config.json을 기본 편집기로. 연결 프로그램이 없으면 메모장)
+- 표시 초기화 (계정을 바꾼 뒤 사용. usage.json을 지우고, 다음 응답부터 새 값으로 다시 표시)
 - 데이터 폴더 열기
 - 정보 (버전, GitHub 주소, "exe를 지우거나 옮기기 전에 연결 해제" 안내)
 - 종료
@@ -309,7 +316,7 @@ Last updated: 3 min ago
 ### 6.6 첫 실행
 
 - config.json이 없고 statusline이 연결되지 않았으면 "statusline을 연결할까요?" 안내 창을 띄운다. "연결"은 5.1로 진행하고, "나중에"는 우클릭 메뉴로 연결할 수 있다고 안내한다.
-- 자동 실행을 처음부터 켤지는 16장.
+- 안내 창에 "Windows 시작 시 자동 실행" 체크박스를 두고 처음부터 체크해 둔다. 체크 상태는 "연결"과 "나중에" 어느 쪽을 눌러도 적용한다(10장).
 
 ## 7. 작업표시줄 배치
 
@@ -427,7 +434,7 @@ Last updated: 3 min ago
 
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`의 `UsageBar` 값에 `"<exe 경로>"` 등록/삭제. 관리자 권한·PowerShell 불필요.
 
-- 첫 실행 때 기본으로 켤지는 16장.
+- 첫 실행 때는 안내 창의 체크박스(기본 체크)로 정한다(6.6). 그 뒤에는 우클릭 메뉴로 켜고 끈다.
 - 작업 관리자에서 '사용 안 함'으로 바꾼 상태는 메뉴 체크에 반영한다(6.5).
 
 ## 11. 빌드·배포
@@ -453,7 +460,7 @@ Last updated: 3 min ago
 
 - GitHub Actions(`windows-latest`)에서 `build.cmd` → `tests.exe` 실행 → 태그 푸시 시 Release에 `UsageBar.exe`, `SHA256SUMS.txt` 업로드.
 - 코드 서명이 없으므로 README에 SmartScreen 경고("추가 정보 → 실행") 안내와 직접 빌드 방법을 제공한다.
-- README: 한국어(`README.md`) + 영어(`README.en.md`), 설치·연결·수동 설정·제거 방법, Git for Windows 필요, 알려진 한계(1장), "exe를 지우거나 옮기기 전에 연결 해제", 정책·개인정보 설명, 비공식 고지.
+- README: 한국어(`README.md`) + 영어(`README.en.md`), 설치·연결·수동 설정·제거 방법, Git for Windows 필요, 알려진 한계(1장), "exe를 지우거나 옮기기 전에 연결 해제", 계정을 바꾼 뒤 "표시 초기화", settings.json 복구 방법(최근 백업부터 확인, 처음 상태가 필요하면 `settings.json.original`), 정책·개인정보 설명, 비공식 고지.
 - 라이선스: MIT. GitHub 주소·버전 번호 규칙·LICENSE 저작권자 표기는 16장.
 
 ### 11.3 제거 절차 (README 안내)
@@ -468,7 +475,7 @@ Last updated: 3 min ago
 
 - **UsageData**: 정상 입력, 소수 사용률, `rate_limits` 없음, 한쪽 창만 있음, `resets_at` 없음, 손상 JSON, 추가 필드(`spend_limit` 등) 무시. 병합 규칙: 파일 없음 + `rate_limits` 없음, 파일 있음 + `rate_limits` 없음(그대로), 창이 빠짐(기존 값 유지), `resets_at`이 이름/같음(큰 사용률)/늦음, 무시한 입력은 `updated_at` 유지.
 - **UsageFormatter**: 표시 정수 내림(79.6, 99.9, 100 초과), 남은 시간 경계(59초 → `<1m`, 59분 59초, 1시간, 23시간 59분, 24시간), 분 두 자리(`3h05m`), 색상 경계(49.9/50/79.9/80), 오래됨 판정, 초기화 경과 처리, 한/영 문자열, `--statusline` 출력 형식.
-- **ClaudeSettings**: statusLine 없음/있음/이미 연결됨/경로 변경, 연결 형식(`{ … || cat; } |`), 복합 명령 거부, 접두사를 떼어 원복, 연결 중 원래 명령을 고친 뒤 해제, 사용자가 직접 바꾼 경우 손대지 않음, 다른 키·순서 보존, BOM 없음·줄바꿈 유지, 백업 생성·개수 제한, Git Bash가 없을 때 거부.
+- **ClaudeSettings**: statusLine 없음/있음/이미 연결됨/경로 변경, 연결 형식(`{ … || cat; } |`), 복합 명령 거부, 접두사를 떼어 원복, 연결 중 원래 명령을 고친 뒤 해제, 사용자가 직접 바꾼 경우 손대지 않음, 다른 키·순서 보존, BOM 없음·줄바꿈 유지, 백업 생성(원본 영구 보관, 시각 백업 최근 10개), Git Bash가 없을 때 거부.
 - **StatusLineBridge**: `--tee`가 UTF-8 한글·이모지 포함 입력을 바이트 단위로 동일하게 출력, 손상 입력에서도 출력 유지, 종료 코드 항상 0, error.log에 입력 원문이 남지 않음.
 - **AppConfig**: 허용 값이 아닌 키는 그 키만 기본값, 손상 시 `config.json.broken` 보관.
 - **BarPlacement**: 가운데 정렬·왼쪽 정렬 장애물 배치, 빈 자리 경계값(기본형·압축형·최소형 폭과 같을 때/1px 모자랄 때), 높이 기준(40px → A, 30px → B), 숨김, 세로 작업표시줄 숨김, 되돌아갈 때 여유 폭(깜빡임 방지), `offsetX` 반영, DPI 150% 계산.
@@ -482,6 +489,7 @@ Last updated: 3 min ago
 - 첫 실행 안내, 실행 중 exe를 한 번 더 실행해 메뉴 열기
 - 실제 Claude Code에서 연결 → 값 갱신 → 해제 → 기존 statusline 원복 확인, 연결한 채 exe를 지워도 기존 statusline 동작
 - 한글·공백이 든 사용자 경로
+- `/login`으로 계정 전환 → "표시 초기화" → 새 계정 값 표시
 
 ## 13. 구현 초기 검증 항목 (위험도 높은 순)
 
@@ -491,7 +499,7 @@ Last updated: 3 min ago
 4. GUI 서브시스템 exe에서 리다이렉트된 stdin/stdout이 정상 동작하는지.
 5. Windows 11 `Shell_SecondaryTrayWnd`에도 자식 레이어드 창이 정상 렌더링되는지, 주·보조 모니터 DPI가 다를 때 크기가 맞는지.
 6. UI Automation으로 주·보조 작업표시줄의 앱 버튼·시계 사각형이 실제 화면 좌표와 일치하는지, 한 번 읽는 데 걸리는 시간, 알림 영역 기준선 판정 규칙(16장).
-7. 실제 statusline 입력의 `rate_limits` 형태: 사용률이 소수로 오는지, 같은 창 안에서 `resets_at`이 일정한지(4.2 병합 규칙의 근거).
+7. 실제 statusline 입력의 `rate_limits` 형태: 사용률이 소수로 오는지, 같은 창 안에서 `resets_at`이 일정한지(4.2 병합 규칙의 근거), 입력에 계정을 구분할 값이 있는지(4.2 계정 전환).
 8. 한글·공백이 든 exe 경로와 설정 경로에서 연결·실행이 되는지.
 9. `--tee` 실행 시간 실측: 첫 실행과 반복 실행, 사내 백신이 켜진 상태(목표 100ms 이하).
 10. 탐색기 작업표시줄의 자식 창에서 툴팁·우클릭 메뉴가 정상 동작하는지.
@@ -548,11 +556,8 @@ Nas는 웹 프런트엔드(React/TypeScript) 개발자이므로 웹 기반 방�
 | 2 | 알림 영역 기준선 판정 규칙 | 7.2.2 | 13장 검증 6 뒤 |
 | 3 | Git Bash 설치 판단 방법 | 5.1 | 13장 검증 3 뒤 |
 | 4 | 같은 창 `resets_at` 허용 오차 (값이 흔들릴 때만) | 4.2 | 13장 검증 7 뒤 |
-| 5 | settings.json 백업 보관 개수 N | 2장, 5.1 | 구현 전 |
-| 6 | 자동 실행 기본값 (첫 실행 때 켬/끔) | 6.6, 10장 | 구현 전 |
-| 7 | 지원 최소 Windows 버전 (쓰는 API상 Windows 10 1703 이상 필요) | 1장, 12.2 | 구현 전 |
-| 8 | 앱 아이콘 `assets\app.ico` (Anthropic 로고와 닮지 않게) | 11.1 | 빌드 작업 전 |
-| 9 | GitHub 저장소 주소 | 6.5, 11.2 | 배포 전 |
-| 10 | 버전 번호 규칙 | 6.5, 11.2 | 배포 전 |
-| 11 | LICENSE 저작권자 표기 | 11.2 | 배포 전 |
-| 12 | 공개 저장소의 커밋 작성자 이메일 (지금은 회사 메일. GitHub noreply 등으로 바꿀지, 바꾸면 기존 커밋 재작성 필요) | 11.2 | GitHub에 올리기 전 |
+| 5 | 앱 아이콘 `assets\app.ico` (Anthropic 로고와 닮지 않게) | 11.1 | 빌드 작업 전 |
+| 6 | GitHub 저장소 주소 | 6.5, 11.2 | 배포 전 |
+| 7 | 버전 번호 규칙 | 6.5, 11.2 | 배포 전 |
+| 8 | LICENSE 저작권자 표기 | 11.2 | 배포 전 |
+| 9 | 공개 저장소의 커밋 작성자 이메일 (지금은 회사 메일. GitHub noreply 등으로 바꿀지, 바꾸면 기존 커밋 재작성 필요) | 11.2 | GitHub에 올리기 전 |
