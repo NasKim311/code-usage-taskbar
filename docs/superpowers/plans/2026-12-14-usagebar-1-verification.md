@@ -24,7 +24,7 @@
 **Files:**
 - Create: `.gitignore`, `spikes/README.md`, `spikes/spike.manifest`, `spikes/build.cmd`, `spikes/SpikeNative.cs`, `spikes/ChildSpike.cs`, `spikes/ShotSpike.cs`
 
-- [ ] **Step 1: `.gitignore`와 `spikes/README.md` 만들기**
+- [x] **Step 1: `.gitignore`와 `spikes/README.md` 만들기**
 
 `.gitignore`:
 ```
@@ -41,7 +41,7 @@ spikes/bin/
 사용 방법과 판단 기준은 `docs/superpowers/plans/2026-12-14-usagebar-1-verification.md`.
 ```
 
-- [ ] **Step 2: `spikes/spike.manifest` 만들기** (설계서 3장의 `app.manifest`와 같은 선언: Windows 8 이상 supportedOS는 자식 레이어드 창의 필수 조건, PerMonitorV2, 툴팁용 공용 컨트롤 v6)
+- [x] **Step 2: `spikes/spike.manifest` 만들기** (설계서 3장의 `app.manifest`와 같은 선언: Windows 8 이상 supportedOS는 자식 레이어드 창의 필수 조건, PerMonitorV2, 툴팁용 공용 컨트롤 v6)
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
@@ -75,7 +75,7 @@ spikes/bin/
 </assembly>
 ```
 
-- [ ] **Step 3: `spikes/build.cmd` 만들기** (있는 스파이크만 빌드한다. V2~V4가 파일을 더한다)
+- [x] **Step 3: `spikes/build.cmd` 만들기** (있는 스파이크만 빌드한다. V2~V4가 파일을 더한다)
 
 ```bat
 @echo off
@@ -98,7 +98,7 @@ if exist CaptureSpike.cs ( "%CSC%" %COMMON% /target:winexe /out:bin\CaptureSpike
 echo [spikes] ok
 ```
 
-- [ ] **Step 4: `spikes/SpikeNative.cs` 만들기** (스파이크 공용 Win32 선언과 화면 캡처 도우미)
+- [x] **Step 4: `spikes/SpikeNative.cs` 만들기** (스파이크 공용 Win32 선언과 화면 캡처 도우미)
 
 ```csharp
 using System;
@@ -125,6 +125,7 @@ namespace UsageBarSpikes
         public const uint TTS_ALWAYSTIP = 0x01, TTS_NOPREFIX = 0x02;
         public const uint TTF_IDISHWND = 0x0001, TTF_SUBCLASS = 0x0010;
         public const uint TTM_SETMAXTIPWIDTH = 0x0418, TTM_ADDTOOLW = 0x0432;
+        public const uint SRCCOPY = 0x00CC0020, CAPTUREBLT = 0x40000000;
 
         [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
         [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
@@ -167,6 +168,7 @@ namespace UsageBarSpikes
         [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr hdc);
         [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
         [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr obj);
+        [DllImport("gdi32.dll")] public static extern bool BitBlt(IntPtr hdcDest, int xDest, int yDest, int width, int height, IntPtr hdcSrc, int xSrc, int ySrc, uint rop);
         [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "CreateWindowExW")]
         public static extern IntPtr CreateWindowEx(uint exStyle, string className, string title, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
         [DllImport("user32.dll", EntryPoint = "SendMessageW")] public static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
@@ -258,13 +260,24 @@ namespace UsageBarSpikes
             }
         }
 
-        // 레이어드 창까지 담기도록 CaptureBlt로 화면을 복사한다.
+        // 레이어드 창까지 담기도록 CAPTUREBLT로 화면을 복사한다.
+        // Graphics.CopyFromScreen은 SourceCopy | CaptureBlt 조합을 InvalidEnumArgumentException으로 거부해서 BitBlt를 직접 부른다.
         public static Bitmap Capture(int x, int y, int width, int height)
         {
             var bitmap = new Bitmap(width, height);
             using (Graphics g = Graphics.FromImage(bitmap))
             {
-                g.CopyFromScreen(x, y, 0, 0, new Size(width, height), CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
+                IntPtr target = g.GetHdc();
+                IntPtr screen = GetDC(IntPtr.Zero);
+                try
+                {
+                    BitBlt(target, 0, 0, width, height, screen, x, y, SRCCOPY | CAPTUREBLT);
+                }
+                finally
+                {
+                    ReleaseDC(IntPtr.Zero, screen);
+                    g.ReleaseHdc(target);
+                }
             }
             return bitmap;
         }
@@ -284,7 +297,7 @@ namespace UsageBarSpikes
 }
 ```
 
-- [ ] **Step 5: `spikes/ChildSpike.cs` 만들기** (작업표시줄마다 시안 A 모양 창 하나를 붙이고 툴팁·우클릭 메뉴를 단다. 10분 뒤 또는 메뉴 "종료"로 끝난다)
+- [x] **Step 5: `spikes/ChildSpike.cs` 만들기** (작업표시줄마다 시안 A 모양 창 하나를 붙이고 툴팁·우클릭 메뉴를 단다. 10분 뒤 또는 메뉴 "종료"로 끝난다)
 
 ```csharp
 using System;
@@ -477,7 +490,7 @@ namespace UsageBarSpikes
 }
 ```
 
-- [ ] **Step 6: `spikes/ShotSpike.cs` 만들기** (작업표시줄마다 오른쪽 부분을 캡처해 2배로 키운 PNG. 로컬 확인용)
+- [x] **Step 6: `spikes/ShotSpike.cs` 만들기** (작업표시줄마다 오른쪽 부분을 캡처해 2배로 키운 PNG. 로컬 확인용)
 
 ```csharp
 using System;
@@ -517,19 +530,21 @@ namespace UsageBarSpikes
 }
 ```
 
-- [ ] **Step 7: 빌드**
+- [x] **Step 7: 빌드**
 
 Run (Git Bash, 레포 루트): `(cd spikes && cmd //c .\\build.cmd)`
 Expected: 마지막 줄 `[spikes] ok`, `spikes/bin/ChildSpike.exe`와 `spikes/bin/ShotSpike.exe` 생성.
 
-- [ ] **Step 8: 실행하고 화면 캡처 확인**
+- [x] **Step 8: 실행하고 화면 캡처 확인**
 
 Run: Bash 도구의 백그라운드 실행으로 `spikes/bin/ChildSpike.exe`를 띄운다. 2초 뒤 `spikes/bin/ShotSpike.exe spikes/bin`를 실행한다.
 Expected:
 - `spikes/bin/ChildSpike.log`에 작업표시줄마다 `bar ...` 줄이 있고 `setParentOk=True drawn=True moved=True tooltip=True visible=True parentIsTaskbar=True`.
 - Read 도구로 `spikes/bin/shot-0.png`(보조 모니터가 있으면 `shot-1.png`…)를 열었을 때 알림 영역 왼쪽에 `5h 81% · 1h20m` / `7d 59% · 3d4h` 두 줄과 빨강·호박 막대가 보이고, 창 영역이 검은 사각형으로 덮여 있지 않다.
 
-- [ ] **Step 9: Nas 화면 확인** (한 번에 묻는다)
+2026-12-14 실행 때는 위젯을 띄우기 전 `spikes/bin/ShotSpike.exe spikes/bin/before`, 띄운 뒤 `spikes/bin/ShotSpike.exe spikes/bin/after`로 나눠 캡처해 비교했다(권장). ChildSpike는 실행할 때마다 `ChildSpike.log`를 새로 쓰고 10분 뒤 스스로 끝나므로, 다시 띄우기 전에 이전 로그를 `ChildSpike-run1.log`처럼 다른 이름으로 보관한다.
+
+- [x] **Step 9: Nas 화면 확인** (한 번에 묻는다)
 
 Nas에게 확인 요청:
 1. 작업표시줄(모니터마다)에 위젯이 보이는가. 알림 영역과 겹치는 것은 이 검증에서는 괜찮다(위치는 V2·T2에서 정한다).
@@ -539,15 +554,15 @@ Nas에게 확인 요청:
 5. 보조 모니터가 있으면 거기서도 1~4가 되는가. 모니터 배율이 서로 다르면 위젯 크기가 각 모니터에 맞는가.
 6. 끝나면 메뉴의 "종료"를 누른다(종료 명령도 확인된다). 안 닫히면 Claude가 실행한 프로세스 ID로 끝낸다(`ps -W`로 ID 확인 → `taskkill //PID <ID> //F`).
 
-- [ ] **Step 10: 판단과 기록**
+- [x] **Step 10: 판단과 기록**
 
 - 1~4가 되면 13.1·13.10 통과. 5는 장비가 없으면 "미확인 — 12.2 수동 테스트로 넘김"으로 적는다.
 - 하나라도 안 되면 멈추고 Nas에게 보고한다. 선택지: (가) 원인을 더 조사(예: z-order, 작업표시줄 XAML 창과의 순서) (나) 13장 1번대로 겹침 방식(7.1)을 기본으로 전환.
 - 설계서 13장 1·5·10 끝에 결과 한 줄씩 적는다(위 "기록 형식").
 
-- [ ] **Step 11: 검토 (CLAUDE.md 3단계)** — reviewer → review-checker. 넘길 것: 이 문서 V1, 스파이크 파일 목록, `spikes/bin/ChildSpike.log`, `spikes/bin/shot-*.png` 경로, Nas 확인 결과. 검토 초점: 측정이 13장 질문에 답하는지, 결론이 로그·캡처와 맞는지. Nas가 정한 것만 반영.
+- [x] **Step 11: 검토 (CLAUDE.md 3단계)** — reviewer → review-checker. 넘길 것: 이 문서 V1, 스파이크 파일 목록, `spikes/bin/ChildSpike*.log`, 캡처(`spikes/bin/shot-*.png` 또는 `spikes/bin/before·after/shot-*.png`) 경로, Nas 확인 결과. 검토 초점: 측정이 13장 질문에 답하는지, 결론이 로그·캡처와 맞는지. Nas가 정한 것만 반영.
 
-- [ ] **Step 12: 마무리** — 체크하고 커밋 메시지를 준다. 예:
+- [x] **Step 12: 마무리** — 체크하고 커밋 메시지를 준다. 예:
 
 ```
 chore: 작업표시줄 자식 창 초기 검증(설계서 13장 1·5·10)
@@ -569,7 +584,7 @@ chore: 작업표시줄 자식 창 초기 검증(설계서 13장 1·5·10)
 **Files:**
 - Create: `spikes/ScanSpike.cs`
 
-- [ ] **Step 1: `spikes/ScanSpike.cs` 만들기** (작업표시줄마다 Win32 자식 창과 UIA 요소를 모두 적고, 화면 캡처 위에 사각형을 그린다. 요소 이름에 창 제목이 들어갈 수 있으므로 결과는 `spikes/bin/`에만 둔다)
+- [x] **Step 1: `spikes/ScanSpike.cs` 만들기** (작업표시줄마다 Win32 자식 창과 UIA 요소를 모두 적고, 화면 캡처 위에 사각형을 그린다. 요소 이름에 창 제목이 들어갈 수 있으므로 결과는 `spikes/bin/`에만 둔다)
 
 ```csharp
 using System;
@@ -716,25 +731,25 @@ namespace UsageBarSpikes
 }
 ```
 
-- [ ] **Step 2: 빌드** — `(cd spikes && cmd //c .\\build.cmd)` → `[spikes] ok`, `spikes/bin/ScanSpike.exe` 생성.
+- [x] **Step 2: 빌드** — `(cd spikes && cmd //c .\\build.cmd)` → `[spikes] ok`, `spikes/bin/ScanSpike.exe` 생성.
 
-- [ ] **Step 3: 실행** — `spikes/bin/ScanSpike.exe spikes/bin`
+- [x] **Step 3: 실행** — `spikes/bin/ScanSpike.exe spikes/bin`
 Expected: 작업표시줄마다 `scan-N.txt`, `scan-N.png`, `scan-N-right.png`. `uia run 1~3` 줄에 요소 수와 ms.
 
-- [ ] **Step 4: 분석** (Read 도구로 txt와 png를 연다)
+- [x] **Step 4: 분석** (Read 도구로 txt와 png를 연다)
 1. 13.2: 빨간 점선(`TrayNotifyWnd`)이 실제 알림 영역(숨김 아이콘 화살표 ~ 시계)과 맞는지. 어긋나면 몇 px인지.
 2. 13.6: 색 사각형이 실제 버튼·아이콘·시계 위치와 맞는지. 시작 버튼, 앱 버튼, 숨김 아이콘 화살표, 알림 아이콘, 시계, 알림 센터 버튼이 각각 요소로 잡히는지.
 3. 시간: 첫 회와 2·3회 ms. 7.2.1의 1초 제한과 7.2.3의 "작업표시줄당 수십 ms 예상"과 비교.
 4. 16장 2번 자료: 알림 영역(보조는 시계) 요소의 클래스 이름·AutomationId, 오른쪽 끝부터 이어진 요소 사이 간격(px), 그 왼쪽 첫 장애물(앱 버튼 등)과의 거리.
 5. 가능하면 Nas에게 작업표시줄 정렬을 왼쪽으로 바꿔 달라고 하고 Step 3~4를 한 번 더 한다(선택. 끝나면 원래대로).
 
-- [ ] **Step 5: 16장 2번 후보를 Nas에게 제시하고 결정받기** — 후보 예: (가) 클래스 이름·AutomationId로 알림 영역 요소를 고른다(빌드마다 바뀔 위험) (나) 작업표시줄 오른쪽 끝부터 간격 N px 이하로 이어진 요소 묶음의 왼쪽 끝(N은 측정값 근거). 각 후보가 측정 자료에서 어떻게 나오는지 함께 보인다. 결정되면 설계서 7.2.2와 16장에 반영한다(3단계 예외).
+- [x] **Step 5: 16장 2번 후보를 Nas에게 제시하고 결정받기** — 후보 예: (가) 클래스 이름·AutomationId로 알림 영역 요소를 고른다(빌드마다 바뀔 위험) (나) 작업표시줄 오른쪽 끝부터 간격 N px 이하로 이어진 요소 묶음의 왼쪽 끝(N은 측정값 근거). 각 후보가 측정 자료에서 어떻게 나오는지 함께 보인다. 결정되면 설계서 7.2.2와 16장에 반영한다(3단계 예외).
 
-- [ ] **Step 6: 기록** — 설계서 13장 2·6 끝에 결과를 적는다(클래스 이름·수치만, 창 제목 금지).
+- [x] **Step 6: 기록** — 설계서 13장 2·6 끝에 결과를 적는다(클래스 이름·수치만, 창 제목 금지).
 
-- [ ] **Step 7: 검토 (CLAUDE.md 3단계)** — 넘길 것: `spikes/ScanSpike.cs`, `spikes/bin/scan-*` 경로, 분석 요약. 검토 초점: 결론이 캡처·로그와 맞는지, 후보 규칙이 가운데·왼쪽 정렬과 보조 작업표시줄에서 모두 성립하는지.
+- [x] **Step 7: 검토 (CLAUDE.md 3단계)** — 넘길 것: `spikes/ScanSpike.cs`, `spikes/bin/scan-*` 경로, 분석 요약. 검토 초점: 결론이 캡처·로그와 맞는지, 후보 규칙이 가운데·왼쪽 정렬과 보조 작업표시줄에서 모두 성립하는지.
 
-- [ ] **Step 8: 마무리** — 커밋 메시지 예:
+- [x] **Step 8: 마무리** — 커밋 메시지 예:
 
 ```
 chore: 작업표시줄 요소 읽기 초기 검증(설계서 13장 2·6)
