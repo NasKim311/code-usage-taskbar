@@ -1,7 +1,9 @@
 # UsageBar for Claude Code — 설계서
 
 - 작성일: 2026-12-14
-- 상태: 사용자 검토 대기
+- 상태: 시작 전 검토 결정 반영 완료. 16장 미정 사항 결정 대기
+- 보완: 2026-12-14 — 모든 모니터 표시(7.4), 겹침 방지 위치 규칙(7.2), UI 레이아웃 A·색상 2번 확정(6.1, 6.3), 개발 구조 C# 유지 확정(14장), 작업 방식 추가(15장)
+- 시작 전 검토 반영: 2026-12-14 — 검토 27개 항목을 추천안대로 결정. statusline 실행 셸 Git Bash 한정(1장, 5.1), usage.json 병합 규칙(4.2), 브리지 규칙(4.3), exe 삭제에 대비한 연결 형식·해제 방식(5장), 높이 기준·압축형 B 축소·치수(6.1, 7.2.2), 표기·상태 규칙(6.2, 6.3, 8장), 메뉴·첫 실행(6.5, 6.6), 설정 정리(9장), 빌드 명령(11.1), 테스트·검증 항목(12장, 13장), 작업 방식 보완(15장), 미정 사항(16장)
 
 ## 1. 목표
 
@@ -13,28 +15,40 @@ GitHub로 공개 배포하며, PowerShell이 차단된 사내망에서도 빌드
 | 항목 | 결정 |
 |---|---|
 | 데이터 출처 | Claude Code statusline 입력의 공식 `rate_limits` 필드만 사용 |
-| 표시 형태 | 작업표시줄 안, 알림 영역(트레이) 바로 왼쪽에 자동 배치되는 미니 창 |
-| 표시 내용 | `5h 81% · 1h20m` / `7d 59% · 3d4h` 두 줄 + 줄마다 사용률 색상 얇은 막대 |
-| 기존 statusline | 기존 명령을 감싸서(파이프) 기존 출력 유지, 해제 시 원복 |
-| UI 언어 | OS 표시 언어가 한국어면 한국어, 그 외 영어 |
+| 표시 형태 | **모든 모니터**의 작업표시줄 안, 작업표시줄 아이콘과 겹치지 않는 빈 자리(알림 영역·시계 바로 왼쪽)에 자동 배치되는 미니 창 |
+| 표시 내용 | 레이아웃 A 확정(2026-12-14): `5h 81% · 1h20m` / `7d 59% · 3d4h` 두 줄 + 줄마다 얇은 막대. 색상은 2번 파랑·호박·빨강 확정(6.3). 자리가 모자라면 압축형 B → 최소형 E(7.2.2) |
+| 기존 statusline | 기존 명령을 감싸서(파이프) 기존 출력 유지. UsageBar exe가 없어져도 기존 출력은 유지(5.1). 해제 시 원복 |
+| statusline 실행 환경 | Claude Code가 statusline을 Git Bash로 실행하는 환경만 지원(Git for Windows 필요). Git Bash가 없으면 자동 연결을 거부한다(5.1) |
+| UI 언어 | OS 표시 언어가 한국어면 한국어, 그 외 영어. 단, 작업표시줄 미니 창의 글자(`5h`, `7d`, `m`·`h`·`d`, `N/A`)는 한/영 공통 |
 | 배포 | GitHub 공개 배포 (MIT 라이선스) |
-| 기술 | C# 5 + Windows 기본 내장 .NET Framework 4.8 `csc.exe` (SDK·PowerShell 불필요) |
+| 기술 | C# 5 + Windows 기본 내장 .NET Framework 4.8 `csc.exe` (SDK·PowerShell 불필요). React 기반과 비교 후 유지 확정(2026-12-14, 14장) |
 | 이름 | UsageBar for Claude Code (`UsageBar.exe`) |
 
 ### 범위 밖 (v1)
 
-- 세로 작업표시줄(Windows 10 좌/우 배치) 안 배치 — v1은 겹침 창으로 대체(7.2), 보조 모니터 작업표시줄
+- 세로 작업표시줄(Windows 10 좌/우 배치) 표시 — v1은 그 작업표시줄에서 숨긴다(7.2.2)
+- Git Bash가 없어 Claude Code가 statusline을 PowerShell로 실행하는 환경(5.1)
+- WSL·원격(SSH 등)에서 실행하는 Claude Code
+- `rate_limits`의 5시간·7일 외 항목(`spend_limit` 등 게이트웨이 한도)
+- 시안 C·D, 사용자가 레이아웃을 고르는 기능(6.1)
 - 여러 Claude 계정 동시 표시
 - 토큰 수·비용 집계(JSONL 파싱), OAuth 사용량 API 호출
 - 자동 업데이트, 설치 프로그램(MSI 등), 코드 서명
+
+### 알려진 한계 (README에 안내)
+
+- 프로젝트 설정(`.claude/settings.json`, `.claude/settings.local.json`)이나 관리 설정에 `statusLine`이 있으면 사용자 설정보다 우선한다(공식 문서의 설정 우선순위). 그 프로젝트에서 작업하는 동안은 사용량이 갱신되지 않는다.
+- claude.ai 웹·앱 사용량도 같은 한도에 포함되지만, Claude Code가 다음 응답을 받을 때 반영된다.
+- IDE 확장·데스크톱 앱에서 statusline이 실행되는지는 공식 문서에 없다. 터미널 CLI 기준으로 안내한다.
+- `CLAUDE_CONFIG_DIR`를 셸 프로필에만 설정했다면 UsageBar(로그인 때 환경변수만 봄)는 그 값을 모른다. 연결 확인 창의 대상 경로를 보고 판단한다(5.1).
 
 ## 2. 정책·보안 원칙
 
 1. **공식 경로만 사용**: Claude Code가 statusline 명령에 stdin으로 넘기는 JSON의 `rate_limits`만 읽는다.
    문서화되지 않은 API 호출, `.credentials.json` 등 자격 증명 파일 접근은 하지 않는다.
 2. **네트워크 통신 없음**: 프로그램은 어떤 외부 통신도 하지 않는다. (사내망 보안 심사 용이)
-3. **최소 저장**: statusline 입력 중 `rate_limits`와 갱신 시각만 저장한다. 경로·세션명·비용 등은 저장하지 않는다.
-4. **사용자 설정 보호**: `settings.json` 수정 전 반드시 백업하고, 해제 시 원래 값으로 되돌린다.
+3. **최소 저장**: statusline 입력 중 `rate_limits`의 5시간·7일 값과 갱신 시각만 저장한다. 경로·세션명·비용 등은 저장하지 않는다. error.log에도 입력 원문을 남기지 않는다(예외는 종류와 발생 위치만 기록, 4.3).
+4. **사용자 설정 보호**: `settings.json` 수정 전 반드시 백업(`%LOCALAPPDATA%\UsageBar\backups`, 최근 N개 보관 — N은 16장)하고, 해제 시 원래 값으로 되돌린다.
 5. **상표**: "for Claude Code" 형태의 설명적 사용만 하고, Anthropic 로고·아이콘은 쓰지 않는다.
    README에 "Anthropic과 무관한 비공식 프로그램" 고지를 넣는다.
 
@@ -43,17 +57,20 @@ GitHub로 공개 배포하며, PowerShell이 차단된 사내망에서도 빌드
 exe 하나가 실행 인자에 따라 역할을 나눈다. GUI 서브시스템(`/target:winexe`)으로 빌드해 statusline 호출 시 콘솔 창이 뜨지 않게 한다.
 
 ```
-Claude Code ──stdin JSON──▶ UsageBar.exe --tee        (기존 statusline이 있을 때)
-                              ├─ rate_limits 추출 → usage.json 원자적 저장
-                              └─ stdin 바이트를 stdout으로 그대로 출력 ──파이프──▶ 기존 명령
+Claude Code ──stdin JSON──▶ Git Bash: { "<exe>" --tee || cat; } | 기존 명령   (기존 statusline이 있을 때)
+                              UsageBar.exe --tee
+                              ├─ stdin 바이트를 다 읽으면 바로 stdout으로 그대로 출력하고 닫음 ──파이프──▶ 기존 명령
+                              └─ rate_limits 추출 → usage.json에 병합 저장(4.2)
+                              (exe가 없거나 실행이 막히면 cat이 입력을 그대로 기존 명령에 넘김)
 
 Claude Code ──stdin JSON──▶ UsageBar.exe --statusline (기존 statusline이 없을 때)
-                              ├─ rate_limits 추출 → usage.json 원자적 저장
-                              └─ "5h 81% · 7d 59%" 출력
+                              ├─ rate_limits 추출 → usage.json에 병합 저장(4.2)
+                              └─ "5h 81% · 7d 59%" 출력(8장)
 
-UsageBar.exe (인자 없음)  ─ 작업표시줄 미니 창 (Mutex로 단일 인스턴스)
+UsageBar.exe (인자 없음)  ─ 작업표시줄마다 미니 창 1개 (주 + 보조 모니터, Mutex로 프로세스는 1개)
                               ├─ usage.json 변경 감시(FileSystemWatcher) + 1분 타이머
-                              └─ 우클릭 메뉴
+                              ├─ 우클릭 메뉴
+                              └─ 이미 실행 중이면 실행 중인 쪽에 알려 마우스 위치에 메뉴를 띄우고 종료(6.5)
 ```
 
 ### 파일 위치
@@ -61,8 +78,9 @@ UsageBar.exe (인자 없음)  ─ 작업표시줄 미니 창 (Mutex로 단일 �
 | 경로 | 내용 |
 |---|---|
 | `%LOCALAPPDATA%\UsageBar\usage.json` | 최신 사용량 |
-| `%LOCALAPPDATA%\UsageBar\config.json` | 사용자 설정, 원래 statusline 값 |
-| `%LOCALAPPDATA%\UsageBar\error.log` | 오류 로그 (최대 256KB, 초과 시 앞부분 삭제) |
+| `%LOCALAPPDATA%\UsageBar\config.json` | 사용자 설정 |
+| `%LOCALAPPDATA%\UsageBar\backups\` | settings.json 백업 (최근 N개, 16장) |
+| `%LOCALAPPDATA%\UsageBar\error.log` | 오류 로그 (256KB를 넘으면 `error.log.1`로 이름을 바꾸고 새로 시작, 이전 것은 1개만 보관) |
 | `<Claude 설정 폴더>\settings.json` | statusline 연결 대상. 설정 폴더는 `CLAUDE_CONFIG_DIR` 환경변수, 없으면 `%USERPROFILE%\.claude` |
 
 exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 `%LOCALAPPDATA%\Programs\UsageBar\` 배치를 권장한다.
@@ -71,16 +89,19 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
 
 | 파일 | 역할 | 의존 |
 |---|---|---|
-| `src/Program.cs` | 인자 분기, 단일 인스턴스, 전역 예외 처리 | 전부 |
-| `src/UsageData.cs` | statusline 입력·usage.json 파싱/직렬화, 모델 | JavaScriptSerializer |
-| `src/UsageFormatter.cs` | 남은 시간 문자열, 색상 단계, 오래됨 판정 (순수 로직) | UsageData |
-| `src/StatusLineBridge.cs` | `--tee` / `--statusline` 모드 | UsageData, AppPaths |
-| `src/ClaudeSettings.cs` | settings.json 읽기·백업·감싸기·원복 | Json |
+| `src/Program.cs` | 인자 분기(브리지 모드는 WinForms·UIA 코드와 분리, 4.3), 단일 인스턴스와 두 번째 실행 알림, 전역 예외 처리 | 전부 |
+| `src/UsageData.cs` | statusline 입력·usage.json 파싱/직렬화, 병합 규칙(4.2), 모델 | JavaScriptSerializer |
+| `src/UsageFormatter.cs` | 표시 정수·남은 시간·시각 문자열, 색상 단계, 오래됨 판정 (순수 로직) | UsageData |
+| `src/StatusLineBridge.cs` | `--tee` / `--statusline` 모드 | UsageData, AppPaths, ErrorLog |
+| `src/ClaudeSettings.cs` | settings.json 읽기·백업·감싸기·원복, 연결 명령 해석, Git Bash 확인 | Json |
 | `src/Json.cs` | JSON 들여쓰기 출력기 (키 순서 유지) | — |
-| `src/AppConfig.cs` | config.json 로드/저장, 기본값 | Json |
+| `src/AppConfig.cs` | config.json 로드/저장, 기본값, 값 검증 | Json |
 | `src/AppPaths.cs` | 경로 계산 | — |
-| `src/TaskbarHost.cs` | 작업표시줄·알림 영역 위치 계산, 자식 창 붙이기, 재연결 | Win32 |
-| `src/BarWindow.cs` | 레이어드 창 그리기, 툴팁, 우클릭 메뉴 | UsageFormatter, TaskbarHost |
+| `src/ErrorLog.cs` | error.log 기록(입력 원문 제외), 크기 초과 시 이름 바꾸기, 쓰기 실패 무시 | AppPaths |
+| `src/TaskbarHost.cs` | 작업표시줄 목록 관리(주·보조), 작업표시줄마다 미니 창 생성·제거, 자식 창 붙이기, 재연결 | Win32, TaskbarScanner |
+| `src/TaskbarScanner.cs` | 작업표시줄 한 개의 버튼·알림 영역·시계 사각형 수집(UI Automation, 실패 시 Win32) | UIAutomationClient, Win32 |
+| `src/BarPlacement.cs` | 장애물 사각형·작업표시줄 높이 → 빈 자리·표시 단계 결정 (순수 로직) | — |
+| `src/BarWindow.cs` | 레이어드 창 하나(작업표시줄 하나당), 그리기, 툴팁, 우클릭 메뉴 | UsageFormatter, BarPlacement |
 | `src/AutoStart.cs` | HKCU Run 등록/해제 | Registry |
 | `src/Localization.cs` | 한/영 문자열 표 | — |
 | `src/Native.cs` | P/Invoke 선언 | — |
@@ -96,71 +117,116 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
 
 ```json
 "rate_limits": {
-  "five_hour": { "used_percentage": 81, "resets_at": 1796968800 },
+  "five_hour": { "used_percentage": 81.4, "resets_at": 1796968800 },
   "seven_day": { "used_percentage": 59, "resets_at": 1797332400 }
 }
 ```
 
-- `resets_at`은 Unix 초.
-- API 키·Bedrock·Vertex 사용자 등 구독이 아닌 경우 `rate_limits`가 없을 수 있다.
+공식 문서(code.claude.com/docs/en/statusline, 2026-12-14 확인) 기준:
 
-### 4.2 usage.json 스키마
+- `used_percentage`는 0~100이고 소수일 수 있다(문서 예시 `23.5`). `resets_at`은 Unix 초.
+- `rate_limits`는 claude.ai Pro·Max·Ultra 구독자(또는 한도를 둔 Claude apps 게이트웨이 사용자)에게만, 그것도 세션의 첫 API 응답 뒤에만 들어온다. statusline은 세션 시작 때도 실행되므로 첫 실행에는 보통 없다.
+- 창(`five_hour`, `seven_day`)은 따로따로 빠질 수 있고, `resets_at`이 지난 창은 Claude Code가 입력에서 뺀다.
+- `spend_limit` 등 그 밖의 필드는 읽지 않는다(범위 밖).
+- 각 세션은 그 세션의 마지막 응답 때 값을 넘긴다. 쉬던 세션은 오래된 값을 넘길 수 있다(`refreshInterval`을 설정하면 최소 1초 간격으로 실행).
+
+### 4.2 usage.json 스키마와 저장 규칙
 
 ```json
 {
   "schema": 1,
   "updated_at": 1796955210,
   "available": true,
-  "five_hour": { "used_percentage": 81, "resets_at": 1796968800 },
+  "five_hour": { "used_percentage": 81.4, "resets_at": 1796968800 },
   "seven_day": { "used_percentage": 59, "resets_at": 1797332400 }
 }
 ```
 
-- `rate_limits`가 없으면 `available: false`, 두 창은 `null`.
-- 개별 창(`five_hour` / `seven_day`)이 없으면 해당 항목만 `null`.
-- 저장은 `usage.json.tmp`에 쓴 뒤 교체(`File.Replace`, 최초엔 `File.Move`). 동시 실행(여러 Claude Code 세션)으로 실패하면 50ms 후 1회 재시도, 그래도 실패하면 포기한다(다음 갱신 때 반영됨).
+브리지는 저장 직전에 usage.json을 다시 읽어 아래 **병합 규칙**으로 합친다.
+
+| 입력 | 저장 |
+|---|---|
+| `rate_limits` 없음 | usage.json이 있으면 건드리지 않는다. 없을 때만 `available: false`, 두 창 `null`로 만든다 |
+| 어떤 창이 입력에 없음 | 그 창의 기존 값을 그대로 둔다(초기화 시각 경과 표시는 앱이 한다, 8장) |
+| 창 값의 `resets_at`이 저장값보다 이름 | 무시한다(이전 창의 오래된 값) |
+| 창 값의 `resets_at`이 저장값과 같음 | `used_percentage`가 큰 쪽을 저장한다(같은 창 안에서 사용률은 줄지 않음) |
+| 창 값의 `resets_at`이 저장값보다 늦음, 또는 저장값 없음 | 교체한다(새 창) |
+
+- 창 값을 하나라도 받아들였으면(교체 또는 같은 창 확인) `available: true`로 하고 `updated_at`을 현재 시각으로 바꾼다. 무시한 입력은 `updated_at`을 바꾸지 않는다.
+- "같은 `resets_at`"은 정확히 같은 값으로 판단한다. 같은 창 안에서 값이 흔들리는지는 13장 검증 7에서 확인하고, 흔들리면 허용 오차를 정한다(16장).
+- 저장은 `usage.json.<프로세스 ID>.tmp`에 쓴 뒤 교체(`File.Replace`, 최초엔 `File.Move`). 동시 실행(여러 Claude Code 세션)으로 실패하면 50ms 후 1회 재시도, 그래도 실패하면 포기한다(다음 갱신 때 반영됨).
+- 앱은 시작할 때 남아 있는 `usage.json.*.tmp`를 지운다(쓰는 중인 파일은 지우기에 실패하므로 그대로 남는다).
 
 ### 4.3 statusline 브리지 규칙
 
 - **절대 사용자 statusline을 깨뜨리지 않는다.** 파싱·저장 오류는 삼키고 error.log에만 기록한다.
-- stdin은 원본 바이트 그대로 읽는다. `--tee`는 그 바이트를 변형 없이 stdout에 쓴다 (`Console.OpenStandardOutput()` 직접 사용, 인코딩 변환 없음).
-- `--statusline` 출력은 UTF-8(BOM 없음) 바이트로 직접 쓴다. GUI 서브시스템 exe이므로 `Console.OutputEncoding`은 건드리지 않는다.
-- 목표 실행 시간: 100ms 이하.
+- stdin은 원본 바이트 그대로 끝까지 읽는다. `--tee`는 다 읽으면 **먼저** 그 바이트를 변형 없이 stdout에 쓰고 닫은 뒤에 파싱·저장한다 (`Console.OpenStandardOutput()` 직접 사용, 인코딩 변환 없음).
+- `--statusline` 출력은 UTF-8(BOM 없음) 바이트로 직접 쓴다. GUI 서브시스템 exe이므로 `Console.OutputEncoding`은 건드리지 않는다. 출력 형식은 8장.
+- 종료 코드는 항상 0이다(Claude Code는 종료 코드 0일 때만 출력을 표시한다. 5.1의 `|| cat`도 이에 기댄다).
+- 브리지 모드에서는 창·대화상자를 띄우지 않는다.
+- 브리지 경로에서는 WinForms·Drawing·UIA 어셈블리를 불러오지 않도록 `Program.cs`에서 분기를 나눈다.
+- error.log에는 예외 종류와 발생 위치만 쓴다. JavaScriptSerializer 예외 메시지에는 입력 JSON 전체가 들어갈 수 있다(2026-12-14 실측). 여러 프로세스가 동시에 쓰므로 로그 쓰기 실패는 무시한다.
+- 목표 실행 시간: 100ms 이하(13장 검증 9에서 실측).
 
 ## 5. statusline 연결 / 해제
 
 ### 5.1 연결 (우클릭 메뉴 "statusline 연결")
 
-1. settings.json 읽기. 없으면 `{}`로 간주, JSON 오류면 중단하고 안내.
-2. `settings.json.usagebar-backup-YYYYMMDD-HHmmss`로 백업.
-3. 현재 `statusLine` 값에 따라:
+1. **Git Bash 확인**: Git for Windows의 bash를 찾지 못하면 자동 연결을 거부하고, Git for Windows 설치와 README의 수동 설정 방법을 안내한다. 찾는 방법은 13장 검증 3 뒤에 정한다(16장).
+   - 이유: 공식 문서상 Windows에서 statusline은 Git Bash가 있으면 Git Bash, 없으면 PowerShell로 실행된다. PowerShell에서는 따옴표로 시작하는 명령이 문법 오류이고, Windows PowerShell 5.1은 프로그램 사이 파이프에서 바이트를 보존하지 않아 한글 등이 깨질 수 있다.
+2. settings.json 읽기. 없으면 `{}`로 간주, JSON 오류면 중단하고 안내.
+3. **확인 창**: 대상 settings.json의 전체 경로와 바뀔 `command`를 보여 주고 확인을 받는다.
+4. **백업**: `%LOCALAPPDATA%\UsageBar\backups\settings.json.YYYYMMDD-HHmmss`. 최근 N개만 남긴다(16장).
+5. 현재 `statusLine` 값에 따라:
 
 | 현재 상태 | 새 값 |
 |---|---|
 | 없음 | `{"type":"command","command":"\"<exe>\" --statusline"}` |
-| `type: command` 단일 명령 | `command`를 `"<exe>" --tee \| <원래 명령>`으로 교체 (다른 필드 `padding` 등 유지) |
-| 이미 UsageBar로 연결됨 | 변경 없음 (exe 경로가 다르면 경로만 갱신) |
-| 명령에 최상위 `&&`, `\|\|`, `;`, `&`, `\|`가 포함 | 자동 연결 거부, README의 수동 설정 방법 안내 |
+| `type: command` 단일 명령 | `command`를 `{ "<exe>" --tee \|\| cat; } \| <원래 명령>`으로 교체 (다른 필드 `padding`·`refreshInterval` 등 유지) |
+| 이미 UsageBar로 연결됨(아래 두 형태) | 변경 없음 (exe 경로가 다르면 경로만 갱신) |
+| 원래 명령에 최상위 `&&`, `\|\|`, `;`, `&`, `\|`가 포함 | 자동 연결 거부, README의 수동 설정 방법 안내 |
 
-4. 원래 `statusLine` 객체 전체를 config.json의 `originalStatusLine`에 저장.
-5. 다른 키와 순서는 유지하고, 2칸 들여쓰기로 저장.
+6. **저장**: 다른 키와 순서는 유지하고 2칸 들여쓰기로 저장한다. 인코딩은 BOM 없는 UTF-8(.NET `Encoding.UTF8`은 BOM을 붙이므로 쓰지 않는다), 줄바꿈은 원래 파일 형식(LF/CRLF)을 따른다. 같은 폴더의 임시 파일에 쓴 뒤 교체한다. Claude Code는 settings.json을 감시하다 저장 즉시 다시 읽고, 엄격한 JSON만 허용한다(공식 문서). 그래서 실행 중인 세션에도 바로 반영된다.
 
-- `<exe>`는 슬래시 경로(`C:/Users/.../UsageBar.exe`)를 큰따옴표로 감싸 bash·cmd 양쪽에서 동작하게 한다.
-- 파이프(`|`)는 Claude Code가 statusline을 bash로 실행하든 cmd로 실행하든 동일하게 동작하므로, UsageBar가 셸을 직접 띄우지 않는다.
+- `<exe>`는 슬래시 경로(`C:/Users/.../UsageBar.exe`)를 큰따옴표로 감싼다. Git Bash는 따옴표 없는 역슬래시를 이스케이프로 처리한다(공식 문서).
+- `{ … || cat; }`: exe가 없거나(옮김·삭제) 실행이 막혀(보안 정책 등) 실패하면, `cat`이 읽히지 않은 입력을 그대로 기존 명령에 넘겨 기존 statusline이 계속 동작한다. UsageBar는 항상 종료 코드 0이므로 정상일 때는 `cat`이 실행되지 않는다.
+- UsageBar로 연결된 형태는 두 가지다: `"<…/UsageBar.exe>" --statusline` 단독, 또는 `{ "<…/UsageBar.exe>" --tee || cat; } | <원래 명령>`.
 
 ### 5.2 해제 (우클릭 메뉴 "statusline 연결 해제")
 
-- 현재 `statusLine`이 UsageBar가 설정한 값과 같으면 `originalStatusLine`으로 복원(원래 없었으면 키 삭제).
-- 사용자가 그 사이 직접 바꿨다면 건드리지 않고 안내만 한다.
-- 해제 전에도 백업을 만든다.
+- 해제 전에도 백업을 만들고, 확인 창에 대상 경로를 보여 준다.
+- 현재 `command`가 `--statusline` 단독 형태면 `statusLine` 키를 지운다.
+- `{ "<exe>" --tee || cat; } | ` 접두사로 시작하면 그 접두사만 떼어 원래 명령으로 되돌린다. 연결 중에 사용자가 원래 명령 부분이나 다른 필드를 고쳤어도 그 내용은 그대로 남는다.
+- 두 형태 어느 것도 아니면(사용자가 직접 바꿈) 건드리지 않고 "이미 해제됨"을 안내한다.
+- 원래 값을 따로 저장하지 않는다. config.json이 손상돼도 원복할 수 있다.
 
 ### 5.3 경로 불일치 감지
 
-앱 시작 시 settings.json의 UsageBar 경로가 현재 exe 경로와 다르고 그 파일이 존재하지 않으면(exe를 옮긴 경우), 툴팁·메뉴에 "다시 연결 필요"를 표시한다.
+앱 시작 시 settings.json의 UsageBar 경로가 현재 exe 경로와 다르고 그 파일이 존재하지 않으면(exe를 옮긴 경우), 툴팁에 "다시 연결 필요"를 표시하고 메뉴에 "다시 연결"을 보인다(6.5).
+
+- 이때도 5.1의 연결 형식 덕분에 기존 statusline은 동작하고, 사용량 갱신만 멈춘다.
+- README와 정보 창에 "exe를 지우거나 옮기기 전에 연결 해제"를 안내한다.
 
 ## 6. 화면 구성
 
-### 6.1 미니 창 레이아웃
+### 6.1 미니 창 레이아웃 (A 확정)
+
+2026-12-14 Nas가 시안 A(두 줄 + 막대)를 골랐다. A가 기본형으로 고정이며, 사용자가 레이아웃을 고르는 설정은 없다.
+
+- 확정 시안 파일: `docs/superpowers/specs/mockup/index.html` (외부 파일·네트워크 없이 브라우저로 열림. 상태별 모습, 공간 부족 단계, 치수·색 표 포함)
+- 시안 비교·색상 시안 원본 페이지(로그인 필요): https://claude.ai/artifact/N32KNot8feKW9Ce2tfSuKd
+
+| 시안 | 모양 | 폭(100% DPI) |
+|---|---|---|
+| **A. 두 줄 + 막대 (기본형, 아래 그림)** | 사용률·남은 시간 두 줄 + 3px 막대 | 104px |
+| B. 한 줄 압축형 (압축형) | `5h 81%  7d 59%`, 11px 보통 글씨, 사용률은 단계 색 글자 | 약 80px (고정값은 16장) |
+| C. 막대 중심형 | 구현하지 않음 | 약 96px |
+| D. 원형 게이지형 | 구현하지 않음 | 약 68px |
+| E. 최소 세로 막대형 (최소형) | 세로 막대 두 개 + 숫자 | 약 56px (고정값은 16장) |
+
+- B·E는 남은 시간을 툴팁(6.4)에서만 보여준다.
+- 7.2.2의 공간 부족 단계는 A → B → E 순서다. 형태별 폭은 텍스트 측정값이 아니라 고정값을 쓴다.
+- 라이트 작업표시줄에서는 밝은 배경 대비를 위해 진한 색을 쓴다(6.3).
 
 ```
 ┌──────────────────┐
@@ -171,47 +237,79 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
 └──────────────────┘
 ```
 
-- 높이: 작업표시줄 높이에 맞춤. 폭: 텍스트 측정값 기준, 약 110px(100% DPI) × DPI 배율.
-- 글꼴: Segoe UI, 작업표시줄 높이에 맞춰 크기 결정(100% DPI 기준 약 9px).
-- 배경: 완전 투명. 32bpp ARGB 비트맵에 GDI+로 그린 뒤 `UpdateLayeredWindow`(픽셀 단위 알파)로 표시. 텍스트는 `TextRenderingHint.AntiAlias`(ClearType 아님, 투명 배경 번짐 방지).
+치수(100% DPI 기준, DPI 배율을 곱함):
+
+- **A**: 폭 104px, 내용 높이 40px. 세로 배치는 줄1 0–13px, 막대1 15–18px, 줄2 22–35px, 막대2 37–40px(글자 줄 13px, 막대 3px, 간격 2·4·2px). 글꼴 Segoe UI 11px, 숫자는 고정폭 숫자. 막대는 둥근 모서리 2px, 사용률만큼 왼쪽부터 채운다.
+- **B**: 한 줄, 내용 높이 13px. 글꼴 Segoe UI 11px 보통 굵기. `5h`·`7d` 라벨은 75% 불투명, 사용률은 6.3 단계 색. 두 묶음 사이 8px.
+- **E**: 세로 막대 5×26px(둥근 모서리 3px, 아래부터 채움) + 숫자(Segoe UI 12px 굵게). 막대와 숫자 사이 4px, 두 묶음 사이 8px. 내용 높이 26px.
+- 모든 형태는 작업표시줄 높이 안에서 세로 가운데. 형태의 내용 높이가 작업표시줄 높이보다 크면 그 형태는 쓰지 않는다(7.2.2).
+- 배경: 눈에 보이지 않는 알파 1(255 중)로 창 사각형 전체를 칠한다. 알파 0인 픽셀은 마우스 입력이 아래 작업표시줄로 빠져, 툴팁이 깜빡이고 글자 사이를 우클릭하면 Windows 작업표시줄 메뉴가 뜨기 때문이다. 32bpp ARGB 비트맵에 GDI+로 그린 뒤 `UpdateLayeredWindow`(픽셀 단위 알파)로 표시. 텍스트는 `TextRenderingHint.AntiAlias`(ClearType 아님, 투명 배경 번짐 방지).
 - 글자색: 작업표시줄 테마(`HKCU\...\Themes\Personalize\SystemUsesLightTheme`)에 따라 흰색/검정. 테마 변경(`WM_SETTINGCHANGE`) 시 다시 그림.
 
 ### 6.2 남은 시간 표기
 
+모든 단위는 내림한다.
+
 | 남은 시간 | 표기 |
 |---|---|
+| 1분 미만 | `<1m` |
 | 1시간 미만 | `42m` |
-| 24시간 미만 | `1h20m` |
-| 24시간 이상 | `3d4h` |
+| 24시간 미만 | `1h20m` (분은 두 자리: `3h05m`) |
+| 24시간 이상 | `3d4h` (시간은 두 자리로 채우지 않음: `5d2h`) |
 | 초기화 시각 경과 / 정보 없음 | `—` |
 
-### 6.3 색상 단계 (config로 변경 가능)
+- 툴팁의 "(1시간 20분 후)"도 같은 규칙(내림)을 쓴다.
 
-| 사용률 | 색 |
-|---|---|
-| 50% 미만 | 초록 `#3FB950` |
-| 50% 이상 80% 미만 | 노랑 `#D29922` |
-| 80% 이상 | 빨강 `#F85149` |
-| 오래된 데이터·추정값 | 회색 `#8B949E` |
+### 6.3 색상 단계 (임계값만 config로 변경 가능)
+
+2026-12-14 Nas가 색상 시안 6종 중 2번 **파랑·호박·빨강**을 골랐다(초록 대신 파랑, 색약이어도 단계 구분이 쉬움). A에서는 막대만 단계 색으로 칠하고, 글자는 6.1의 흰색/검정을 유지한다(B는 사용률 글자를 단계 색으로 칠한다. 상태별 예외는 8장).
+
+| 사용률 | 다크 작업표시줄 | 라이트 작업표시줄 |
+|---|---|---|
+| 50% 미만 | 파랑 `#58A6FF` | 파랑 `#0969DA` |
+| 50% 이상 80% 미만 | 호박 `#E3B341` | 호박 `#9A6700` |
+| 80% 이상 | 빨강 `#FF6A69` | 빨강 `#CF222E` |
+| 오래된 데이터·추정값 | 회색 `#8B949E` | 회색 `#6E7781` |
+
+- 막대 바탕(빈 부분): 다크 `rgba(255,255,255,0.18)`, 라이트 `rgba(0,0,0,0.12)`.
+- 표시 사용률은 `used_percentage`를 내림한 정수다(실제로 다 썼을 때만 100%). 색 단계도 이 정수로 판정한다(예: 79.6 → `79%`, 호박).
+- 막대 채움은 0~100으로 자른다.
+- 색 값은 바꿀 수 없고, 단계 경계(`thresholds`)만 config로 바꾼다(9장).
 
 ### 6.4 툴팁 (마우스 올림)
 
 ```
-5시간 한도: 81% · 15:00 초기화 (1시간 20분 후)
-7일 한도:  59% · 12/18(금) 09:00 초기화 (3일 4시간 후)
+5시간 한도: 81% · 오후 3:00 초기화 (1시간 20분 후)
+7일 한도:  59% · 12/18(금) 오전 9:00 초기화 (3일 4시간 후)
 마지막 갱신: 3분 전
 ```
 
-시각은 로컬 시간대 기준. 영어 UI에서는 `5-hour limit: 81% · resets 3:00 PM (in 1h 20m)` 형식.
+- 시각은 로컬 시간대 기준이고, 시각 형식은 OS 지역 설정의 짧은 시간 형식을 따른다(위 예는 한국어 Windows 기본값). 날짜는 한국어 `M/d(요일)`, 영어 `ddd M/d`.
+- 영어 UI:
+
+```
+5-hour limit: 81% · resets 3:00 PM (in 1h 20m)
+7-day limit: 59% · resets Fri 12/18 9:00 AM (in 3d 4h)
+Last updated: 3 min ago
+```
+
+- 상태별 툴팁 문구는 8장.
 
 ### 6.5 우클릭 메뉴
 
-- statusline 연결 / statusline 연결 해제 (상태에 따라 하나만 표시)
-- Windows 시작 시 자동 실행 (체크)
-- 설정 파일 열기 (config.json을 기본 편집기로)
+- statusline 연결 / statusline 연결 해제 / 다시 연결 (상태에 따라 하나만 표시: 미연결 → 연결, 연결됨 → 연결 해제, 경로 불일치(5.3) → 다시 연결)
+- Windows 시작 시 자동 실행 (체크). 체크 상태는 Run 값과 작업 관리자의 '사용 안 함' 상태(`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`)를 함께 반영한다.
+- 설정 파일 열기 (config.json을 기본 편집기로. 연결 프로그램이 없으면 메모장)
 - 데이터 폴더 열기
-- 정보 (버전, GitHub 주소)
+- 정보 (버전, GitHub 주소, "exe를 지우거나 옮기기 전에 연결 해제" 안내)
 - 종료
+
+메뉴를 여는 방법은 두 가지다: 미니 창 우클릭, 또는 실행 중에 `UsageBar.exe`를 한 번 더 실행(마우스 위치에 메뉴 표시). 트레이 아이콘이 없으므로, 모든 미니 창이 숨어 있을 때(자리 없음·전체 화면) 종료·해제하는 길이다.
+
+### 6.6 첫 실행
+
+- config.json이 없고 statusline이 연결되지 않았으면 "statusline을 연결할까요?" 안내 창을 띄운다. "연결"은 5.1로 진행하고, "나중에"는 우클릭 메뉴로 연결할 수 있다고 안내한다.
+- 자동 실행을 처음부터 켤지는 16장.
 
 ## 7. 작업표시줄 배치
 
@@ -220,32 +318,87 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
 1. **기본: 자식 창 방식.** `Shell_TrayWnd`를 찾아 미니 창을 `SetParent`로 자식 창(`WS_CHILD`, `WS_EX_LAYERED`)으로 붙인다.
    작업표시줄 클릭 시 가려지지 않고, 자동 숨김·전체 화면 시 작업표시줄과 함께 숨겨진다.
 2. **대체: 겹침 방식.** 붙이기 실패 시 `WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE` 최상위 창으로 작업표시줄 위에 겹쳐 띄운다.
-   전체 화면 앱 감지(`SHQueryUserNotificationState`) 시 숨긴다.
+   - 전체 화면 앱 감지 시 숨긴다. 다중 모니터에서는 모니터별로 판단한다: 그 모니터를 전부 덮는 전경 창이 있으면 그 모니터의 미니 창만 숨긴다(`SHQueryUserNotificationState`는 모니터를 구분하지 못하므로 보조 판단에만 쓴다).
+   - 작업표시줄 자동 숨김으로 작업표시줄이 화면 밖으로 숨으면 겹침 창도 숨긴다.
+3. 주 작업표시줄(`Shell_TrayWnd`)과 보조 작업표시줄(`Shell_SecondaryTrayWnd`)을 같은 방식으로 다룬다. 작업표시줄마다 붙이기 성공·실패를 따로 판단한다(7.4).
+4. **UI 스레드를 막지 않는다.** 다른 프로세스(탐색기) 창의 자식이 되면 두 스레드의 입력 처리가 묶여, UsageBar의 UI 스레드가 멈추면 작업표시줄도 멈출 수 있다. 파일·UIA·레지스트리 작업은 백그라운드 스레드에서 하고 결과만 UI 스레드로 넘긴다.
 
-### 7.2 위치 계산 (알림 영역 바로 왼쪽)
+### 7.2 위치 계산 (아이콘과 겹치지 않는 빈 자리)
 
-1. `Shell_TrayWnd` 안의 `TrayNotifyWnd` 사각형을 구해 그 왼쪽 끝에 붙인다.
-2. Windows 11에서 1의 값이 실제 화면과 맞지 않으면 UI Automation(`UIAutomationClient`)으로 알림 영역 요소의 경계를 찾는다.
-3. 둘 다 실패하면 작업표시줄 오른쪽 끝에서 고정 거리(기본 220px × DPI 배율)를 쓴다.
-4. config의 `offsetX`(기본 0)로 사용자가 미세 조정할 수 있다.
+원칙: UsageBar는 작업표시줄의 버튼·알림 영역을 **읽기만 하고 옮기거나 줄이지 않는다.** 자리가 없으면 UsageBar가 작아지거나 숨는다.
 
-- 재계산 시점: 시작, 작업표시줄 크기·위치 변경, DPI 변경, 2초 주기 점검(트레이 아이콘 개수 변화 대응). 위치가 같으면 다시 그리지 않는다.
-- 세로 작업표시줄이면 7.1의 겹침 방식으로 전환해 작업영역(작업표시줄 바깥) 오른쪽 아래 구석에 띄운다.
+#### 7.2.1 장애물 수집 (작업표시줄마다)
+
+1. **UI Automation(기본)**: 작업표시줄 HWND에서 `AutomationElement.FromHandle`로 시작해 화면에 그려진 요소의 사각형을 모두 모은다.
+   - 시작·검색·작업 보기·위젯·Copilot 버튼, 실행 중인 앱 버튼, 넘침(`…`) 버튼
+   - 알림 영역(숨김 아이콘 화살표, 아이콘, 입력기 표시), 시계·날짜, 알림 센터 버튼
+   - Windows 11의 가운데 정렬·왼쪽 정렬, Windows 10의 작업 표시줄 단추 영역(`MSTaskListWClass` 안 버튼) 모두 같은 방법으로 읽힌다.
+2. **Win32(보조)**: UIA가 실패하면 `TrayNotifyWnd`(주), 시계 창(보조 작업표시줄)의 사각형만 쓴다. 앱 버튼 위치는 알 수 없으므로 겹침 판정은 생략하고 error.log에 기록한다.
+3. **최후 수단**: 둘 다 실패하면 작업표시줄 오른쪽 끝에서 고정 거리 220px × DPI 배율(상수, 설정 아님).
+
+- UIA 호출은 탐색기 응답이 느릴 수 있으므로 백그라운드 스레드에서 작업표시줄당 제한 시간 1초로 실행하고, 시간 초과 시 직전 결과를 유지한다. 이전 호출이 끝나지 않았으면 새 호출을 만들지 않는다.
+- 자기 자신(UsageBar 미니 창)은 장애물에서 제외한다.
+
+#### 7.2.2 자리 고르기
+
+1. 알림 영역(보조 작업표시줄은 시계)의 왼쪽 끝을 오른쪽 기준선으로 삼는다. UIA 요소 중 무엇을 알림 영역으로 볼지는 13장 검증 6 뒤에 정한다(16장). 후보: 작업표시줄 오른쪽 끝부터 이어진 요소 묶음의 왼쪽 끝. (UIA 클래스 이름은 공개 사양이 아니어서 Windows 빌드마다 바뀔 수 있다.)
+2. 기준선 왼쪽으로, 가장 가까운 장애물(앱 버튼 등)의 오른쪽 끝까지가 **빈 자리**다. 양쪽에 여백 6px × DPI 배율을 둔다.
+3. 빈 자리 폭과 작업표시줄 높이가 모두 맞는 가장 큰 형태를 고른다(위에서부터 처음 맞는 것).
+
+| 조건 (100% DPI 기준, DPI 배율을 곱함) | 표시 |
+|---|---|
+| 빈 자리 ≥ A 폭(104px), 작업표시줄 높이 ≥ 40px | 기본형 A |
+| 빈 자리 ≥ B 폭, 작업표시줄 높이 ≥ 13px | 압축형 B |
+| 빈 자리 ≥ E 폭, 작업표시줄 높이 ≥ 26px | 최소형 E |
+| 그 외 | 이 작업표시줄에서는 숨김 (다른 작업표시줄은 그대로) |
+
+- 예: Windows 10 작업표시줄은 100% 배율에서 기본 40px(→ A), '작은 작업 표시줄 단추'면 30px(→ B)이다.
+- 창은 기준선에 오른쪽을 맞춰 붙인다. 위치가 다른 빈 틈(예: 가운데 정렬 때 왼쪽 빈 공간)으로 옮겨 다니지 않는다.
+- 깜빡임 방지: 더 큰 단계로 돌아갈 때는 필요한 폭보다 12px × DPI 배율 이상 여유가 있을 때만 돌아간다.
+- config `offsetX`(0 이상)는 기준선에서 왼쪽으로 더 띄우는 값으로 쓰고, 빈 자리 계산에도 반영한다.
+- 세로 작업표시줄이면 그 작업표시줄에서는 숨긴다(다른 작업표시줄은 그대로). 작업영역 구석에 띄우면 최대화한 앱 내용(스크롤바, 상태 표시줄)을 가리기 때문이다.
+
+#### 7.2.3 다시 계산하는 시점
+
+- 시작, 작업표시줄 크기·위치 변경, DPI 변경, 모니터 구성 변경(7.4), 테마 변경.
+- 최상위 창 생성·제거·표시·숨김(`SetWinEventHook`, 프로세스 밖 훅이라 DLL 주입 없음. 최상위 창 이벤트만 걸러 받는다) → 300ms 모아서 한 번 다시 계산. 앱 버튼 개수가 바뀌는 순간에 대응한다.
+- 2초 점검: 작업표시줄·알림 영역 사각형과 보이는 최상위 창 개수처럼 싼 값만 비교하고, 바뀌었을 때만 UIA로 다시 읽는다(작업표시줄당 수십 ms 예상).
+- 결과 위치·단계가 같으면 다시 그리지 않는다.
 
 ### 7.3 탐색기 재시작 대응
 
 - 숨겨진 최상위 메시지 창을 하나 두고 `RegisterWindowMessage("TaskbarCreated")`를 받는다. 수신 시 1초 후 다시 붙인다.
 - 2초 점검 시 `IsWindow(부모)`가 거짓이면 같은 재연결을 수행한다.
+- 재연결은 주·보조 작업표시줄 목록 전체를 다시 만든다(7.4).
+
+### 7.4 다중 모니터 (모든 모니터의 작업표시줄에 표시)
+
+1. **대상 찾기**: `Shell_TrayWnd`(주 1개)와 `Shell_SecondaryTrayWnd`(보조, 모니터마다 1개)를 `EnumWindows` + 클래스 이름 비교로 모두 찾는다. Windows 설정 "모든 디스플레이에 작업 표시줄 표시"가 꺼져 있으면 보조 작업표시줄이 없으므로 주 모니터에만 표시된다.
+2. **작업표시줄마다 미니 창 1개**: 작업표시줄 HWND를 키로 미니 창을 만든다. 모든 창이 같은 usage 데이터로 동시에 다시 그린다. 툴팁·우클릭 메뉴 내용은 어느 창에서나 같다.
+3. **작업표시줄마다 따로 위치 계산(7.2)**:
+   - 보조 작업표시줄에는 알림 아이콘이 없거나 적고, 시계가 오른쪽 끝에 있다. 기준선은 시계 왼쪽 끝이다.
+   - "작업 표시줄 앱 표시 위치" 설정(모든 작업표시줄 / 창이 열린 작업표시줄 등)에 따라 모니터마다 앱 버튼 위치가 다르므로, 장애물은 작업표시줄마다 따로 읽는다.
+4. **모니터 추가·제거·해상도 변경**: `WM_DISPLAYCHANGE` 수신 시와 2초 점검 때 목록을 다시 만든다. 새 작업표시줄에는 창을 만들고, 사라진 작업표시줄(`IsWindow` 거짓)의 창은 없앤다. 탐색기가 보조 작업표시줄을 늦게 만들 수 있으므로 `WM_DISPLAYCHANGE` 뒤 1초·3초에 한 번씩 더 확인한다.
+5. **모니터별 DPI**: 미니 창의 배율은 그 작업표시줄의 DPI(`GetDpiForWindow(작업표시줄 HWND)` / 96)로 정한다. 다른 프로세스 창의 자식이라 DPI 변경 알림을 받는다고 보장할 수 없으므로, 2초 점검과 `WM_DISPLAYCHANGE` 때 DPI를 다시 읽어 다르면 크기·글꼴을 다시 계산한다.
+6. **붙이기 실패는 작업표시줄마다**: 어떤 작업표시줄에서만 자식 창 붙이기가 실패하면 그 작업표시줄만 겹침 방식(7.1)으로 띄운다.
+7. **자동 숨김·전체 화면**: 자식 창 방식은 각 작업표시줄과 함께 숨겨진다. 겹침 방식은 7.1의 모니터별 전체 화면 판단과 자동 숨김 규칙을 따른다.
 
 ## 8. 상태별 표시
 
-| 상황 | 표시 |
-|---|---|
-| usage.json 없음 (미연결) | `5h -- / 7d --` 회색. 툴팁 "우클릭 → statusline 연결" |
-| `available: false` | `N/A` 회색. 툴팁 "구독 사용량 정보 없음 (API 키·Bedrock 등은 미제공)" |
-| 갱신 후 30분 경과 (`staleMinutes`) | 값은 그대로, 전체 50% 불투명도. 툴팁에 마지막 갱신 시각 |
-| 해당 창의 `resets_at` 경과 | `0%`, 남은 시간 `—`, 회색(추정값). 다음 갱신 때 실제 값으로 교체 |
-| usage.json 손상 | 직전 정상 값 유지, error.log 기록 |
+| 상황 | A | B | E | 툴팁 |
+|---|---|---|---|---|
+| 미연결 (usage.json 없음, statusLine에 UsageBar 없음) | `5h --` / `7d --`, 막대 비움 | `5h --  7d --` | 숫자 자리 `--`, 막대 비움 | "우클릭 → statusline 연결" |
+| 연결됨, 아직 데이터 없음 (usage.json 없음) | 미연결과 같음 | 미연결과 같음 | 미연결과 같음 | "연결됨 — Claude Code가 응답을 한 번 받으면 표시됩니다" |
+| `available: false` | `5h N/A` / `7d N/A`, 막대 비움 | `5h N/A  7d N/A` | 숫자 자리 `--`, 막대 비움 | "구독 사용량 정보 없음 (API 키·Bedrock 등은 미제공)" |
+| 정상 | `5h 81% · 1h20m`, 막대 단계 색 | `5h 81%  7d 59%`, 사용률 단계 색 | 막대 단계 색 + `81` `59` | 6.4 |
+| 한쪽 창만 값 없음 (`null`) | 그 줄만 `--`, 막대 비움 | 그 묶음만 `--` | 그쪽만 `--` | 그 줄 "정보 없음" |
+| 해당 창의 `resets_at` 경과 (추정값) | 그 줄 `0% · —`, 그 줄 글자 회색, 막대 비움 | 그 묶음 `0%` 회색 | 그쪽 `0` 회색, 막대 비움 | 그 줄 "초기화됨 (다음 응답 때 갱신)" |
+| 갱신 후 `staleMinutes` 경과 | 값 그대로, 전체 50% 불투명 | 같음 | 같음 | 마지막 갱신 시각 |
+| usage.json 손상 | 직전 정상 값 유지, error.log 기록 | 같음 | 같음 | 직전 값 기준 |
+| 경로 불일치 (5.3) | 값은 위 규칙대로 | 같음 | 같음 | "다시 연결 필요" 줄 추가 |
+
+- 회색 글자는 '추정값' 줄에만 쓴다. 미연결·N/A는 글자를 기본색(흰색/검정)으로 두고 막대를 비운다(시안 기준).
+- `--statusline` 출력(한 줄, 병합 저장 뒤의 usage.json 값 기준, 남은 시간은 넣지 않음): 정상 `5h 81% · 7d 59%`, 값 없음 `5h -- · 7d --`, `available: false` `5h N/A · 7d N/A`, 추정값인 창은 `0%`.
 
 ## 9. 설정 (config.json)
 
@@ -254,17 +407,28 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
   "language": "auto",
   "thresholds": { "warn": 50, "danger": 80 },
   "staleMinutes": 30,
-  "offsetX": 0,
-  "originalStatusLine": null
+  "offsetX": 0
 }
 ```
 
+| 키 | 허용 값 | 기본값 |
+|---|---|---|
+| `language` | `auto`, `ko`, `en` | `auto` |
+| `thresholds.warn`, `thresholds.danger` | 0~100 정수, `warn` < `danger` | 50, 80 |
+| `staleMinutes` | 1 이상 정수 | 30 |
+| `offsetX` | 0 이상 정수 (100% DPI 기준 px, 기준선에서 왼쪽으로) | 0 |
+
+- 허용 값이 아니면 그 키만 기본값을 쓰고 error.log에 기록한다.
 - 파일이 없거나 손상되면 기본값 사용(손상 시 `config.json.broken`으로 보관 후 새로 생성).
 - 변경 감시로 앱 재시작 없이 반영.
+- 색 값, 레이아웃, 최후 수단 거리(220px)는 설정이 아니라 상수다.
 
 ## 10. 자동 시작
 
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`의 `UsageBar` 값에 `"<exe 경로>"` 등록/삭제. 관리자 권한·PowerShell 불필요.
+
+- 첫 실행 때 기본으로 켤지는 16장.
+- 작업 관리자에서 '사용 안 함'으로 바꾼 상태는 메뉴 체크에 반영한다(6.5).
 
 ## 11. 빌드·배포
 
@@ -275,44 +439,120 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
 ```
 %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe
   /target:winexe /optimize+ /win32manifest:app.manifest /win32icon:assets\app.ico
+  /lib:%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\WPF
   /r:System.Web.Extensions.dll /r:UIAutomationClient.dll /r:UIAutomationTypes.dll
   /out:dist\UsageBar.exe src\*.cs
 ```
 
+- `UIAutomationClient.dll`·`UIAutomationTypes.dll`은 `WPF` 하위 폴더에 있어 `/lib`가 없으면 `CS0006`(메타데이터 파일을 찾을 수 없음)으로 실패한다(2026-12-14 실측).
 - `tests.exe`는 `/target:exe`로 `src\*.cs`(Program.cs 제외)와 `tests\*.cs`를 함께 빌드한다.
 - 결과물: `dist\UsageBar.exe` 단일 파일(수백 KB), 런타임은 Windows 10/11 기본 내장 .NET Framework 4.8.
+- 앱 아이콘(`assets\app.ico`)은 16장.
 
 ### 11.2 공개 배포
 
 - GitHub Actions(`windows-latest`)에서 `build.cmd` → `tests.exe` 실행 → 태그 푸시 시 Release에 `UsageBar.exe`, `SHA256SUMS.txt` 업로드.
 - 코드 서명이 없으므로 README에 SmartScreen 경고("추가 정보 → 실행") 안내와 직접 빌드 방법을 제공한다.
-- README: 한국어(`README.md`) + 영어(`README.en.md`), 설치·연결·수동 설정·제거 방법, 정책·개인정보 설명, 비공식 고지.
-- 라이선스: MIT.
+- README: 한국어(`README.md`) + 영어(`README.en.md`), 설치·연결·수동 설정·제거 방법, Git for Windows 필요, 알려진 한계(1장), "exe를 지우거나 옮기기 전에 연결 해제", 정책·개인정보 설명, 비공식 고지.
+- 라이선스: MIT. GitHub 주소·버전 번호 규칙·LICENSE 저작권자 표기는 16장.
 
 ### 11.3 제거 절차 (README 안내)
 
 1. 우클릭 → statusline 연결 해제
 2. 자동 실행 체크 해제 → 종료
-3. exe와 `%LOCALAPPDATA%\UsageBar` 폴더 삭제
+3. exe와 `%LOCALAPPDATA%\UsageBar` 폴더(백업 포함) 삭제
 
 ## 12. 테스트
 
 ### 12.1 자동 테스트 (tests.exe, CI에서 실행)
 
-- **UsageData**: 정상 입력, `rate_limits` 없음, 한쪽 창만 있음, `resets_at` 없음, 손상 JSON, 추가 필드 무시.
-- **UsageFormatter**: 남은 시간 경계(59분 59초, 1시간, 23시간 59분, 24시간), 색상 경계(49/50/79/80), 오래됨 판정, 초기화 경과 처리, 한/영 문자열.
-- **ClaudeSettings**: statusLine 없음/있음/이미 연결됨/경로 변경, 복합 명령 거부, 해제 시 원복, 사용자가 수정한 경우 해제 거부, 다른 키·순서 보존, 백업 생성.
-- **StatusLineBridge**: `--tee`가 UTF-8 한글·이모지 포함 입력을 바이트 단위로 동일하게 출력, 손상 입력에서도 출력 유지.
+- **UsageData**: 정상 입력, 소수 사용률, `rate_limits` 없음, 한쪽 창만 있음, `resets_at` 없음, 손상 JSON, 추가 필드(`spend_limit` 등) 무시. 병합 규칙: 파일 없음 + `rate_limits` 없음, 파일 있음 + `rate_limits` 없음(그대로), 창이 빠짐(기존 값 유지), `resets_at`이 이름/같음(큰 사용률)/늦음, 무시한 입력은 `updated_at` 유지.
+- **UsageFormatter**: 표시 정수 내림(79.6, 99.9, 100 초과), 남은 시간 경계(59초 → `<1m`, 59분 59초, 1시간, 23시간 59분, 24시간), 분 두 자리(`3h05m`), 색상 경계(49.9/50/79.9/80), 오래됨 판정, 초기화 경과 처리, 한/영 문자열, `--statusline` 출력 형식.
+- **ClaudeSettings**: statusLine 없음/있음/이미 연결됨/경로 변경, 연결 형식(`{ … || cat; } |`), 복합 명령 거부, 접두사를 떼어 원복, 연결 중 원래 명령을 고친 뒤 해제, 사용자가 직접 바꾼 경우 손대지 않음, 다른 키·순서 보존, BOM 없음·줄바꿈 유지, 백업 생성·개수 제한, Git Bash가 없을 때 거부.
+- **StatusLineBridge**: `--tee`가 UTF-8 한글·이모지 포함 입력을 바이트 단위로 동일하게 출력, 손상 입력에서도 출력 유지, 종료 코드 항상 0, error.log에 입력 원문이 남지 않음.
+- **AppConfig**: 허용 값이 아닌 키는 그 키만 기본값, 손상 시 `config.json.broken` 보관.
+- **BarPlacement**: 가운데 정렬·왼쪽 정렬 장애물 배치, 빈 자리 경계값(기본형·압축형·최소형 폭과 같을 때/1px 모자랄 때), 높이 기준(40px → A, 30px → B), 숨김, 세로 작업표시줄 숨김, 되돌아갈 때 여유 폭(깜빡임 방지), `offsetX` 반영, DPI 150% 계산.
 
 ### 12.2 수동 테스트 체크리스트
 
-- Windows 11 / Windows 10, DPI 100%·150%, 라이트·다크 테마
+- Windows 11 / Windows 10, DPI 100%·150%, 라이트·다크 테마, Windows 10 '작은 작업 표시줄 단추'
+- 듀얼 모니터(모니터마다 DPI 다름), 모니터 연결·분리, 주 모니터 변경, "모든 디스플레이에 작업 표시줄 표시" 켜기·끄기
+- Windows 11 가운데 정렬·왼쪽 정렬, 앱을 많이 띄워 앱 버튼이 알림 영역까지 차는 경우(압축형 → 최소형 → 숨김 전환), 세로 작업표시줄(숨김)
 - 탐색기 재시작, 작업표시줄 자동 숨김, 전체 화면 앱, 트레이 아이콘 개수 변화
-- 실제 Claude Code에서 연결 → 값 갱신 → 해제 → 기존 statusline 원복 확인
+- 첫 실행 안내, 실행 중 exe를 한 번 더 실행해 메뉴 열기
+- 실제 Claude Code에서 연결 → 값 갱신 → 해제 → 기존 statusline 원복 확인, 연결한 채 exe를 지워도 기존 statusline 동작
+- 한글·공백이 든 사용자 경로
 
 ## 13. 구현 초기 검증 항목 (위험도 높은 순)
 
 1. Windows 11(22H2 이상)에서 `Shell_TrayWnd` 자식 레이어드 창이 정상 렌더링되는지 → 실패 시 7.1의 겹침 방식을 기본으로 전환.
 2. Windows 11에서 `TrayNotifyWnd` 사각형이 실제 알림 영역과 일치하는지 → 불일치 시 UI Automation 경로 확정.
-3. Claude Code가 Windows에서 statusline 명령을 실행하는 셸(bash/cmd)에서 `"C:/.../UsageBar.exe" --tee | node ...` 파이프가 동작하는지.
+3. Git Bash에서 `{ "C:/.../UsageBar.exe" --tee || cat; } | node ...` 연결 명령이 동작하는지, exe가 없을 때 기존 출력이 유지되는지, Git Bash 설치를 어떻게 판단할지(16장).
 4. GUI 서브시스템 exe에서 리다이렉트된 stdin/stdout이 정상 동작하는지.
+5. Windows 11 `Shell_SecondaryTrayWnd`에도 자식 레이어드 창이 정상 렌더링되는지, 주·보조 모니터 DPI가 다를 때 크기가 맞는지.
+6. UI Automation으로 주·보조 작업표시줄의 앱 버튼·시계 사각형이 실제 화면 좌표와 일치하는지, 한 번 읽는 데 걸리는 시간, 알림 영역 기준선 판정 규칙(16장).
+7. 실제 statusline 입력의 `rate_limits` 형태: 사용률이 소수로 오는지, 같은 창 안에서 `resets_at`이 일정한지(4.2 병합 규칙의 근거).
+8. 한글·공백이 든 exe 경로와 설정 경로에서 연결·실행이 되는지.
+9. `--tee` 실행 시간 실측: 첫 실행과 반복 실행, 사내 백신이 켜진 상태(목표 100ms 이하).
+10. 탐색기 작업표시줄의 자식 창에서 툴팁·우클릭 메뉴가 정상 동작하는지.
+
+## 14. 개발 구조 검토 (C# 유지 확정)
+
+Nas는 웹 프런트엔드(React/TypeScript) 개발자이므로 웹 기반 방식과 현재 설계를 비교했다.
+
+| 기준 | 현재 설계: C# 5 + 내장 csc.exe | Electron (React) | Tauri (React + Rust) |
+|---|---|---|---|
+| 작업표시줄 자식 창 붙이기(Win32) | P/Invoke로 직접. 레이어드 창 + `UpdateLayeredWindow` 그대로 사용 | 네이티브 모듈(FFI) 필요. 투명 창을 다른 프로세스 창의 자식으로 붙이는 사례가 드물어 위험 | Rust에서 가능하지만 WebView2 화면을 탐색기 창의 자식·픽셀 투명으로 그리는 것은 검증되지 않음 |
+| statusline 실행 속도(목표 100ms 이하) | 수십 ms 예상(.NET Framework는 OS에 미리 준비됨) | 시작에 수백 ms~1초 이상. 브리지를 별도 실행 파일로 따로 만들어야 함 | Rust 실행 파일이라 빠름(화면 없이 실행 시) |
+| 배포 크기 | 수백 KB 단일 exe | 약 100MB 이상 | 수 MB + WebView2 런타임(Windows 11 기본 포함, Windows 10 사내 이미지에는 없을 수 있음) |
+| 상시 메모리 | 약 20MB 내외 예상 | 100MB 이상 | 수십 MB(WebView2 프로세스 포함) |
+| 사내망 빌드 | 설치·다운로드 없이 `build.cmd`만 | Node·npm 패키지 다운로드 필요 | Rust 도구, MSVC 빌드 도구, npm 패키지 다운로드 필요 |
+| 사내망 실행 | OS 내장 런타임만 사용 | 단일 exe 가능 | WebView2 없으면 실행 불가 |
+| Nas의 유지보수 | C#은 TypeScript와 문법이 비슷(같은 설계자). 어려운 부분은 Win32 호출 | UI는 익숙한 React. 어려운 부분(작업표시줄·브리지)은 여전히 네이티브 코드 | UI는 React. 네이티브 부분은 Rust라 새로 익혀야 함 |
+
+**결정: 현재 설계(C#) 유지.** 2026-12-14 Nas 확정.
+
+- 이 프로그램에서 어려운 부분은 작업표시줄에 붙이기, 빈 자리 계산, statusline 브리지인데, 셋 다 어느 방식이든 Win32 네이티브 코드다. React로 얻는 것은 작은 위젯의 모양뿐이다.
+- statusline 100ms 목표, 사내망 빌드(다운로드 없음), 수백 KB 배포는 C# 방식만 모두 만족한다.
+- 유지보수 부담을 줄이기 위해: 그리기 코드는 `BarWindow`의 시안별 함수 하나씩으로 나누고, 위치 계산(`BarPlacement`)·문자열(`UsageFormatter`)은 순수 로직으로 두어 테스트로 지킨다. C#은 `class`, 제네릭, 람다, `async` 등 TypeScript와 비슷한 개념이 많다.
+
+## 15. Claude Code 작업 방식 (모든 작업에 적용)
+
+이 설계서는 완벽하지 않다. 수정이 필요한 부분은 Nas가 확인하고 결정한다. 정해지지 않은 값은 Claude Code가 지어내지 않고 설정값으로 비워 두거나 Nas에게 묻는다.
+
+- **설계서 위치:** 레포의 `docs/superpowers/specs/2026-12-14-usagebar-design.md`가 최신 설계서다. 화면 시안은 같은 폴더의 `mockup/index.html`이고, 설계서와 다르면 설계서를 따른다.
+- **작업 항목:** 구현 계획(`docs/superpowers/plans/`)의 단계 하나가 작업 항목 하나다. 계획은 시작 전 검토 결정을 반영한 뒤에 만들고, 13장 초기 검증 항목을 가장 먼저 둔다. 단계마다 체크박스를 달고, 끝나면 체크한다.
+- **시작 전 검토:** 구현 전에 이 설계서를 먼저 검토한다. 문제가 있거나 애매하거나 바꾸는 게 나은 부분을 이유와 함께 목록으로 정리하고, Nas가 하나씩 결정할 때까지 구현하지 않는다.
+- **3단계 진행:** 작업 항목 하나마다 다음 순서로 진행한다.
+  1. 구현: 해당 항목만 구현한다.
+  2. 검토: reviewer 서브에이전트가 검토 기준(아래)으로 버그, 설계와 다른 점, 규칙 위반을 찾는다.
+  3. 검토의 검토: review-checker 서브에이전트가 2단계 지적이 맞는지, 제안한 수정 방향이 적절한지 판단한다.
+- **3단계 예외:** 설계서에 Nas의 결정을 옮기기만 하는 작업은 2·3단계 대신 Nas가 직접 확인한다. README처럼 정책 설명이 들어가는 문서는 3단계를 거친다.
+- **검토 기준:** 이 설계서 전체, 특히 2장 정책·보안 원칙(공식 `rate_limits`만, 네트워크 통신 없음, 최소 저장, 설정 백업·원복), 4.3 statusline 브리지 규칙(사용자 statusline을 깨뜨리지 않음, 100ms 이하), 6장 화면 구성, 7장 작업표시줄 배치(모든 모니터, 아이콘과 겹침 없음), 12장 테스트.
+- **수정 전 보고:** 3단계가 끝나면 고치기 전에 지적 사항과 수정 방향을 Nas에게 보고하고, Nas가 결정한 것만 반영한다.
+- **결정 반영:** 시작 전 검토든 작업 중이든 Nas가 결정을 마치면, 따로 요청하지 않아도 바로 레포의 설계서에 반영한다. 미정 사항이 생기면 16장에 적고, 정해지면 16장에서 지우고 해당 장에 값을 적는다.
+- **커밋은 Nas가 직접:** Claude Code는 `git commit`과 `git push`를 하지 않는다. 작업 항목 하나가 끝나면(Nas가 결정한 수정까지 반영한 뒤) 그 구현 내용을 담은 커밋 메시지를 코드 블록으로 작성해 주기만 한다. 첫 줄은 앞에 종류를 붙인 한 줄 요약이다(Conventional Commits, 예: `docs: 설계서에 시작 전 검토 결정 반영`). 종류는 `feat`(새 기능), `fix`(버그 수정), `docs`(문서만), `test`(테스트만), `refactor`(동작은 그대로 두고 코드 정리), `chore`(설정·도구) 중에서 고른다. 빈 줄 다음에 바뀐 내용을 항목별로 적는다. `Co-Authored-By` 같은 꼬리 줄은 넣지 않는다. Nas가 이 메시지를 복사해 직접 커밋한다.
+- **설계와 다를 때:** 작업 중 설계와 다르게 해야 할 일이 생기면(예: 13장 검증 결과 자식 창이 안 됨) 멈추고 Nas에게 먼저 묻는다.
+- **규칙 유지:** 첫 작업에서 이 작업 방식을 레포의 `CLAUDE.md`에 그대로 적어, 이후 모든 세션이 따르게 한다. 플러그인(superpowers)이 없는 PC에서도 이 규칙과 계획 문서만으로 이어서 작업할 수 있어야 한다.
+- **CLAUDE.md 동기화:** 이 15장이 원본이다. 15장을 고치면 같은 작업에서 레포의 `CLAUDE.md`도 똑같이 고친다.
+- **검토 담당 정의:** 첫 작업에서 `.claude/agents/reviewer.md`(2단계)와 `.claude/agents/review-checker.md`(3단계)를 만든다. 각 파일에 역할, 검토 기준(위), 사용할 모델과 노력 수준을 적는다. 모델은 opus, 노력 수준은 high로 고정해 메인 세션 설정과 상관없이 같은 기준으로 검토하게 한다.
+- **노력 수준 안내:** Claude Code는 메인 세션의 모델과 노력 수준을 스스로 바꿀 수 없다. 그래서 작업 항목을 시작하기 전에 권장 노력 수준(max, high, medium)과 이유를 한 줄로 알려주고, Nas가 바꿀지 답할 때까지 기다린다.
+
+## 16. 미정 사항
+
+정하기 전까지 Claude Code는 값을 지어내지 않는다. 정해지면 여기서 지우고 관련 장에 값을 적는다.
+
+| 번호 | 항목 | 관련 | 정하는 시점 |
+|---|---|---|---|
+| 1 | 압축형 B·최소형 E의 고정 폭 | 6.1, 7.2.2 | 시안 수정본(B 11px)을 보고 |
+| 2 | 알림 영역 기준선 판정 규칙 | 7.2.2 | 13장 검증 6 뒤 |
+| 3 | Git Bash 설치 판단 방법 | 5.1 | 13장 검증 3 뒤 |
+| 4 | 같은 창 `resets_at` 허용 오차 (값이 흔들릴 때만) | 4.2 | 13장 검증 7 뒤 |
+| 5 | settings.json 백업 보관 개수 N | 2장, 5.1 | 구현 전 |
+| 6 | 자동 실행 기본값 (첫 실행 때 켬/끔) | 6.6, 10장 | 구현 전 |
+| 7 | 지원 최소 Windows 버전 (쓰는 API상 Windows 10 1703 이상 필요) | 1장, 12.2 | 구현 전 |
+| 8 | 앱 아이콘 `assets\app.ico` (Anthropic 로고와 닮지 않게) | 11.1 | 빌드 작업 전 |
+| 9 | GitHub 저장소 주소 | 6.5, 11.2 | 배포 전 |
+| 10 | 버전 번호 규칙 | 6.5, 11.2 | 배포 전 |
+| 11 | LICENSE 저작권자 표기 | 11.2 | 배포 전 |
+| 12 | 공개 저장소의 커밋 작성자 이메일 (지금은 회사 메일. GitHub noreply 등으로 바꿀지, 바꾸면 기존 커밋 재작성 필요) | 11.2 | GitHub에 올리기 전 |
