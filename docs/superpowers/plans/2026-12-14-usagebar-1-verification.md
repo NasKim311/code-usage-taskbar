@@ -769,14 +769,15 @@ chore: 작업표시줄 요소 읽기 초기 검증(설계서 13장 2·6)
 - 13.9: 실행 시간. 새 경로에 복사한 직후 첫 실행(백신 검사 포함)과 반복 실행(목표 100ms 이하).
 
 **Files:**
-- Create: `spikes/TeeSpike.cs`, `spikes/sample-input.json`, `spikes/tee-tests.sh`
+- Create: `spikes/TeeSpike.cs`, `spikes/sample-input.json`, `spikes/tee-tests.sh`, `spikes/claude-timing.js`
 
-- [ ] **Step 1: `spikes/TeeSpike.cs` 만들기** (설계서 4.3 순서 그대로: 끝까지 읽기 → stdout에 쓰고 닫기 → `--parse`면 해석과 원자적 저장 흉내)
+- [x] **Step 1: `spikes/TeeSpike.cs` 만들기** (설계서 4.3 순서 그대로: 끝까지 읽기 → stdout에 쓰고 닫기 → `--parse`면 해석과 원자적 저장 흉내. `--terminate`는 V3 측정 중 추가: 끝에 `TerminateProcess`로 스스로 종료)
 
 ```csharp
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Web.Script.Serialization;
 
@@ -784,6 +785,12 @@ namespace UsageBarSpikes
 {
     internal static class TeeSpike
     {
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll")]
+        private static extern bool TerminateProcess(IntPtr process, uint exitCode);
+
         [STAThread]
         private static int Main(string[] args)
         {
@@ -817,13 +824,15 @@ namespace UsageBarSpikes
             {
                 // 4.3: 어떤 오류도 밖으로 내보내지 않는다.
             }
+            // V3 추가 측정: 정상 종료 절차(DLL 정리)를 건너뛰고 스스로 끝낸다.
+            if (Array.IndexOf(args, "--terminate") >= 0) TerminateProcess(GetCurrentProcess(), 0);
             return 0;
         }
     }
 }
 ```
 
-- [ ] **Step 2: `spikes/sample-input.json` 만들기** (공식 문서 스키마를 본뜬 가짜 입력. 한글·이모지 포함)
+- [x] **Step 2: `spikes/sample-input.json` 만들기** (공식 문서 스키마를 본뜬 가짜 입력. 한글·이모지 포함)
 
 ```json
 {
@@ -843,7 +852,7 @@ namespace UsageBarSpikes
 }
 ```
 
-- [ ] **Step 3: `spikes/tee-tests.sh` 만들기**
+- [x] **Step 3: `spikes/tee-tests.sh`와 `spikes/claude-timing.js` 만들기** (`--terminate` 비교와 Claude Code 방식 측정은 V3 중 추가)
 
 ```bash
 #!/usr/bin/env bash
@@ -915,35 +924,105 @@ echo "first run (exe --tee --parse): $(ms "$FEXE" --tee --parse) ms"
 report "exe --tee --parse" "$FEXE" --tee --parse
 report "bash + wrapper" bash -c "{ \"$FEXE\" --tee --parse || cat; } | cat"
 report "bash only (baseline)" bash -c "cat"
+# V3 추가 측정: 정상 종료 대신 TerminateProcess
+echo "first run (exe --tee --parse --terminate, new copy): $(cp bin/TeeSpike.exe "$FRESH/UsageBar2.exe" && ms "$(cygpath -m "$FRESH/UsageBar2.exe")" --tee --parse --terminate) ms"
+report "exe --tee --parse --terminate" "$FEXE" --tee --parse --terminate
+report "bash + wrapper --terminate" bash -c "{ \"$FEXE\" --tee --parse --terminate || cat; } | cat"
+# 원래 명령이 node일 때 추가 지연
+if command -v node > /dev/null; then
+  NODECMD='node -e "process.stdin.pipe(process.stdout)"'
+  report "bash + node only" bash -c "$NODECMD"
+  report "bash + wrapper + node" bash -c "{ \"$FEXE\" --tee --parse || cat; } | $NODECMD"
+  report "bash + wrapper --terminate + node" bash -c "{ \"$FEXE\" --tee --parse --terminate || cat; } | $NODECMD"
+fi
+
+# Claude Code와 같은 방식(node에서 bash -c, 'close'까지)
+if command -v node > /dev/null; then
+  BASH_EXE="$(cygpath -m /)/bin/bash.exe"   # Git for Windows의 bin\bash.exe (Claude Code가 쓰는 쪽)
+  node claude-timing.js "$BASH_EXE" "$SAMPLE" 12 "cat"
+  node claude-timing.js "$BASH_EXE" "$SAMPLE" 12 "{ \"$FEXE\" --tee --parse || cat; } | cat"
+  node claude-timing.js "$BASH_EXE" "$SAMPLE" 12 "{ \"$FEXE\" --tee --parse --terminate || cat; } | cat"
+  node claude-timing.js "$BASH_EXE" "$SAMPLE" 12 "$NODECMD"
+  node claude-timing.js "$BASH_EXE" "$SAMPLE" 12 "{ \"$FEXE\" --tee --parse || cat; } | $NODECMD"
+  node claude-timing.js "$BASH_EXE" "$SAMPLE" 12 "{ \"$FEXE\" --tee --parse --terminate || cat; } | $NODECMD"
+fi
 
 echo "result: $pass passed, $fail failed"
 rm -rf "$WORK"
 [ "$fail" -eq 0 ]
 ```
 
-- [ ] **Step 4: 빌드와 실행**
+`spikes/claude-timing.js`:
+
+```javascript
+// 설계서 13장 9. Claude Code처럼 node에서 Git Bash를 `bash -c "<명령>"`으로 실행하고,
+// 'close'(출력 끝과 종료)까지의 시간과 출력이 입력과 같은지를 잰다.
+// 사용: node spikes/claude-timing.js "<bash.exe>" <입력 JSON> <횟수> "<명령>"
+const { spawn } = require('child_process');
+const fs = require('fs');
+
+const [, , bashPath, samplePath, countText, command] = process.argv;
+const input = fs.readFileSync(samplePath);
+const count = Number(countText);
+
+function runOnce() {
+  return new Promise((resolve) => {
+    const started = process.hrtime.bigint();
+    const child = spawn(bashPath, ['-c', command], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const chunks = [];
+    child.stdout.on('data', (chunk) => chunks.push(chunk));
+    child.stderr.on('data', () => {});
+    child.stdin.on('error', () => {}); // 자식이 입력을 다 읽기 전에 끝나도(EPIPE) 측정을 멈추지 않는다
+    child.on('close', (code) => {
+      const ms = Number(process.hrtime.bigint() - started) / 1e6;
+      resolve({ ms, code, output: Buffer.concat(chunks) });
+    });
+    child.stdin.end(input);
+  });
+}
+
+(async () => {
+  const times = [];
+  for (let i = 0; i < count; i++) {
+    const result = await runOnce();
+    times.push(result.ms);
+    if (result.code !== 0 || !result.output.equals(input)) {
+      console.log(`MISMATCH run ${i + 1}: exit ${result.code}, ${result.output.length} bytes`);
+    }
+  }
+  times.sort((a, b) => a - b);
+  const pick = (i) => times[i].toFixed(0);
+  // 중앙값은 tee-tests.sh와 같이 아래쪽 중앙(20회면 10번째, 12회면 6번째)
+  console.log(`min ${pick(0)} / median ${pick((times.length - 1) >> 1)} / max ${pick(times.length - 1)} ms : ${command}`);
+})();
+```
+
+- [x] **Step 4: 빌드와 실행**
 
 Run: `(cd spikes && cmd //c .\\build.cmd) && bash spikes/tee-tests.sh`
-Expected: `PASS` 6줄(node가 없으면 5줄), `result: 6 passed, 0 failed`. 시간 줄 3개와 첫 실행 1줄.
+Expected: `PASS` 6줄(node가 없으면 5줄), `result: 6 passed, 0 failed`. 시간 줄(Git Bash `time` 측정, node가 있으면 Claude Code 방식 3줄 포함)에 `MISMATCH`가 없어야 한다.
+결과(2026-12-15, 사내 PC): 네 회차 모두 6개 통과. 시간은 회차와 exe 위치에 따라 크게 달랐다. 회차별 값과 해석은 설계서 13장 9의 표에 있다(스스로 종료가 늘어난 시간을 매번 약 360~390ms 줄임). 마지막 회차 출력은 `spikes/bin/tee-tests-v3.log`, 앞 회차는 `tee-tests-v3-run2.log`·`-run3.log`(모두 커밋하지 않음).
 
-- [ ] **Step 5: Git Bash 판단 자료 모으기 (16장 3번)**
+- [x] **Step 5: Git Bash 판단 자료 모으기 (16장 3번)**
 1. 이 PC: `cmd //c "where git"`, `cmd //c "where bash"`, `ls "/c/Program Files/Git/bin/bash.exe"`, `echo "${CLAUDE_CODE_GIT_BASH_PATH:-unset}"`. GUI 앱은 로그인 때의 PATH를 보므로 `cmd //c "where git"` 결과를 기준으로 본다.
 2. 공식 문서: Claude Code 설치 문서의 Windows 부분(https://code.claude.com/docs/en/setup)에서 Claude Code가 Git Bash를 찾는 규칙(환경변수 `CLAUDE_CODE_GIT_BASH_PATH`, PATH의 git, 기본 설치 경로 등)을 읽고 그대로 인용한다. 웹 문서 읽기 도구(WebFetch 또는 web-fetch 에이전트)를 쓴다.
 3. 후보를 만든다. 원칙: Claude Code와 같은 순서로 찾아야 "Claude Code가 Git Bash로 실행하는 환경"과 판단이 일치한다. 문서에 규칙이 없으면 후보 예: ① `CLAUDE_CODE_GIT_BASH_PATH`가 있으면 그 파일이 있는지만 본다 ② PATH의 `git.exe` 위치에서 `..\bin\bash.exe`(`Git\cmd\git.exe`, `Git\mingw64\bin\git.exe` 모두) ③ `%ProgramFiles%\Git\bin\bash.exe` ④ `%LOCALAPPDATA%\Programs\Git\bin\bash.exe`.
 
-- [ ] **Step 6: 판단** — 모든 `PASS`이고 반복 실행 중앙값이 100ms 이하면 통과. `FAIL`이 있거나 100ms를 넘으면 멈추고 Nas에게 결과와 선택지를 보고한다. 16장 3번 후보를 Nas에게 제시하고 결정받는다(결정되면 5.1·16장에 반영, C8에서 구현).
+- [x] **Step 6: 판단** — 모든 `PASS`이고 반복 실행 중앙값이 100ms 이하면 통과. `FAIL`이 있거나 100ms를 넘으면 멈추고 Nas에게 결과와 선택지를 보고한다. 16장 3번 후보를 Nas에게 제시하고 결정받는다(결정되면 5.1·16장에 반영, C8에서 구현).
+  결과: 100ms를 넘어 멈추고 보고했다. Nas 결정(2026-12-15): 브리지는 일을 마친 뒤 스스로 종료(4.3), 목표는 "추가 지연 최소화", 연결 형식 유지, Git Bash 판단은 후보 다섯 가지 중 하나라도 있으면 찾음(5.1 1). C5·C8 계획을 이 결정대로 고쳤다.
 
-- [ ] **Step 7: 기록** — 설계서 13장 3·4·8·9 끝에 결과(통과 여부, 시간 수치)를 적는다.
+- [x] **Step 7: 기록** — 설계서 13장 3·4·8·9 끝에 결과(통과 여부, 시간 수치)를 적는다.
 
-- [ ] **Step 8: 검토 (CLAUDE.md 3단계)** — 넘길 것: 스파이크·스크립트, 실행 출력 전문, Git Bash 자료. 검토 초점: 연결 명령 흉내가 Claude Code의 실제 실행(Git Bash `bash -c`)과 같은지, 시간 측정 방법이 맞는지.
+- [x] **Step 8: 검토 (CLAUDE.md 3단계)** — 넘길 것: 스파이크·스크립트, 실행 출력 전문, Git Bash 자료. 검토 초점: 연결 명령 흉내가 Claude Code의 실제 실행(Git Bash `bash -c`)과 같은지, 시간 측정 방법이 맞는지.
 
-- [ ] **Step 9: 마무리** — 커밋 메시지 예:
+- [x] **Step 9: 마무리** — 커밋 메시지 예:
 
 ```
 chore: statusline 연결 명령 초기 검증(설계서 13장 3·4·8·9)
 
-- spikes/TeeSpike.cs, tee-tests.sh, sample-input.json 추가
-- 설계서 13장 3·4·8·9에 결과, 5.1·16장에 Git Bash 판단 방법 반영
+- spikes/TeeSpike.cs, tee-tests.sh, sample-input.json, claude-timing.js 추가
+- 설계서 13장 3·4·8·9에 결과, 4.3에 스스로 종료와 지연 최소화 목표, 5.1에 Git Bash 판단 방법 반영
+- 계획 문서: C5에 스스로 종료, C8을 Git Bash 판단 결정대로 수정
 ```
 
 ---
