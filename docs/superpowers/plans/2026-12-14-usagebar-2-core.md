@@ -7,13 +7,13 @@
 **방식:** 테스트를 먼저 쓴다. 테스트 작성 → 빌드가 실패하는지 확인(아직 없는 형식 때문에 `CS0246` 등) → 구현 → `dist/tests.exe`로 통과 확인.
 
 **공통 명령 (Git Bash, 레포 루트):**
-- 빌드: `cmd //c .\\build.cmd` → 마지막 줄 `[build] ok`. `CVT1108`(임시 파일을 쓸 수 없음)로 실패하면 한 번 더 실행한다(계획 검증 중 한 번 나왔고 다시 실행하자 통과했다).
+- 빌드: `cmd //c .\\build.cmd` → 마지막 줄 `[build] ok`. `CVT1108`(임시 파일을 쓸 수 없음)이나 `CS1583`(임시 `.TMP`가 올바른 Win32 리소스 파일이 아님)으로 실패하면 한 번 더 실행한다(계획 검증 중 각각 한 번 나왔고 다시 실행하자 통과했다. 백신이 임시 파일을 잡는 것으로 추정).
 - 전체 테스트: `dist/tests.exe` → 마지막 줄 `N run, 0 failed`
 - 일부 테스트: `dist/tests.exe UsageData`(클래스·메서드 이름 일부로 거른다)
 
 **표시:** `(결정 n)`은 계획 작성 중 나와 2026-12-14 Nas가 정한 n번째 사항(전체 계획 "확인 대기" 참고)을 따른 부분이다.
 
-**계획 검증:** 이 문서의 `build.cmd`·`app.manifest`와 C# 코드를 2026-12-14 계획 작성 때 레포 밖 임시 폴더에 그대로 옮겨 빌드했고, C9까지의 테스트 83개가 모두 통과했다(Windows 11 23H2, 한국어). V3 결정으로 C8 테스트가 하나 늘어 2026-12-15에 다시 확인했고 84개가 모두 통과했다. 구현할 때는 단계마다 다시 실행해 확인한다.
+**계획 검증:** 이 문서의 `build.cmd`·`app.manifest`와 C# 코드를 2026-12-14 계획 작성 때 레포 밖 임시 폴더에 그대로 옮겨 빌드했고, C9까지의 테스트 83개가 모두 통과했다(Windows 11 23H2, 한국어). V3 결정으로 C8 테스트가 하나 늘어 2026-12-15에 다시 확인했고 84개가 모두 통과했다. C3 검토로 테스트가 둘 늘어 지금은 86개다. 구현할 때는 단계마다 다시 실행해 확인한다.
 
 **작업 항목 공통 마지막 두 단계** (각 작업 항목의 끝에 "검토", "마무리"로 적었다)
 - **검토:** reviewer → review-checker 순서로 부른다. 넘길 것: 작업 항목 번호, 이 문서 경로, 바뀐 파일, `cmd //c .\\build.cmd`와 `dist/tests.exe` 출력. Nas에게 보고하고 Nas가 정한 수정만 반영한 뒤 빌드·테스트를 다시 돌린다.
@@ -1017,15 +1017,15 @@ feat: 경로 계산, JSON 출력기, 오류 로그 추가
 **Interfaces:**
 - Consumes: `Json.Parse/Serialize`, `SharedFile.ReadAllTextOrNull/WriteAtomic`, `ErrorLog.Write`
 - Produces:
-  - `UnixTime.Epoch`, `UnixTime.Now()` → long, `UnixTime.FromUtc(DateTime)` → long, `UnixTime.ToUtc(long)` → DateTime
+  - `UnixTime.Epoch`, `UnixTime.MaxSeconds`(253402300799, DateTime 한계), `UnixTime.Now()` → long, `UnixTime.FromUtc(DateTime)` → long, `UnixTime.ToUtc(long)` → DateTime
   - `LimitWindow(double usedPercentage, long resetsAt)` — 읽기 전용 필드 `UsedPercentage`, `ResetsAt`
   - `UsageSnapshot` — 필드 `UpdatedAt`(long), `Available`(bool), `FiveHour`, `SevenDay`(LimitWindow, null = 정보 없음), `Clone()`
   - `RateLimitsInput` — 필드 `FiveHour`, `SevenDay`, 속성 `Present`
   - `UsageData.ParseStatusLineInput(string)` → RateLimitsInput, `ParseUsageFile(string)` → UsageSnapshot, `SerializeUsage(UsageSnapshot)` → string, `Merge(UsageSnapshot stored, RateLimitsInput input, long now)` → UsageSnapshot(null = 파일을 건드리지 않음)
   - `LoadStatus { Missing, Ok, Corrupt }`, `LoadResult { Status, Snapshot }`
-  - `UsageStore.Load(string path)` → LoadResult(읽기 IOException은 호출한 쪽으로), `UsageStore.SaveMerged(string path, RateLimitsInput input, long now)` → 화면에 보일 UsageSnapshot(또는 null), `UsageStore.CleanupTempFiles(string dataDir)`
+  - `UsageStore.Load(string path)` → LoadResult(읽기 `IOException`·`UnauthorizedAccessException`은 호출한 쪽으로. Corrupt면 부를 때마다 error.log에 한 줄), `UsageStore.SaveMerged(string path, RateLimitsInput input, long now)` → 화면에 보일 UsageSnapshot(또는 null. IO·권한 오류는 null, 그 밖의 예외는 호출한 쪽으로), `UsageStore.CleanupTempFiles(string dataDir)`
 
-- [ ] **Step 1: 테스트 작성 — `tests/UsageDataTests.cs`**
+- [x] **Step 1: 테스트 작성 — `tests/UsageDataTests.cs`**
 
 ```csharp
 using System.IO;
@@ -1099,6 +1099,15 @@ namespace UsageBar.Tests
             Assert.NotNull(r.SevenDay, "valid window kept");
             r = UsageData.ParseStatusLineInput(Input("{\"five_hour\":{\"used_percentage\":-1,\"resets_at\":1796968800},\"seven_day\":{\"used_percentage\":\"59\",\"resets_at\":1797332400}}"));
             Assert.False(r.Present, "negative and text values");
+            r = UsageData.ParseStatusLineInput(Input("{\"five_hour\":{\"used_percentage\":10,\"resets_at\":\"1796968800\"},\"seven_day\":{\"used_percentage\":20,\"resets_at\":-5}}"));
+            Assert.False(r.Present, "text and negative resets_at");
+            r = UsageData.ParseStatusLineInput(Input("{\"five_hour\":{\"used_percentage\":10,\"resets_at\":0},\"seven_day\":{\"used_percentage\":20,\"resets_at\":1796968800000}}"));
+            Assert.False(r.Present, "zero and millisecond resets_at");
+            r = UsageData.ParseStatusLineInput(Input("{\"five_hour\":{\"used_percentage\":10,\"resets_at\":100000000000000000000},\"seven_day\":{\"used_percentage\":20,\"resets_at\":253402300799}}"));
+            Assert.Null(r.FiveHour, "too large to convert");
+            Assert.Equal(253402300799L, r.SevenDay.ResetsAt, "last representable second is kept");
+            r = UsageData.ParseStatusLineInput(Input("{\"five_hour\":{\"used_percentage\":10,\"resets_at\":1796968800.9}}"));
+            Assert.Equal(1796968800L, r.FiveHour.ResetsAt, "fractional resets_at is floored");
         }
 
         [Test]
@@ -1159,6 +1168,9 @@ namespace UsageBar.Tests
         {
             Assert.Throws<System.FormatException>(() => UsageData.ParseUsageFile("{\"schema\":2,\"updated_at\":1,\"available\":true}"), "unknown schema");
             Assert.Throws<System.FormatException>(() => UsageData.ParseUsageFile("{\"schema\":1,\"updated_at\":1,\"available\":true,\"five_hour\":{\"used_percentage\":1}}"), "malformed window");
+            Assert.Throws<System.FormatException>(() => UsageData.ParseUsageFile("{\"schema\":1,\"updated_at\":1,\"available\":true,\"five_hour\":{\"used_percentage\":1,\"resets_at\":1796968800000}}"), "stored window out of range");
+            Assert.Throws<System.FormatException>(() => UsageData.ParseUsageFile("{\"schema\":1,\"updated_at\":1e30,\"available\":true}"), "updated_at out of range");
+            Assert.Throws<System.FormatException>(() => UsageData.ParseUsageFile("{\"schema\":1,\"updated_at\":-1,\"available\":true}"), "negative updated_at");
         }
 
         // ── 병합 규칙 (4.2) ──
@@ -1240,6 +1252,39 @@ namespace UsageBar.Tests
         }
 
         [Test]
+        public static void IgnoredInputLeavesFileAndReturnsStored()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("usage.json");
+                string text = UsageData.SerializeUsage(Stored(40, F, 50, S));
+                File.WriteAllText(path, text);
+                UsageSnapshot shown = UsageStore.SaveMerged(path, Only(new LimitWindow(99, F - 18000), null), Now + 60);
+                Assert.Equal(text, File.ReadAllText(path), "earlier resets_at: file untouched");
+                Assert.Equal(40.0, shown.FiveHour.UsedPercentage, "stored value shown");
+                Assert.Equal(Now - 600, shown.UpdatedAt, "updated_at kept");
+                shown = UsageStore.SaveMerged(path, new RateLimitsInput(), Now + 120);
+                Assert.Equal(text, File.ReadAllText(path), "no rate_limits: file untouched");
+                Assert.Equal(Now - 600, shown.UpdatedAt, "updated_at kept without rate_limits");
+            }
+        }
+
+        [Test]
+        public static void SaveFailureIsSwallowed()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("usage.json");
+                string tmp = path + "." + System.Diagnostics.Process.GetCurrentProcess().Id + ".tmp";
+                using (new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    Assert.Null(UsageStore.SaveMerged(path, Only(new LimitWindow(10, F), null), Now), "gives up without throwing");
+                }
+                Assert.False(File.Exists(path), "nothing written");
+            }
+        }
+
+        [Test]
         public static void SaveLeavesCorruptFileWhenNoRateLimits()
         {
             using (var dir = new TestDir())
@@ -1295,9 +1340,9 @@ namespace UsageBar.Tests
 }
 ```
 
-- [ ] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `UsageData`, `UsageSnapshot` 등을 찾을 수 없다는 오류.
+- [x] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `UsageData`, `UsageSnapshot` 등을 찾을 수 없다는 오류.
 
-- [ ] **Step 3: 구현 — `src/UsageData.cs`**
+- [x] **Step 3: 구현 — `src/UsageData.cs`**
 
 ```csharp
 using System;
@@ -1312,6 +1357,9 @@ namespace UsageBar
     public static class UnixTime
     {
         public static readonly DateTime Epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        // DateTime이 나타낼 수 있는 마지막 초(9999-12-31 23:59:59 UTC). 이보다 크면 ToUtc가 예외를 낸다.
+        public const long MaxSeconds = 253402300799;
 
         public static long Now()
         {
@@ -1396,6 +1444,7 @@ namespace UsageBar
             double schema, updatedAt;
             if (!TryNumber(root, "schema", out schema) || schema != Schema) throw new FormatException("unsupported usage.json schema");
             if (!TryNumber(root, "updated_at", out updatedAt)) throw new FormatException("updated_at missing");
+            if (updatedAt < 0 || updatedAt > UnixTime.MaxSeconds) throw new FormatException("updated_at out of range");
             object available;
             if (!root.TryGetValue("available", out available) || !(available is bool)) throw new FormatException("available missing");
             var snapshot = new UsageSnapshot();
@@ -1451,7 +1500,8 @@ namespace UsageBar
             return incoming.UsedPercentage > stored.UsedPercentage ? incoming : stored;
         }
 
-        // 형식이 틀린 창(숫자가 아님, 음수, resets_at 없음)은 입력에 없는 것으로 본다(결정 2).
+        // 형식이 틀린 창은 입력에 없는 것으로 본다(4.1): resets_at이 없음, 숫자가 아님, 사용률이 음수,
+        // resets_at이 0 이하이거나 9999년 이후(예: 초 대신 밀리초). 소수 resets_at은 내림한다.
         private static LimitWindow ReadWindow(Dictionary<string, object> parent, string key)
         {
             object raw;
@@ -1460,7 +1510,7 @@ namespace UsageBar
             if (window == null) return null;
             double used, resets;
             if (!TryNumber(window, "used_percentage", out used) || !TryNumber(window, "resets_at", out resets)) return null;
-            if (used < 0 || resets <= 0) return null;
+            if (used < 0 || resets <= 0 || resets > UnixTime.MaxSeconds) return null;
             return new LimitWindow(used, (long)Math.Floor(resets));
         }
 
@@ -1508,7 +1558,7 @@ namespace UsageBar
 
     public static class UsageStore
     {
-        // 해석하지 못하면 Corrupt(8장: 호출한 쪽이 직전 값을 유지). 읽기 IOException은 호출한 쪽으로 넘긴다.
+        // 해석하지 못하면 Corrupt(8장: 호출한 쪽이 직전 값을 유지). 읽기 IOException·UnauthorizedAccessException은 호출한 쪽으로 넘긴다.
         public static LoadResult Load(string path)
         {
             var result = new LoadResult();
@@ -1532,6 +1582,7 @@ namespace UsageBar
         }
 
         // 저장 직전에 다시 읽어 병합한다(4.2). 실패하면 50ms 뒤 한 번 더, 그래도 실패하면 포기한다.
+        // IO·권한 오류는 null로 끝낸다. 그 밖의 예외(프로그램 오류)는 호출한 쪽(C5 브리지가 모두 받음)으로 넘긴다.
         public static UsageSnapshot SaveMerged(string path, RateLimitsInput input, long now)
         {
             try { return SaveMergedOnce(path, input, now); }
@@ -1575,9 +1626,9 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `34 run, 0 failed`.
-- [ ] **Step 5: 검토** (공통). 검토 초점: 4.2 병합 표의 다섯 줄이 모두 테스트로 지켜지는지, 무시한 입력이 `updated_at`을 바꾸지 않는지, 저장 실패가 밖으로 새지 않는지.
-- [ ] **Step 6: 마무리** — 커밋 메시지 예:
+- [x] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `36 run, 0 failed`.
+- [x] **Step 5: 검토** (공통). 검토 초점: 4.2 병합 표의 다섯 줄이 모두 테스트로 지켜지는지, 무시한 입력이 `updated_at`을 바꾸지 않는지, 저장 실패가 밖으로 새지 않는지.
+- [x] **Step 6: 마무리** — 커밋 메시지 예:
 
 ```
 feat: 사용량 데이터 해석과 병합 저장 추가
@@ -1590,6 +1641,8 @@ feat: 사용량 데이터 해석과 병합 저장 추가
 ---
 
 ## C4. 표시 문자열·색 단계
+
+**C3 검토에서 넘어온 것:** `used_percentage`는 상한 없이 들어온다(예: 1e308). 표시 정수로 바꿀 때(`DisplayPercent`) `(int)` 변환 전에 0~100으로 잘라 넘침(음수 표시)을 막는다. `resets_at`은 C3에서 `UnixTime.MaxSeconds` 이하만 받으므로 `UnixTime.ToUtc`는 예외를 내지 않는다.
 
 **Files:**
 - Create: `src/UsageFormatter.cs`, `src/Localization.cs`, `tests/UsageFormatterTests.cs`
@@ -2046,7 +2099,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 5: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `46 run, 0 failed`. `TooltipKorean`이 시각 형식 때문에 실패하면 이 PC의 ko-KR 짧은 시간 형식을 확인한다(`new CultureInfo("ko-KR", false).DateTimeFormat.ShortTimePattern`). 기대값을 바꾸기 전에 Nas에게 알린다.
+- [ ] **Step 5: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `48 run, 0 failed`. `TooltipKorean`이 시각 형식 때문에 실패하면 이 PC의 ko-KR 짧은 시간 형식을 확인한다(`new CultureInfo("ko-KR", false).DateTimeFormat.ShortTimePattern`). 기대값을 바꾸기 전에 Nas에게 알린다.
 - [ ] **Step 6: 검토** (공통). 검토 초점: 6.2·6.3·6.4·8장 표의 모든 칸이 테스트로 지켜지는지, 브리지 경로에서 쓰는 이 파일에 WinForms·Drawing 형식이 없는지.
 - [ ] **Step 7: 마무리** — 커밋 메시지 예:
 
@@ -2333,7 +2386,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 5: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `51 run, 0 failed`.
+- [ ] **Step 5: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `53 run, 0 failed`.
 
 - [ ] **Step 6: 실제 exe로 바이트·시간 확인 (13장 4·9 재확인)**
 
@@ -2613,7 +2666,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `55 run, 0 failed`.
+- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `57 run, 0 failed`.
 - [ ] **Step 5: 검토** (공통). 검토 초점: 9장 표의 허용 값과 "그 키만 기본값" 규칙.
 - [ ] **Step 6: 마무리** — 커밋 메시지 예:
 
@@ -3254,7 +3307,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `76 run, 0 failed`.
+- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `78 run, 0 failed`.
 - [ ] **Step 5: 검토** (공통). 검토 초점: 사용자 settings.json을 깨뜨릴 수 있는 경로(형식 손실, BOM, 줄바꿈, 동시 수정, 백업 누락), 5.1 표·5.2 규칙과 테스트의 대응, 복합 명령 판별이 안전한 쪽으로만 틀리는지.
 - [ ] **Step 6: 마무리** — 커밋 메시지 예:
 
@@ -3500,7 +3553,7 @@ namespace UsageBar.Tests
     }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `82 run, 0 failed`.
+- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `84 run, 0 failed`.
 - [ ] **Step 5: 이 PC 경로와 맞춰 보기** — V3에서 확인한 이 PC 값(레지스트리 `InstallPath` = `C:\Program Files\Git`, PATH에 `Git\cmd\git.exe`·`Git\mingw64\bin\git.exe`, `CLAUDE_CODE_GIT_BASH_PATH` 없음)을 규칙에 대입하면 2번(레지스트리) 후보 `C:\Program Files\Git\bin\bash.exe`로 찾힌다. 검토 보고에 적는다. 실제 호출은 T7의 연결 메뉴에서 한다.
 - [ ] **Step 6: 검토** (공통). 검토 초점: 5.1 1의 후보 다섯 가지를 모두 보는지, `PathFromSettings`가 깨진 설정에도 null로 넘어가는지, 이상한 값(빈 값, 따옴표, 경로에 못 쓰는 글자)에 예외 없이 넘어가는지, 찾지 못했을 때 null(자동 연결 거부)로 가는지.
 - [ ] **Step 7: 마무리** — 커밋 메시지 예:
@@ -3660,7 +3713,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `84 run, 0 failed`. 테스트 뒤 `HKCU\Software\UsageBarTests` 키가 남지 않았는지 확인: `cmd //c "reg query HKCU\Software\UsageBarTests"` → 찾을 수 없다는 오류가 나와야 한다.
+- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `86 run, 0 failed`. 테스트 뒤 `HKCU\Software\UsageBarTests` 키가 남지 않았는지 확인: `cmd //c "reg query HKCU\Software\UsageBarTests"` → 찾을 수 없다는 오류가 나와야 한다.
 - [ ] **Step 5: 검토** (공통). 검토 초점: 실제 HKCU Run 키를 테스트가 건드리지 않는지, 10장·6.5와 맞는지.
 - [ ] **Step 6: 마무리** — 커밋 메시지 예:
 
@@ -3675,5 +3728,5 @@ feat: Windows 시작 시 자동 실행 등록 추가
 
 ## 2단계 끝
 
-- [ ] `cmd //c .\\build.cmd && dist/tests.exe` → `84 run, 0 failed`.
+- [ ] `cmd //c .\\build.cmd && dist/tests.exe` → `86 run, 0 failed`.
 - [ ] 전체 계획의 C1~C9가 모두 체크되었는지 확인하고 T0(3단계 세부 계획 작성)으로 넘어간다.
