@@ -13,7 +13,7 @@
 
 **표시:** `(결정 n)`은 계획 작성 중 나와 2026-12-14 Nas가 정한 n번째 사항(전체 계획 "확인 대기" 참고)을 따른 부분이다.
 
-**계획 검증:** 이 문서의 `build.cmd`·`app.manifest`와 C# 코드를 2026-12-14 계획 작성 때 레포 밖 임시 폴더에 그대로 옮겨 빌드했고, C9까지의 테스트 83개가 모두 통과했다(Windows 11 23H2, 한국어). 구현할 때는 단계마다 다시 실행해 확인한다.
+**계획 검증:** 이 문서의 `build.cmd`·`app.manifest`와 C# 코드를 2026-12-14 계획 작성 때 레포 밖 임시 폴더에 그대로 옮겨 빌드했고, C9까지의 테스트 83개가 모두 통과했다(Windows 11 23H2, 한국어). V3 결정으로 C8 테스트가 하나 늘어 2026-12-15에 다시 확인했고 84개가 모두 통과했다. 구현할 때는 단계마다 다시 실행해 확인한다.
 
 **작업 항목 공통 마지막 두 단계** (각 작업 항목의 끝에 "검토", "마무리"로 적었다)
 - **검토:** reviewer → review-checker 순서로 부른다. 넘길 것: 작업 항목 번호, 이 문서 경로, 바뀐 파일, `cmd //c .\\build.cmd`와 `dist/tests.exe` 출력. Nas에게 보고하고 Nas가 정한 수정만 반영한 뒤 빌드·테스트를 다시 돌린다.
@@ -24,16 +24,16 @@
 ## C1. 빌드 골격·테스트 러너
 
 **Files:**
-- Create: `build.cmd`, `app.manifest`, `src/Program.cs`, `tests/Tests.cs`, `tests/SmokeTests.cs`
+- Create: `build.cmd`, `app.manifest`, `src/Program.cs`, `tests/Tests.cs`, `tests/SmokeTests.cs`, `.gitattributes`
 
 **Interfaces (Produces):**
-- `UsageBar.Tests.TestAttribute` — `[Test]`를 붙인 `public static void` 메서드를 러너가 실행한다.
+- `UsageBar.Tests.TestAttribute` — `[Test]`를 붙인 `public static void` 메서드를 러너가 실행한다 다른 형식(비공개, 인스턴스, 매개변수 있음 등)에 붙은 `[Test]`는 실행하지 않고 실패로 센다.
 - `Assert.True/False/Equal<T>/Null/NotNull/BytesEqual/Throws<T>(…, string message)`
 - `TestDir : IDisposable` — `.Dir`(한글·공백이 든 임시 폴더), `.PathOf(string name)`
 - `Text.Lines(params string[])` — `\n`으로 이은 문자열
 - `dist\tests.exe [filter]` — 실패가 있거나 실행한 테스트가 0개면 종료 코드 1
 
-- [ ] **Step 1: `build.cmd` 만들기** (설계서 11.1. 배치 파일에는 한글을 쓰지 않는다 — 한국어 Windows의 cmd는 배치 파일을 CP949로 읽어 UTF-8 한글 줄이 다음 줄을 삼킬 수 있다)
+- [x] **Step 1: `build.cmd` 만들기** (설계서 11.1. 배치 파일에는 한글을 쓰지 않는다 — 한국어 Windows의 cmd는 배치 파일을 CP949로 읽어 UTF-8 한글 줄이 다음 줄을 삼킬 수 있다)
 
 ```bat
 @echo off
@@ -61,7 +61,7 @@ if errorlevel 1 exit /b 1
 echo [build] ok
 ```
 
-- [ ] **Step 2: `app.manifest` 만들기** (supportedOS Windows 8 이상은 자식 레이어드 창의 필수 조건, PerMonitorV2, 공용 컨트롤 v6)
+- [x] **Step 2: `app.manifest` 만들기** (supportedOS Windows 8 이상은 자식 레이어드 창의 필수 조건, PerMonitorV2, 공용 컨트롤 v6)
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
@@ -95,7 +95,7 @@ echo [build] ok
 </assembly>
 ```
 
-- [ ] **Step 3: `src/Program.cs` 뼈대 만들기**
+- [x] **Step 3: `src/Program.cs` 뼈대 만들기**
 
 ```csharp
 using System;
@@ -114,7 +114,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: `tests/Tests.cs` 만들기**
+- [x] **Step 4: `tests/Tests.cs` 만들기**
 
 ```csharp
 using System;
@@ -237,8 +237,10 @@ namespace UsageBar.Tests
         {
             Console.OutputEncoding = new UTF8Encoding(false);
             string filter = args.Length > 0 ? args[0] : null;
+            // [Test]가 붙은 메서드를 접근 수준과 상관없이 모두 모은다. public static void 매개변수 없음이 아니면 실패로 센다.
+            const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
             List<MethodInfo> tests = typeof(TestRunner).Assembly.GetTypes()
-                .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Static))
+                .SelectMany(t => t.GetMethods(all))
                 .Where(m => m.GetCustomAttributes(typeof(TestAttribute), false).Length > 0)
                 .OrderBy(m => m.DeclaringType.Name, StringComparer.Ordinal)
                 .ThenBy(m => m.Name, StringComparer.Ordinal)
@@ -250,6 +252,12 @@ namespace UsageBar.Tests
                 string name = test.DeclaringType.Name + "." + test.Name;
                 if (filter != null && name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;
                 run++;
+                if (!test.IsPublic || !test.IsStatic || test.ReturnType != typeof(void) || test.GetParameters().Length > 0 || test.ContainsGenericParameters)
+                {
+                    failed++;
+                    Console.WriteLine("FAIL " + name + ": invalid test signature (must be public static void with no parameters)");
+                    continue;
+                }
                 try
                 {
                     test.Invoke(null, null);
@@ -261,6 +269,11 @@ namespace UsageBar.Tests
                     Exception inner = ex.InnerException ?? ex;
                     Console.WriteLine("FAIL " + name + ": " + inner.GetType().Name + ": " + inner.Message);
                 }
+                catch (Exception ex)
+                {
+                    failed++;
+                    Console.WriteLine("FAIL " + name + ": " + ex.GetType().Name + ": " + ex.Message);
+                }
             }
             Console.WriteLine(run + " run, " + failed + " failed");
             return failed == 0 && run > 0 ? 0 : 1;
@@ -269,7 +282,7 @@ namespace UsageBar.Tests
 }
 ```
 
-- [ ] **Step 5: `tests/SmokeTests.cs` 만들기**
+- [x] **Step 5: `tests/SmokeTests.cs` 만들기**
 
 ```csharp
 using System.IO;
@@ -298,12 +311,19 @@ namespace UsageBar.Tests
 }
 ```
 
-- [ ] **Step 6: 빌드·실행**
+- [x] **Step 5-1: `.gitattributes` 만들기** (검토 뒤 Nas 결정, 2026-12-15. GitHub ZIP이나 줄바꿈 자동 변환이 꺼진 PC에서 받아도 `.cmd`는 CRLF, `.sh`는 LF로 꺼내지게)
+
+```
+*.cmd text eol=crlf
+*.sh text eol=lf
+```
+
+- [x] **Step 6: 빌드·실행**
 
 Run: `cmd //c .\\build.cmd && dist/tests.exe`
 Expected: `[build] ok`, `PASS SmokeTests.KoreanAndSpacePathWorks`, `PASS SmokeTests.RunnerWorks`, `2 run, 0 failed`.
 
-- [ ] **Step 7: 러너의 실패 경로 확인**
+- [x] **Step 7: 러너의 실패 경로 확인**
 
 Run: `dist/tests.exe NoSuchTest; echo "exit=$?"`
 Expected: `0 run, 0 failed`, `exit=1`.
@@ -311,8 +331,8 @@ Expected: `0 run, 0 failed`, `exit=1`.
 Run: `dist/UsageBar.exe; echo "exit=$?"`
 Expected: 창 없이 바로 `exit=0`.
 
-- [ ] **Step 8: 검토** (공통)
-- [ ] **Step 9: 마무리** — 커밋 메시지 예:
+- [x] **Step 8: 검토** (공통)
+- [x] **Step 9: 마무리** — 커밋 메시지 예:
 
 ```
 chore: 빌드 스크립트와 테스트 러너 추가
