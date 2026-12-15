@@ -836,7 +836,7 @@ feat: 경로 계산, JSON 출력기, 오류 로그 추가
 
 ## C3. 사용량 데이터·병합 규칙
 
-**시작 조건:** 16장 4번(같은 창 `resets_at` 허용 오차)이 정해져 있어야 한다. "허용 오차 없음"이면 아래 코드 그대로, 허용 오차가 정해졌으면 `MergeWindow`의 같은 창 판단을 `Math.Abs(incoming.ResetsAt - stored.ResetsAt) <= 허용오차`로 바꾸고 그 경계 테스트를 더한다.
+**시작 조건:** 16장 4번은 V4에서 "허용 오차 없음"으로 결정됨(2026-12-15, 설계서 4.2). 아래 코드 그대로 쓴다.
 
 **Files:**
 - Create: `src/UsageData.cs`, `tests/UsageDataTests.cs`
@@ -2185,7 +2185,7 @@ fi
 
 Expected: `SAME BYTES`, 시간 세 줄(최소·중앙·최대, 초 단위), 샘플 값 한 줄(`5h 0% · 7d 0%`처럼, 샘플의 초기화 시각이 지났으면 0%), `tee exit=0`, `statusline exit=0`, `STATUSLINE FORMAT OK`(BOM 없이 형식대로 한 줄), 마지막 `claude-timing.js` 줄에 `MISMATCH` 없음. 종료 코드는 `echo $?`로 직접 본다(연결 명령의 종료 코드는 마지막 `cat`의 것이라 exe 종료 코드를 알 수 없다). 시간은 V3 측정 범위(설계서 13장 9)와 비교한다: Git Bash `time` 중앙값이 V3 `exe --tee --parse --terminate` 최대값(642ms)보다 길거나, `claude-timing.js` 중앙값이 V3 연결(스스로 종료) 최대값(1210ms)보다 길면 원인과 함께 Nas에게 보고한다. 결과는 늘 Step 8 검토 보고에 넣고, 설계서 13장 9의 결과 줄에 덧붙인다.
 
-- [ ] **Step 7 (선택, Nas와 함께): 실제 Claude Code에서 `--statusline` 보기** — V4의 기록용 폴더 방식으로 임시 폴더의 `.claude/settings.local.json`에 `"command": "\"<dist/UsageBar.exe 경로>\" --statusline"`을 넣고 Nas가 그 폴더에서 `claude`를 실행한다. 상태줄에 `5h N/A · 7d N/A`(첫 실행) → 응답 뒤 `5h ..% · 7d ..%`가 보이면 된다. 이때 생긴 `%LOCALAPPDATA%\UsageBar\usage.json`은 실제 값이므로 지우지 않는다. 끝나면 임시 폴더를 지운다.
+- [ ] **Step 7 (Nas와 함께): 실제 Claude Code에서 `--statusline` 보기** — V4의 기록용 폴더 방식으로 임시 폴더의 `.claude/settings.local.json`에 `"command": "\"<dist/UsageBar.exe 경로>\" --statusline"`을 넣고 Nas가 그 폴더에서 `claude`를 실행한다. 상태줄에 `5h ..% · 7d ..%`가 보이고(시작 직후 `5h N/A · 7d N/A`는 잠깐만 보이거나 못 볼 수 있다. V4에서 0.35초 만에 값이 들어옴), 응답할 때마다 콘솔 창이 깜빡이지 않으면 된다(설계서 13장 7에서 넘어온 확인). 이때 생긴 `%LOCALAPPDATA%\UsageBar\usage.json`은 실제 값이므로 지우지 않는다. 끝나면 임시 폴더를 지운다.
 
 - [ ] **Step 8: 검토** (공통). 검토 초점: 4.3 규칙(stdout 먼저 쓰고 닫기, 저장까지 끝낸 뒤 스스로 종료, 종료 코드 0, 창 없음, 로그에 원문 없음), 저장 경로가 짧은지(저장 시간이 statusline 지연에 더해짐), 브리지 경로(`Program.Main`·`BridgeMain`·`StatusLineBridge`·`UsageData`·`UsageFormatter`·`Json`·`ErrorLog`·`AppPaths`)에 `System.Windows.Forms`·`System.Drawing`·`System.Windows.Automation` 형식이 없는지, Step 6 측정 결과.
 - [ ] **Step 9: 마무리** — 커밋 메시지 예:

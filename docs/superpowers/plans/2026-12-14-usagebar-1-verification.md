@@ -1040,7 +1040,7 @@ chore: statusline 연결 명령 초기 검증(설계서 13장 3·4·8·9)
 **Files:**
 - Create: `spikes/CaptureSpike.cs`
 
-- [ ] **Step 1: `spikes/CaptureSpike.cs` 만들기**
+- [x] **Step 1: `spikes/CaptureSpike.cs` 만들기**
 
 ```csharp
 using System;
@@ -1138,9 +1138,9 @@ namespace UsageBarSpikes
 }
 ```
 
-- [ ] **Step 2: 빌드** — `(cd spikes && cmd //c .\\build.cmd)` → `[spikes] ok`, `spikes/bin/CaptureSpike.exe` 생성.
+- [x] **Step 2: 빌드** — `(cd spikes && cmd //c .\\build.cmd)` → `[spikes] ok`, `spikes/bin/CaptureSpike.exe` 생성.
 
-- [ ] **Step 3: 기록용 폴더 만들기** (Git Bash, 레포 루트)
+- [x] **Step 3: 기록용 폴더 만들기** (Git Bash, 레포 루트)
 
 ```bash
 CAP="$(cygpath -m /tmp)/usagebar-capture"
@@ -1159,7 +1159,7 @@ cygpath -w "$CAP"
 
 마지막 줄이 출력한 Windows 경로를 Nas에게 알려 준다.
 
-- [ ] **Step 4: Nas 사용 기록** (Nas에게 아래 순서를 한 번에 안내하고 끝나면 알려 달라고 한다)
+- [x] **Step 4: Nas 사용 기록** (2026-12-15 실제: 세션 1개에서 질문 한 번, 3회 실행만 기록. 3번의 두 번째 질문, 4·5번은 Nas 결정으로 생략) (Nas에게 아래 순서를 한 번에 안내하고 끝나면 알려 달라고 한다)
 1. 새 터미널에서 위 폴더로 이동해 `claude` 실행(폴더 신뢰 질문이 나오면 허용).
 2. 상태줄에 `UsageBar capture: …`가 보이는지, 콘솔 창이 깜빡이지 않는지 본다.
 3. 짧은 질문을 보내고 답을 받는다. 1분쯤 뒤 한 번 더.
@@ -1167,7 +1167,7 @@ cygpath -w "$CAP"
 5. (가능하면) 한 세션에서 `/login`으로 다른 계정에 로그인해 질문 한 번. 끝나면 원래 계정으로 돌아간다.
 6. 두 세션을 모두 끝낸다.
 
-- [ ] **Step 5: 분석** — `$CAP/capture.log`를 읽고 표로 정리한다.
+- [x] **Step 5: 분석** (결과는 설계서 13장 7) — `$CAP/capture.log`를 읽고 표로 정리한다.
 
 | 확인 | 기록에서 볼 것 |
 |---|---|
@@ -1178,13 +1178,13 @@ cygpath -w "$CAP"
 | 계정 구분 값 | `keys=` 목록에 account·organization·user·email·uuid 같은 키가 있는가 |
 | `/login` 뒤 변화 | 계정을 바꾼 뒤 해시가 바뀐 키가 있는가 |
 
-- [ ] **Step 6: 결정받기** — Nas에게 표와 함께 묻는다. ① 16장 4번: `resets_at`이 흔들리면 허용 오차(초), 흔들리지 않으면 "허용 오차 없음"으로 확정 ② 계정 구분 값이 있으면 계정이 바뀔 때 usage.json을 자동으로 초기화할지(4.2). 결정되면 설계서 4.2·16장에 반영(3단계 예외).
+- [x] **Step 6: 결정받기** (결정: 허용 오차 없음, 계정 자동 감지 안 함. 쓰다가 문제가 보이면 개선) — Nas에게 표와 함께 묻는다. ① 16장 4번: `resets_at`이 흔들리면 허용 오차(초), 흔들리지 않으면 "허용 오차 없음"으로 확정 ② 계정 구분 값이 있으면 계정이 바뀔 때 usage.json을 자동으로 초기화할지(4.2). 결정되면 설계서 4.2·16장에 반영(3단계 예외).
 
-- [ ] **Step 7: 정리와 기록** — `rm -rf "$CAP"`로 기록용 폴더를 지운다. 설계서 13장 7 끝에 결과를 적는다(값 원문·해시 금지, 사실만).
+- [x] **Step 7: 정리와 기록** — `rm -rf "$CAP"`로 기록용 폴더를 지운다. 설계서 13장 7 끝에 결과를 적는다(값 원문·해시 금지, 사실만).
 
-- [ ] **Step 8: 검토 (CLAUDE.md 3단계)** — 넘길 것: `spikes/CaptureSpike.cs`, 분석 표(로그 파일은 지운 뒤이므로 표가 근거). 검토 초점: 기록에 원문이 남지 않는지, 결론이 표와 맞는지.
+- [x] **Step 8: 검토 (CLAUDE.md 3단계)** — 넘길 것: `spikes/CaptureSpike.cs`, 분석 표(로그 파일은 지운 뒤이므로 표가 근거). 검토 초점: 기록에 원문이 남지 않는지, 결론이 표와 맞는지.
 
-- [ ] **Step 9: 마무리** — 커밋 메시지 예:
+- [x] **Step 9: 마무리** — 커밋 메시지 예:
 
 ```
 chore: 실제 statusline 입력 초기 검증(설계서 13장 7)
