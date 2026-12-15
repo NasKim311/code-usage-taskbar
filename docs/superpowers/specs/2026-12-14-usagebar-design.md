@@ -100,13 +100,13 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
 | 파일 | 역할 | 의존 |
 |---|---|---|
 | `src/Program.cs` | 인자 분기(브리지 모드는 WinForms·UIA 코드와 분리, 4.3), 단일 인스턴스와 두 번째 실행 알림, 전역 예외 처리 | 전부 |
-| `src/UsageData.cs` | statusline 입력·usage.json 파싱/직렬화, 병합 규칙(4.2), 모델 | JavaScriptSerializer |
+| `src/UsageData.cs` | statusline 입력·usage.json 파싱/직렬화, 병합 규칙(4.2), 모델 | Json, AppPaths(SharedFile), ErrorLog |
 | `src/UsageFormatter.cs` | 표시 정수·남은 시간·시각 문자열, 색상 단계, 오래됨 판정 (순수 로직) | UsageData |
 | `src/StatusLineBridge.cs` | `--tee` / `--statusline` 모드 | UsageData, AppPaths, ErrorLog |
-| `src/ClaudeSettings.cs` | settings.json 읽기·백업·감싸기·원복, 연결 명령 해석, Git Bash 확인 | Json |
-| `src/Json.cs` | JSON 들여쓰기 출력기 (키 순서 유지) | — |
+| `src/ClaudeSettings.cs` | settings.json 읽기·백업·감싸기·원복, 연결 명령 해석, Git Bash 확인 | Json, AppPaths(SharedFile) |
+| `src/Json.cs` | JSON 들여쓰기 출력기 (키 순서 유지), 파싱 도우미, 엄격 문법 검사(5.1 2) | JavaScriptSerializer |
 | `src/AppConfig.cs` | config.json 로드/저장, 기본값, 값 검증 | Json |
-| `src/AppPaths.cs` | 경로 계산 | — |
+| `src/AppPaths.cs` | 경로 계산, 공유 모드 읽기·원자적 쓰기 도우미(`SharedFile`) | — |
 | `src/ErrorLog.cs` | error.log 기록(입력 원문 제외), 크기 초과 시 이름 바꾸기, 쓰기 실패 무시 | AppPaths |
 | `src/TaskbarHost.cs` | 작업표시줄 목록 관리(주·보조), 작업표시줄마다 미니 창 생성·제거, 자식 창 붙이기, 재연결 | Win32, TaskbarScanner |
 | `src/TaskbarScanner.cs` | 작업표시줄 한 개의 버튼·알림 영역·시계 사각형 수집(UI Automation, 실패 시 Win32) | UIAutomationClient, Win32 |
