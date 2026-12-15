@@ -117,6 +117,8 @@ namespace UsageBar.Tests
         public static int Main(string[] args)
         {
             Console.OutputEncoding = new UTF8Encoding(false);
+            // 테스트가 실제 %LOCALAPPDATA%\UsageBar\error.log에 쓰지 않게 한다.
+            ErrorLog.PathOverride = Path.Combine(Path.GetTempPath(), "usagebar-tests", "error.log");
             string filter = args.Length > 0 ? args[0] : null;
             // [Test]가 붙은 메서드를 접근 수준과 상관없이 모두 모은다. public static void 매개변수 없음이 아니면 실패로 센다.
             const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;

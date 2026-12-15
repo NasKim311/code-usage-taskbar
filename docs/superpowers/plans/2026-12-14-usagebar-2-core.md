@@ -352,13 +352,13 @@ chore: 빌드 스크립트와 테스트 러너 추가
 
 **Interfaces (Produces):**
 - `AppPaths.DataDir/UsagePath/ConfigPath/BackupsDir/ErrorLogPath/ExePath` (string)
-- `AppPaths.ClaudeConfigDir(Func<string, string> getEnv)` → string, `AppPaths.ClaudeSettingsPath()` → string
+- `AppPaths.ClaudeConfigDir(Func<string, string> getEnv)` → string, `AppPaths.ClaudeSettingsPath()` → string (값에 경로로 쓸 수 없는 글자, 예: 따옴표가 있으면 `ArgumentException`·`NotSupportedException`을 던진다. 호출부(T 단계의 시작 감지·연결 메뉴)가 잡아 안내한다)
 - `SharedFile.ReadAllText(string path)` → string(BOM 제거), `SharedFile.ReadAllTextOrNull(string path)` → 파일이 없으면 null
 - `SharedFile.WriteAtomic(string path, string text, string tmpPath)` — BOM 없는 UTF-8로 임시 파일에 쓰고 교체
-- `Json.Serialize(object value)` → string(2칸, 넣은 순서, 끝 줄바꿈 없음), `Json.Parse(string text)` → object(`JavaScriptSerializer.DeserializeObject`)
+- `Json.Serialize(object value)` → string(2칸, 넣은 순서, 끝 줄바꿈 없음), `Json.Parse(string text)` → object(`JavaScriptSerializer.DeserializeObject`), `Json.IsStrict(string text)` → bool(RFC 8259 엄격 문법인지만 검사)
 - `ErrorLog.PathOverride`(string, 테스트용), `ErrorLog.Write(string where, Exception ex)`, `ErrorLog.Note(string where, string note)`, `ErrorLog.Append(string path, string where, string what, long maxBytes, DateTime now)`
 
-- [ ] **Step 1: 테스트 작성 — `tests/AppPathsTests.cs`**
+- [x] **Step 1: 테스트 작성 — `tests/AppPathsTests.cs`**
 
 ```csharp
 using System;
@@ -395,6 +395,10 @@ namespace UsageBar.Tests
                 string path = dir.PathOf("bom.json");
                 File.WriteAllBytes(path, new byte[] { 0xEF, 0xBB, 0xBF, (byte)'{', (byte)'}' });
                 Assert.Equal("{}", SharedFile.ReadAllText(path), "BOM removed");
+                using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+                {
+                    Assert.Equal("{}", SharedFile.ReadAllText(path), "readable while another process holds it open for writing");
+                }
                 Assert.Null(SharedFile.ReadAllTextOrNull(dir.PathOf("none.json")), "missing file");
             }
         }
@@ -418,7 +422,7 @@ namespace UsageBar.Tests
 }
 ```
 
-- [ ] **Step 2: 테스트 작성 — `tests/JsonTests.cs`**
+- [x] **Step 2: 테스트 작성 — `tests/JsonTests.cs`**
 
 ```csharp
 using System;
@@ -494,15 +498,27 @@ namespace UsageBar.Tests
         }
 
         [Test]
-        public static void RejectsNaN()
+        public static void RejectsNaNAndNonStrictJson()
         {
             Assert.Throws<ArgumentException>(() => Json.Serialize(double.NaN), "NaN");
+            Assert.True(Json.IsStrict("{\"a\": [1, -2.5e+3, 0.5, true, false, null, \"\\u00e9\\n\\/\"]}"), "strict JSON");
+            Assert.True(Json.IsStrict(" {}\r\n"), "surrounding whitespace");
+            Assert.False(Json.IsStrict("{'a': 1}"), "single quotes");
+            Assert.False(Json.IsStrict("{a: 1}"), "unquoted key");
+            Assert.False(Json.IsStrict("{\"a\": 1,}"), "trailing comma");
+            Assert.False(Json.IsStrict("{\"a\": 01}"), "leading zero");
+            Assert.False(Json.IsStrict("{\"a\": \"x\ty\"}"), "raw tab in a string");
+            Assert.False(Json.IsStrict("{\"a\": 1} x"), "trailing text");
+            Assert.False(Json.IsStrict("{\"a\": NaN}"), "NaN literal");
+            Assert.False(Json.IsStrict("{\"a\": 1 // note\n}"), "comment");
+            Assert.False(Json.IsStrict("{\"a\": \"\\x\"}"), "bad escape");
+            Assert.False(Json.IsStrict(""), "empty");
         }
     }
 }
 ```
 
-- [ ] **Step 3: 테스트 작성 — `tests/ErrorLogTests.cs`**
+- [x] **Step 3: 테스트 작성 — `tests/ErrorLogTests.cs`**
 
 ```csharp
 using System;
@@ -561,9 +577,9 @@ namespace UsageBar.Tests
 }
 ```
 
-- [ ] **Step 4: 실패 확인** — `cmd //c .\\build.cmd` → `AppPaths`, `SharedFile`, `Json`, `ErrorLog`를 찾을 수 없다는 `CS0103`/`CS0246`으로 실패.
+- [x] **Step 4: 실패 확인** — `cmd //c .\\build.cmd` → `AppPaths`, `SharedFile`, `Json`, `ErrorLog`를 찾을 수 없다는 `CS0103`/`CS0246`으로 실패.
 
-- [ ] **Step 5: 구현 — `src/AppPaths.cs`**
+- [x] **Step 5: 구현 — `src/AppPaths.cs`**
 
 ```csharp
 using System;
@@ -645,7 +661,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 6: 구현 — `src/Json.cs`**
+- [x] **Step 6: 구현 — `src/Json.cs`**
 
 ```csharp
 using System;
@@ -658,6 +674,7 @@ using System.Web.Script.Serialization;
 namespace UsageBar
 {
     // 2칸 들여쓰기 JSON 출력기. 객체는 IDictionary<string, object>의 열거 순서(= 넣은 순서)대로 쓴다.
+    // 주의: Dictionary는 지운 자리를 다시 쓰므로, 같은 객체에서 키를 지운 뒤 새 키를 넣으면 순서가 바뀐다. 그렇게 쓰지 않는다.
     // 숫자는 JavaScriptSerializer가 읽은 형식(int·long·decimal·double)을 그대로 살려 쓴다.
     public static class Json
     {
@@ -666,6 +683,141 @@ namespace UsageBar
             var serializer = new JavaScriptSerializer();
             serializer.MaxJsonLength = 16 * 1024 * 1024;
             return serializer.DeserializeObject(text);
+        }
+
+        // RFC 8259 엄격 문법인지 검사만 한다(값은 만들지 않음). JavaScriptSerializer는 작은따옴표·따옴표 없는 키 등도
+        // 받아들이므로, Claude Code가 읽지 못하는 settings.json을 고쳐 쓰지 않게 C7이 먼저 이것으로 거른다(설계서 5.1 2).
+        public static bool IsStrict(string text)
+        {
+            if (text == null) return false;
+            int i = 0;
+            SkipSpace(text, ref i);
+            if (!StrictValue(text, ref i, 0)) return false;
+            SkipSpace(text, ref i);
+            return i == text.Length;
+        }
+
+        private static char At(string s, int i)
+        {
+            return i < s.Length ? s[i] : '\0';
+        }
+
+        private static bool IsDigit(char c)
+        {
+            return c >= '0' && c <= '9';
+        }
+
+        private static void SkipSpace(string s, ref int i)
+        {
+            while (i < s.Length && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) i++;
+        }
+
+        private static bool StrictValue(string s, ref int i, int depth)
+        {
+            if (depth > 100) return false;
+            char c = At(s, i);
+            if (c == '{') return StrictObject(s, ref i, depth);
+            if (c == '[') return StrictArray(s, ref i, depth);
+            if (c == '"') return StrictString(s, ref i);
+            if (c == '-' || IsDigit(c)) return StrictNumber(s, ref i);
+            return StrictWord(s, ref i, "true") || StrictWord(s, ref i, "false") || StrictWord(s, ref i, "null");
+        }
+
+        private static bool StrictWord(string s, ref int i, string word)
+        {
+            if (i + word.Length > s.Length || string.CompareOrdinal(s, i, word, 0, word.Length) != 0) return false;
+            i += word.Length;
+            return true;
+        }
+
+        private static bool StrictObject(string s, ref int i, int depth)
+        {
+            i++;
+            SkipSpace(s, ref i);
+            if (At(s, i) == '}') { i++; return true; }
+            while (true)
+            {
+                if (At(s, i) != '"' || !StrictString(s, ref i)) return false;
+                SkipSpace(s, ref i);
+                if (At(s, i) != ':') return false;
+                i++;
+                SkipSpace(s, ref i);
+                if (!StrictValue(s, ref i, depth + 1)) return false;
+                SkipSpace(s, ref i);
+                char c = At(s, i);
+                if (c == '}') { i++; return true; }
+                if (c != ',') return false;
+                i++;
+                SkipSpace(s, ref i);
+            }
+        }
+
+        private static bool StrictArray(string s, ref int i, int depth)
+        {
+            i++;
+            SkipSpace(s, ref i);
+            if (At(s, i) == ']') { i++; return true; }
+            while (true)
+            {
+                if (!StrictValue(s, ref i, depth + 1)) return false;
+                SkipSpace(s, ref i);
+                char c = At(s, i);
+                if (c == ']') { i++; return true; }
+                if (c != ',') return false;
+                i++;
+                SkipSpace(s, ref i);
+            }
+        }
+
+        private static bool StrictString(string s, ref int i)
+        {
+            i++;
+            while (i < s.Length)
+            {
+                char c = s[i];
+                if (c == '"') { i++; return true; }
+                if (c < ' ') return false;
+                if (c == '\\')
+                {
+                    char e = At(s, i + 1);
+                    if (e == 'u')
+                    {
+                        for (int k = 2; k < 6; k++)
+                        {
+                            if (Uri.IsHexDigit(At(s, i + k)) == false) return false;
+                        }
+                        i += 6;
+                        continue;
+                    }
+                    if (e == '\0' || "\"\\/bfnrt".IndexOf(e) < 0) return false;
+                    i += 2;
+                    continue;
+                }
+                i++;
+            }
+            return false;
+        }
+
+        private static bool StrictNumber(string s, ref int i)
+        {
+            if (At(s, i) == '-') i++;
+            if (At(s, i) == '0') i++;
+            else if (At(s, i) >= '1' && At(s, i) <= '9') { while (IsDigit(At(s, i))) i++; }
+            else return false;
+            if (At(s, i) == '.')
+            {
+                i++;
+                if (!IsDigit(At(s, i))) return false;
+                while (IsDigit(At(s, i))) i++;
+            }
+            if (At(s, i) == 'e' || At(s, i) == 'E')
+            {
+                i++;
+                if (At(s, i) == '+' || At(s, i) == '-') i++;
+                if (!IsDigit(At(s, i))) return false;
+                while (IsDigit(At(s, i))) i++;
+            }
+            return true;
         }
 
         public static string Serialize(object value)
@@ -768,7 +920,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 7: 구현 — `src/ErrorLog.cs`**
+- [x] **Step 7: 구현 — `src/ErrorLog.cs`**
 
 ```csharp
 using System;
@@ -813,6 +965,7 @@ namespace UsageBar
                 var info = new FileInfo(path);
                 if (info.Exists && info.Length > maxBytes)
                 {
+                    // 여러 프로세스가 동시에 넘기면 방금 넘긴 .1이 지워질 수 있다. 진단 로그뿐이라 잠금 없이 받아들인다(4.3).
                     string old = path + ".1";
                     if (File.Exists(old)) File.Delete(old);
                     File.Move(path, old);
@@ -833,16 +986,16 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 8: `tests/Tests.cs` 고치기** — `TestRunner.Main`의 첫 줄(`Console.OutputEncoding = …`) 다음에 넣는다:
+- [x] **Step 8: `tests/Tests.cs` 고치기** — `TestRunner.Main`의 첫 줄(`Console.OutputEncoding = …`) 다음에 넣는다:
 
 ```csharp
             // 테스트가 실제 %LOCALAPPDATA%\UsageBar\error.log에 쓰지 않게 한다.
             ErrorLog.PathOverride = Path.Combine(Path.GetTempPath(), "usagebar-tests", "error.log");
 ```
 
-- [ ] **Step 9: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `13 run, 0 failed`.
-- [ ] **Step 10: 검토** (공통). 검토 초점: settings.json을 읽고 다시 쓸 때 형식이 보존되는지(5.1 6), 로그에 입력 원문이 남을 길이 없는지(2장 3).
-- [ ] **Step 11: 마무리** — 커밋 메시지 예:
+- [x] **Step 9: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `13 run, 0 failed`.
+- [x] **Step 10: 검토** (공통). 검토 초점: settings.json을 읽고 다시 쓸 때 형식이 보존되는지(5.1 6), 로그에 입력 원문이 남을 길이 없는지(2장 3).
+- [x] **Step 11: 마무리** — 커밋 메시지 예:
 
 ```
 feat: 경로 계산, JSON 출력기, 오류 로그 추가
@@ -2629,6 +2782,8 @@ namespace UsageBar.Tests
             Assert.Equal(SettingsOutcome.RejectedUnsupported, ClaudeSettings.PlanConnect(WithCommand("  "), Exe).Outcome, "blank command");
             Assert.Equal(SettingsOutcome.RejectedInvalidJson, ClaudeSettings.PlanConnect("{ \"model\": ", Exe).Outcome, "invalid JSON");
             Assert.Equal(SettingsOutcome.RejectedInvalidJson, ClaudeSettings.PlanConnect("[1]", Exe).Outcome, "not an object");
+            Assert.Equal(SettingsOutcome.RejectedInvalidJson, ClaudeSettings.PlanConnect("{'model': 'x'}", Exe).Outcome, "not strict JSON");
+            Assert.Equal(SettingsOutcome.RejectedInvalidJson, ClaudeSettings.PlanConnect("{\"a\": \"\\/Date(1)\\/\"}", Exe).Outcome, "value that cannot be written back");
         }
 
         [Test]
@@ -2902,7 +3057,7 @@ namespace UsageBar
         AlreadyDisconnected,  // 연결되어 있지 않거나 사용자가 직접 바꿈: 건드리지 않음
         RejectedCompound,     // 최상위 연산자가 있는 명령: 수동 설정 안내
         RejectedUnsupported,  // statusLine이 객체가 아님, type이 command가 아님, 빈 명령
-        RejectedInvalidJson   // settings.json이 JSON 객체가 아님: 중단하고 안내
+        RejectedInvalidJson   // settings.json이 엄격한 JSON 객체가 아니거나 다시 쓸 수 없는 값이 있음: 중단하고 안내
     }
 
     public sealed class SettingsPlan
@@ -3049,9 +3204,13 @@ namespace UsageBar
                 root = new Dictionary<string, object>();
                 return true;
             }
+            // Claude Code가 읽지 못하는 느슨한 JSON(작은따옴표 등)은 고쳐 쓰지 않고 거부한다(5.1 2).
+            if (!Json.IsStrict(text)) return false;
             try
             {
                 root = Json.Parse(text) as Dictionary<string, object>;
+                // 다시 쓸 수 없는 값(예: "\/Date(1)\/"는 날짜로 읽혀 Serialize에서 실패)이 있으면 거부한다.
+                if (root != null) Json.Serialize(root);
             }
             catch (ArgumentException) { return false; }
             catch (InvalidOperationException) { return false; }
