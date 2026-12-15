@@ -2026,7 +2026,8 @@ namespace UsageBar
             }
             finally
             {
-                // 닫아야 기존 명령이 입력 끝(EOF)을 받고 우리 저장을 기다리지 않는다.
+                // 먼저 써 두면 저장이 실패하거나 멈춰도 출력은 넘어가 있다. 다만 기존 명령은 exe가 끝나야
+                // 입력 끝(EOF)을 받는다(설계서 4.3). 그래서 아래 저장 시간도 표시 지연에 더해진다.
                 try { stdout.Close(); }
                 catch (Exception) { }
             }
@@ -2107,16 +2108,23 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 구현 — `src/Program.cs` 고치기**
+- [ ] **Step 4: 구현 — `src/Program.cs` 고치기** (`TerminateProcess` 선언은 설계서 3장의 예외로 `Native.cs`가 아니라 여기에 둔다. T1에서도 옮기지 않는다)
 
 ```csharp
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace UsageBar
 {
     internal static class Program
     {
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll")]
+        private static extern bool TerminateProcess(IntPtr process, uint exitCode);
+
         [STAThread]
         private static int Main(string[] args)
         {
@@ -2134,15 +2142,19 @@ namespace UsageBar
                 using (Stream stdout = Console.OpenStandardOutput())
                 {
                     long now = UnixTime.Now();
-                    if (mode == "--tee") return StatusLineBridge.RunTee(stdin, stdout, AppPaths.UsagePath, now);
-                    return StatusLineBridge.RunStatusLine(stdin, stdout, AppPaths.UsagePath, now);
+                    if (mode == "--tee") StatusLineBridge.RunTee(stdin, stdout, AppPaths.UsagePath, now);
+                    else StatusLineBridge.RunStatusLine(stdin, stdout, AppPaths.UsagePath, now);
                 }
             }
             catch (Exception ex)
             {
                 ErrorLog.Write("Bridge.Main", ex);
-                return 0;
             }
+            // 4.3 종료: stdout을 닫고(using 끝) 저장·로그까지 끝난 뒤 정상 종료 절차를 건너뛰고 끝낸다.
+            // 사내 PC에서 정상 종료 절차만 약 330ms였다(13장 9). 실패하면 아래 return으로 정상 종료한다.
+            try { TerminateProcess(GetCurrentProcess(), 0); }
+            catch (Exception) { }
+            return 0;
         }
     }
 }
@@ -2162,15 +2174,20 @@ if [ -e "$DATA" ]; then echo "STOP: $DATA already exists"; else
   TIMEFORMAT='%3R'
   for i in $(seq 1 20); do { time "$EXE" --tee < spikes/sample-input.json > /dev/null; } 2>&1; done | sort -n | sed -n '1p;10p;20p'
   "$EXE" --statusline < spikes/sample-input.json; echo
+  "$EXE" --tee < spikes/sample-input.json > /dev/null; echo "tee exit=$?"
+  "$EXE" --statusline < spikes/sample-input.json > "$DATA.out"; echo "statusline exit=$?"
+  grep -qaE '^5h ([0-9]+%|N/A) · 7d ([0-9]+%|N/A)$' "$DATA.out" && head -c 3 "$DATA.out" | grep -qv $'^\xEF\xBB\xBF' && echo "STATUSLINE FORMAT OK"
+  rm -f "$DATA.out"
+  node spikes/claude-timing.js "C:/Program Files/Git/bin/bash.exe" spikes/sample-input.json 12 "{ \"$EXE\" --tee || cat; } | cat"
   rm -rf "$DATA"
 fi
 ```
 
-Expected: `SAME BYTES`, 시간 세 줄(최소·중앙·최대, 초 단위)의 중앙값이 0.100 이하, 마지막에 `5h 0% · 7d 0%`처럼 샘플 값(샘플의 초기화 시각이 지났으면 0%)이 한 줄로 나온다. 중앙값이 100ms를 넘으면 멈추고 V3 결과와 함께 Nas에게 보고한다. 결과는 설계서 13장 9의 결과 줄에 덧붙인다.
+Expected: `SAME BYTES`, 시간 세 줄(최소·중앙·최대, 초 단위), 샘플 값 한 줄(`5h 0% · 7d 0%`처럼, 샘플의 초기화 시각이 지났으면 0%), `tee exit=0`, `statusline exit=0`, `STATUSLINE FORMAT OK`(BOM 없이 형식대로 한 줄), 마지막 `claude-timing.js` 줄에 `MISMATCH` 없음. 종료 코드는 `echo $?`로 직접 본다(연결 명령의 종료 코드는 마지막 `cat`의 것이라 exe 종료 코드를 알 수 없다). 시간은 V3 측정 범위(설계서 13장 9)와 비교한다: Git Bash `time` 중앙값이 V3 `exe --tee --parse --terminate` 최대값(642ms)보다 길거나, `claude-timing.js` 중앙값이 V3 연결(스스로 종료) 최대값(1210ms)보다 길면 원인과 함께 Nas에게 보고한다. 결과는 늘 Step 8 검토 보고에 넣고, 설계서 13장 9의 결과 줄에 덧붙인다.
 
 - [ ] **Step 7 (선택, Nas와 함께): 실제 Claude Code에서 `--statusline` 보기** — V4의 기록용 폴더 방식으로 임시 폴더의 `.claude/settings.local.json`에 `"command": "\"<dist/UsageBar.exe 경로>\" --statusline"`을 넣고 Nas가 그 폴더에서 `claude`를 실행한다. 상태줄에 `5h N/A · 7d N/A`(첫 실행) → 응답 뒤 `5h ..% · 7d ..%`가 보이면 된다. 이때 생긴 `%LOCALAPPDATA%\UsageBar\usage.json`은 실제 값이므로 지우지 않는다. 끝나면 임시 폴더를 지운다.
 
-- [ ] **Step 8: 검토** (공통). 검토 초점: 4.3 규칙(stdout 먼저 쓰고 닫기, 종료 코드 0, 창 없음, 로그에 원문 없음), 브리지 경로(`Program.Main`·`BridgeMain`·`StatusLineBridge`·`UsageData`·`UsageFormatter`·`Json`·`ErrorLog`·`AppPaths`)에 `System.Windows.Forms`·`System.Drawing`·`System.Windows.Automation` 형식이 없는지, Step 6 측정 결과.
+- [ ] **Step 8: 검토** (공통). 검토 초점: 4.3 규칙(stdout 먼저 쓰고 닫기, 저장까지 끝낸 뒤 스스로 종료, 종료 코드 0, 창 없음, 로그에 원문 없음), 저장 경로가 짧은지(저장 시간이 statusline 지연에 더해짐), 브리지 경로(`Program.Main`·`BridgeMain`·`StatusLineBridge`·`UsageData`·`UsageFormatter`·`Json`·`ErrorLog`·`AppPaths`)에 `System.Windows.Forms`·`System.Drawing`·`System.Windows.Automation` 형식이 없는지, Step 6 측정 결과.
 - [ ] **Step 9: 마무리** — 커밋 메시지 예:
 
 ```
@@ -2179,7 +2196,7 @@ feat: statusline 브리지(--tee, --statusline) 추가
 - --tee: 입력을 끝까지 읽어 그대로 출력하고 닫은 뒤 usage.json에 병합 저장
 - --statusline: 병합 뒤 값을 "5h 81% · 7d 59%" 형식으로 출력
 - 어떤 오류에도 종료 코드 0, 로그에는 예외 종류·위치만
-- Program: 브리지 분기를 WinForms·UIA 코드와 분리
+- Program: 브리지 분기를 WinForms·UIA 코드와 분리, 일을 마친 뒤 TerminateProcess로 스스로 종료
 ```
 
 ---
@@ -3076,13 +3093,16 @@ feat: settings.json statusline 연결·해제 로직 추가
 
 ## C8. Git Bash 확인
 
-**시작 조건:** 16장 3번(Git Bash 설치 판단 방법)이 V3에서 정해져 있어야 한다. 아래 코드와 테스트는 V3 Step 5의 후보 순서(① `CLAUDE_CODE_GIT_BASH_PATH` ② PATH의 git 위치 ③ `%ProgramFiles%\Git` ④ `%LOCALAPPDATA%\Programs\Git`)대로 썼다. 결정이 다르면 결정대로 고친다.
+**결정:** 설계서 5.1 1(16장 3번, 2026-12-15). 후보 다섯 가지 중 하나라도 `bash.exe`가 실제로 있으면 찾은 것으로 본다. 순서는 돌려줄 경로를 정할 뿐, 판단(찾음/못 찾음)은 순서와 상관없다.
 
 **Files:**
 - Modify: `src/ClaudeSettings.cs` (끝에 `GitBash` 클래스 추가)
 - Create: `tests/GitBashTests.cs`
 
-**Interfaces (Produces):** `GitBash.Find(Func<string, string> getEnv, Func<string, bool> fileExists)` → bash.exe 경로 또는 null(null이면 5.1 1에 따라 자동 연결 거부). 실제 호출: `GitBash.Find(Environment.GetEnvironmentVariable, File.Exists)`.
+**Interfaces (Produces):** `GitBash.Find(string settingsEnvPath, Func<string, string> getEnv, Func<string, string> gitInstallPath, Func<string, bool> fileExists)` → bash.exe 경로 또는 null(null이면 5.1 1에 따라 자동 연결 거부).
+- `settingsEnvPath`: 대상 settings.json의 `env.CLAUDE_CODE_GIT_BASH_PATH` 값(없으면 null). T7의 연결 메뉴가 5.1 2에서 읽은 글을 `GitBash.PathFromSettings(string settingsText)`에 넣어 얻는다. 이 함수는 글이 null(파일 없음)이거나, JSON이 깨졌거나, 값이 문자열이 아니거나, 키가 없으면 null을 돌려준다(5.1 1: 이 후보만 건너뜀).
+- `gitInstallPath(hive)`: `"HKEY_LOCAL_MACHINE"`·`"HKEY_CURRENT_USER"`의 `SOFTWARE\GitForWindows` `InstallPath` 값(없으면 null).
+- 실제 호출: `GitBash.Find(settingsEnvPath, Environment.GetEnvironmentVariable, GitBash.RegistryInstallPath, File.Exists)`. 빌드에 `/platform` 지정이 없어(anycpu) 64비트 Windows에서는 64비트 프로세스로 돌고, 레지스트리도 64비트 쪽을 읽는다(64비트 Git이 쓰는 위치).
 
 - [ ] **Step 1: 테스트 작성 — `tests/GitBashTests.cs`**
 
@@ -3111,38 +3131,61 @@ namespace UsageBar.Tests
             return path => set.Contains(path);
         }
 
+        private static readonly Func<string, string> NoRegistry = hive => null;
+
         [Test]
         public static void ConfiguredPathWins()
         {
-            Assert.Equal(@"D:\Git\bin\bash.exe", GitBash.Find(Env("CLAUDE_CODE_GIT_BASH_PATH", @"D:\Git\bin\bash.exe"), Files(@"D:\Git\bin\bash.exe", @"C:\Program Files\Git\bin\bash.exe")), "configured");
+            Assert.Equal(@"D:\Git\bin\bash.exe",
+                GitBash.Find(@"D:\Git\bin\bash.exe", Env(), NoRegistry, Files(@"D:\Git\bin\bash.exe", @"C:\Program Files\Git\bin\bash.exe")), "settings env");
+            Assert.Equal(@"E:\Git\bin\bash.exe",
+                GitBash.Find(null, Env("CLAUDE_CODE_GIT_BASH_PATH", "\"E:\\Git\\bin\\bash.exe\""), NoRegistry, Files(@"E:\Git\bin\bash.exe")), "user env, quotes trimmed");
         }
 
         [Test]
-        public static void ConfiguredButMissingMeansNotFound()
-        {
-            Assert.Null(GitBash.Find(Env("CLAUDE_CODE_GIT_BASH_PATH", @"D:\Gone\bash.exe", "ProgramFiles", @"C:\Program Files"), Files(@"C:\Program Files\Git\bin\bash.exe")), "Claude Code would not find it either");
-        }
-
-        [Test]
-        public static void FoundFromGitOnPath()
+        public static void ConfiguredButMissingFallsBackToOtherCandidates()
         {
             Assert.Equal(@"C:\Program Files\Git\bin\bash.exe",
-                GitBash.Find(Env("PATH", @"C:\Windows;C:\Program Files\Git\cmd"), Files(@"C:\Program Files\Git\cmd\git.exe", @"C:\Program Files\Git\bin\bash.exe")), "Git\\cmd");
+                GitBash.Find(@"D:\Gone\bash.exe", Env("ProgramFiles", @"C:\Program Files"), NoRegistry, Files(@"C:\Program Files\Git\bin\bash.exe")), "any candidate counts");
+        }
+
+        [Test]
+        public static void FoundFromRegistryOrGitOnPath()
+        {
+            Func<string, string> registry = hive => hive == "HKEY_CURRENT_USER" ? @"D:\Tools\Git\" : null;
+            Assert.Equal(@"D:\Tools\Git\bin\bash.exe",
+                GitBash.Find(null, Env(), registry, Files(@"D:\Tools\Git\bin\bash.exe")), "registry InstallPath");
+            Assert.Equal(@"C:\Program Files\Git\bin\bash.exe",
+                GitBash.Find(null, Env("PATH", @"C:\Windows;C:\Program Files\Git\cmd"), NoRegistry, Files(@"C:\Program Files\Git\cmd\git.exe", @"C:\Program Files\Git\bin\bash.exe")), "Git\\cmd");
             Assert.Equal(@"D:\PortableGit\bin\bash.exe",
-                GitBash.Find(Env("PATH", @"D:\PortableGit\mingw64\bin\"), Files(@"D:\PortableGit\mingw64\bin\git.exe", @"D:\PortableGit\bin\bash.exe")), "mingw64\\bin");
+                GitBash.Find(null, Env("PATH", @"D:\PortableGit\mingw64\bin\"), NoRegistry, Files(@"D:\PortableGit\mingw64\bin\git.exe", @"D:\PortableGit\bin\bash.exe")), "mingw64\\bin");
         }
 
         [Test]
         public static void FallsBackToDefaultInstallFolders()
         {
-            Assert.Equal(@"C:\Program Files\Git\bin\bash.exe", GitBash.Find(Env("ProgramFiles", @"C:\Program Files"), Files(@"C:\Program Files\Git\bin\bash.exe")), "Program Files");
-            Assert.Equal(@"C:\Users\nas\AppData\Local\Programs\Git\bin\bash.exe", GitBash.Find(Env("LOCALAPPDATA", @"C:\Users\nas\AppData\Local"), Files(@"C:\Users\nas\AppData\Local\Programs\Git\bin\bash.exe")), "per-user install");
+            Assert.Equal(@"C:\Program Files\Git\bin\bash.exe", GitBash.Find(null, Env("ProgramFiles", @"C:\Program Files"), NoRegistry, Files(@"C:\Program Files\Git\bin\bash.exe")), "Program Files");
+            Assert.Equal(@"C:\Users\nas\AppData\Local\Programs\Git\bin\bash.exe", GitBash.Find(null, Env("LOCALAPPDATA", @"C:\Users\nas\AppData\Local"), NoRegistry, Files(@"C:\Users\nas\AppData\Local\Programs\Git\bin\bash.exe")), "per-user install");
+        }
+
+        [Test]
+        public static void SettingsEnvValueIsReadSafely()
+        {
+            Assert.Equal(@"D:\Git\bin\bash.exe", GitBash.PathFromSettings("{\"env\":{\"CLAUDE_CODE_GIT_BASH_PATH\":\"D:\\\\Git\\\\bin\\\\bash.exe\"}}"), "value");
+            Assert.Equal(@"D:\Git\bin\bash.exe", GitBash.PathFromSettings("\uFEFF{\"env\":{\"CLAUDE_CODE_GIT_BASH_PATH\":\"D:\\\\Git\\\\bin\\\\bash.exe\"}}"), "BOM");
+            Assert.Null(GitBash.PathFromSettings(null), "no file");
+            Assert.Null(GitBash.PathFromSettings("{ broken"), "broken JSON");
+            Assert.Null(GitBash.PathFromSettings("{\"env\":{\"CLAUDE_CODE_GIT_BASH_PATH\":5}}"), "not a string");
+            Assert.Null(GitBash.PathFromSettings("{\"env\":[]}"), "env not an object");
+            Assert.Null(GitBash.PathFromSettings("{}"), "no env");
+            Assert.Null(GitBash.PathFromSettings("[]"), "root not an object");
         }
 
         [Test]
         public static void NotFound()
         {
-            Assert.Null(GitBash.Find(Env("PATH", @"C:\Windows"), Files()), "no Git Bash");
+            Func<string, string> brokenRegistry = hive => "not a path |<>";
+            Assert.Null(GitBash.Find("", Env("PATH", @"C:\Windows;;""C:\bad|dir"""), brokenRegistry, Files()), "no Git Bash, odd values ignored");
         }
     }
 }
@@ -3150,64 +3193,143 @@ namespace UsageBar.Tests
 
 - [ ] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `GitBash`를 찾을 수 없다는 오류.
 
-- [ ] **Step 3: 구현 — `src/ClaudeSettings.cs` 끝(네임스페이스 안)에 추가**
+- [ ] **Step 3: 구현 — `src/ClaudeSettings.cs` 끝(네임스페이스 안)에 추가** — 파일 맨 위 `using` 목록에 `using Microsoft.Win32;`를 한 줄 추가한다(`System.Collections.Generic`·`System.IO`는 C7에서 이미 있음).
 
 ```csharp
-    // 설계서 5.1 1. Claude Code와 같은 순서로 찾아야 "Git Bash로 실행되는 환경"과 판단이 맞는다(16장 3번 결정).
+    // 설계서 5.1 1(16장 3번 결정). 후보 중 하나라도 bash.exe가 있으면 그 경로, 없으면 null.
     public static class GitBash
     {
-        public static string Find(Func<string, string> getEnv, Func<string, bool> fileExists)
+        public static string Find(string settingsEnvPath, Func<string, string> getEnv, Func<string, string> gitInstallPath, Func<string, bool> fileExists)
         {
-            string configured = getEnv("CLAUDE_CODE_GIT_BASH_PATH");
-            if (!string.IsNullOrWhiteSpace(configured))
+            foreach (string candidate in Candidates(settingsEnvPath, getEnv, gitInstallPath, fileExists))
             {
-                configured = configured.Trim().Trim('"');
-                return fileExists(configured) ? configured : null;
-            }
-            foreach (string entry in (getEnv("PATH") ?? "").Split(';'))
-            {
-                string dir = entry.Trim().Trim('"').TrimEnd('\\');
-                if (dir.Length == 0 || !fileExists(Path.Combine(dir, "git.exe"))) continue;
-                string root = GitRoot(dir);
-                if (root == null) continue;
-                string bash = Path.Combine(root, @"bin\bash.exe");
-                if (fileExists(bash)) return bash;
-            }
-            string[] defaults =
-            {
-                Path.Combine(getEnv("ProgramFiles") ?? @"C:\Program Files", @"Git\bin\bash.exe"),
-                Path.Combine(getEnv("LOCALAPPDATA") ?? "", @"Programs\Git\bin\bash.exe")
-            };
-            foreach (string candidate in defaults)
-            {
-                if (fileExists(candidate)) return candidate;
+                if (candidate != null && SafeExists(fileExists, candidate)) return candidate;
             }
             return null;
+        }
+
+        // 5.1 1: settings.json의 env.CLAUDE_CODE_GIT_BASH_PATH. 없거나 읽을 수 없으면 null(이 후보만 건너뜀).
+        public static string PathFromSettings(string settingsText)
+        {
+            if (string.IsNullOrWhiteSpace(settingsText)) return null;
+            try
+            {
+                var root = Json.Parse(settingsText.TrimStart('\uFEFF')) as IDictionary<string, object>;
+                if (root == null) return null;
+                object env;
+                if (!root.TryGetValue("env", out env)) return null;
+                var values = env as IDictionary<string, object>;
+                if (values == null) return null;
+                object value;
+                if (!values.TryGetValue("CLAUDE_CODE_GIT_BASH_PATH", out value)) return null;
+                return value as string;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        public static string RegistryInstallPath(string hive)
+        {
+            try
+            {
+                return Registry.GetValue(hive + @"\SOFTWARE\GitForWindows", "InstallPath", null) as string;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static IEnumerable<string> Candidates(string settingsEnvPath, Func<string, string> getEnv, Func<string, string> gitInstallPath, Func<string, bool> fileExists)
+        {
+            // 1. CLAUDE_CODE_GIT_BASH_PATH: settings.json env, 환경변수(UsageBar 프로세스가 받은 값)
+            yield return Clean(settingsEnvPath);
+            yield return Clean(getEnv("CLAUDE_CODE_GIT_BASH_PATH"));
+            // 2. 레지스트리 GitForWindows InstallPath
+            foreach (string hive in new[] { "HKEY_LOCAL_MACHINE", "HKEY_CURRENT_USER" })
+            {
+                yield return Under(Clean(gitInstallPath(hive)), @"bin\bash.exe");
+            }
+            // 3. PATH의 git.exe에서 거슬러 찾은 Git 폴더
+            foreach (string entry in (getEnv("PATH") ?? "").Split(';'))
+            {
+                string dir = Clean(entry);
+                if (dir == null) continue;
+                dir = dir.TrimEnd('\\');
+                string git = Under(dir, "git.exe");
+                if (git == null || !SafeExists(fileExists, git)) continue;
+                yield return Under(GitRoot(dir), @"bin\bash.exe");
+            }
+            // 4·5. 기본 설치 폴더
+            yield return Under(Clean(getEnv("ProgramFiles")) ?? @"C:\Program Files", @"Git\bin\bash.exe");
+            yield return Under(Clean(getEnv("LOCALAPPDATA")), @"Programs\Git\bin\bash.exe");
+        }
+
+        private static string Clean(string value)
+        {
+            if (value == null) return null;
+            value = value.Trim().Trim('"').Trim();
+            return value.Length == 0 ? null : value;
+        }
+
+        // 경로에 쓸 수 없는 글자가 있으면 null(Path.Combine 예외를 막는다).
+        private static string Under(string dir, string relative)
+        {
+            if (dir == null) return null;
+            try
+            {
+                return Path.Combine(dir, relative);
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+        }
+
+        private static bool SafeExists(Func<string, bool> fileExists, string path)
+        {
+            try
+            {
+                return fileExists(path);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         // ...\Git\cmd, ...\Git\bin, ...\Git\mingw64\bin → ...\Git
         private static string GitRoot(string dir)
         {
-            string name = Path.GetFileName(dir);
-            string parent = Path.GetDirectoryName(dir);
-            if (parent == null) return null;
-            if (string.Equals(name, "cmd", StringComparison.OrdinalIgnoreCase)) return parent;
-            if (!string.Equals(name, "bin", StringComparison.OrdinalIgnoreCase)) return null;
-            if (string.Equals(Path.GetFileName(parent), "mingw64", StringComparison.OrdinalIgnoreCase)) return Path.GetDirectoryName(parent);
-            return parent;
+            try
+            {
+                string name = Path.GetFileName(dir);
+                string parent = Path.GetDirectoryName(dir);
+                if (parent == null) return null;
+                if (string.Equals(name, "cmd", StringComparison.OrdinalIgnoreCase)) return parent;
+                if (!string.Equals(name, "bin", StringComparison.OrdinalIgnoreCase)) return null;
+                if (string.Equals(Path.GetFileName(parent), "mingw64", StringComparison.OrdinalIgnoreCase)) return Path.GetDirectoryName(parent);
+                return parent;
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
         }
     }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `81 run, 0 failed`.
-- [ ] **Step 5: 이 PC 경로와 맞춰 보기** — V3 Step 5에서 확인한 이 PC의 Git Bash 경로(예: `C:\Program Files\Git\bin\bash.exe`)와 PATH의 git 위치를 위 규칙에 대입해, 몇 번째 단계에서 잡히는지 검토 보고에 적는다. 실제 호출(`GitBash.Find(Environment.GetEnvironmentVariable, File.Exists)`)은 T7의 연결 메뉴에서 한다.
-- [ ] **Step 6: 검토** (공통). 검토 초점: 16장 3번 결정과 순서가 같은지, 찾지 못했을 때 null(자동 연결 거부)로 가는지.
+- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `82 run, 0 failed`.
+- [ ] **Step 5: 이 PC 경로와 맞춰 보기** — V3에서 확인한 이 PC 값(레지스트리 `InstallPath` = `C:\Program Files\Git`, PATH에 `Git\cmd\git.exe`·`Git\mingw64\bin\git.exe`, `CLAUDE_CODE_GIT_BASH_PATH` 없음)을 규칙에 대입하면 2번(레지스트리) 후보 `C:\Program Files\Git\bin\bash.exe`로 찾힌다. 검토 보고에 적는다. 실제 호출은 T7의 연결 메뉴에서 한다.
+- [ ] **Step 6: 검토** (공통). 검토 초점: 5.1 1의 후보 다섯 가지를 모두 보는지, `PathFromSettings`가 깨진 설정에도 null로 넘어가는지, 이상한 값(빈 값, 따옴표, 경로에 못 쓰는 글자)에 예외 없이 넘어가는지, 찾지 못했을 때 null(자동 연결 거부)로 가는지.
 - [ ] **Step 7: 마무리** — 커밋 메시지 예:
 
 ```
 feat: Git Bash 설치 확인 추가
 
-- CLAUDE_CODE_GIT_BASH_PATH, PATH의 git, 기본 설치 폴더 순서로 bash.exe 찾기
+- CLAUDE_CODE_GIT_BASH_PATH(settings.json env, 프로세스 환경변수), GitForWindows 레지스트리, PATH의 git, 기본 설치 폴더 중 하나라도 bash.exe가 있으면 찾은 것으로 판단
 - 찾지 못하면 자동 연결을 거부할 수 있게 null 반환
 ```
 
@@ -3359,7 +3481,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `83 run, 0 failed`. 테스트 뒤 `HKCU\Software\UsageBarTests` 키가 남지 않았는지 확인: `cmd //c "reg query HKCU\Software\UsageBarTests"` → 찾을 수 없다는 오류가 나와야 한다.
+- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `84 run, 0 failed`. 테스트 뒤 `HKCU\Software\UsageBarTests` 키가 남지 않았는지 확인: `cmd //c "reg query HKCU\Software\UsageBarTests"` → 찾을 수 없다는 오류가 나와야 한다.
 - [ ] **Step 5: 검토** (공통). 검토 초점: 실제 HKCU Run 키를 테스트가 건드리지 않는지, 10장·6.5와 맞는지.
 - [ ] **Step 6: 마무리** — 커밋 메시지 예:
 
@@ -3374,5 +3496,5 @@ feat: Windows 시작 시 자동 실행 등록 추가
 
 ## 2단계 끝
 
-- [ ] `cmd //c .\\build.cmd && dist/tests.exe` → `83 run, 0 failed`.
+- [ ] `cmd //c .\\build.cmd && dist/tests.exe` → `84 run, 0 failed`.
 - [ ] 전체 계획의 C1~C9가 모두 체크되었는지 확인하고 T0(3단계 세부 계획 작성)으로 넘어간다.

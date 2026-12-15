@@ -20,7 +20,7 @@ effort: high
 reviewer와 같은 검토 기준을 쓴다. 설계서 `docs/superpowers/specs/2026-12-14-usagebar-design.md` 전체, 특히:
 
 - **2장 정책·보안 원칙**: 공식 `rate_limits`만 사용, 네트워크 통신 없음, 최소 저장, 설정 백업·원복
-- **4.3 statusline 브리지 규칙**: 사용자 statusline을 깨뜨리지 않음, 실행 시간 100ms 이하
+- **4.3 statusline 브리지 규칙**: 사용자 statusline을 깨뜨리지 않음, 원래 statusline에 더하는 지연 최소화(일을 마친 뒤 스스로 종료)
 - **6장 화면 구성**
 - **7장 작업표시줄 배치**: 모든 모니터, 아이콘과 겹침 없음
 - **12장 테스트**
