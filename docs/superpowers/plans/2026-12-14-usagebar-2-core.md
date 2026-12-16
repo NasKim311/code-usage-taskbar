@@ -13,7 +13,7 @@
 
 **표시:** `(결정 n)`은 계획 작성 중 나와 2026-12-14 Nas가 정한 n번째 사항(전체 계획 "확인 대기" 참고)을 따른 부분이다.
 
-**계획 검증:** 이 문서의 `build.cmd`·`app.manifest`와 C# 코드를 2026-12-14 계획 작성 때 레포 밖 임시 폴더에 그대로 옮겨 빌드했고, C9까지의 테스트 83개가 모두 통과했다(Windows 11 23H2, 한국어). V3 결정으로 C8 테스트가 하나 늘어 2026-12-15에 다시 확인했고 84개가 모두 통과했다. C3 검토로 테스트가 둘, C5 검토로 셋 늘어 지금은 89개다. 구현할 때는 단계마다 다시 실행해 확인한다.
+**계획 검증:** 이 문서의 `build.cmd`·`app.manifest`와 C# 코드를 2026-12-14 계획 작성 때 레포 밖 임시 폴더에 그대로 옮겨 빌드했고, C9까지의 테스트 83개가 모두 통과했다(Windows 11 23H2, 한국어). V3 결정으로 C8 테스트가 하나 늘어 2026-12-15에 다시 확인했고 84개가 모두 통과했다. C3 검토로 테스트가 둘, C5 검토로 셋, C6 검토로 하나 늘어 지금은 90개다. 구현할 때는 단계마다 다시 실행해 확인한다.
 
 **작업 항목 공통 마지막 두 단계** (각 작업 항목의 끝에 "검토", "마무리"로 적었다)
 - **검토:** reviewer → review-checker 순서로 부른다. 넘길 것: 작업 항목 번호, 이 문서 경로, 바뀐 파일, `cmd //c .\\build.cmd`와 `dist/tests.exe` 출력. Nas에게 보고하고 Nas가 정한 수정만 반영한 뒤 빌드·테스트를 다시 돌린다.
@@ -2566,7 +2566,7 @@ feat: statusline 브리지(--tee, --statusline) 추가
 - Consumes: `Json.Parse/Serialize`, `SharedFile.ReadAllText/WriteAtomic`, `ErrorLog.Write/Note`
 - Produces: `AppConfig` — 필드 `Language`("auto"·"ko"·"en"), `Warn`, `Danger`, `StaleMinutes`, `OffsetX`(int), `AppConfig.Parse(string json, List<string> invalidKeys)` → AppConfig, `Serialize()` → string, `AppConfig.LoadOrCreate(string path)` → `ConfigLoad { Config, Created }`(Created = 파일이 없어서 새로 만듦, 6.6 첫 실행 판단에 쓴다)
 
-- [ ] **Step 1: 테스트 작성 — `tests/AppConfigTests.cs`**
+- [x] **Step 1: 테스트 작성 — `tests/AppConfigTests.cs`**
 
 ```csharp
 using System.Collections.Generic;
@@ -2596,6 +2596,7 @@ namespace UsageBar.Tests
                 Assert.True(load.Created, "created (first run)");
                 Assert.Equal(Defaults, File.ReadAllText(dir.PathOf("config.json")), "default file");
                 Assert.Equal(30, load.Config.StaleMinutes, "default staleMinutes");
+                Assert.False(AppConfig.LoadOrCreate(dir.PathOf("config.json")).Created, "second run is not a first run");
             }
         }
 
@@ -2610,6 +2611,17 @@ namespace UsageBar.Tests
             Assert.Equal(60, c.Warn, "warn kept");
             Assert.Equal(90, c.Danger, "danger kept");
             Assert.Equal("language,offsetX", string.Join(",", invalid), "invalid keys");
+
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("config.json");
+                string user = "{\"language\":\"fr\",\"myKey\":1,\"offsetX\":4}";
+                File.WriteAllText(path, user);
+                ConfigLoad load = AppConfig.LoadOrCreate(path);
+                Assert.False(load.Created, "existing file is not a first run");
+                Assert.Equal(4, load.Config.OffsetX, "valid value used");
+                Assert.Equal(user, File.ReadAllText(path), "file not rewritten (unknown key and invalid value kept)");
+            }
         }
 
         [Test]
@@ -2623,7 +2635,40 @@ namespace UsageBar.Tests
 
             invalid.Clear();
             AppConfig.Parse("{\"thresholds\":{\"warn\":40.5},\"staleMinutes\":0}", invalid);
-            Assert.Equal("thresholds,staleMinutes", string.Join(",", invalid), "fraction and zero rejected");
+            Assert.Equal("thresholds.warn,staleMinutes", string.Join(",", invalid), "fraction and zero rejected");
+
+            invalid.Clear();
+            c = AppConfig.Parse("{\"thresholds\":{\"warn\":40.5,\"danger\":90}}", invalid);
+            Assert.Equal(50, c.Warn, "only the bad key falls back");
+            Assert.Equal(90, c.Danger, "valid danger kept");
+            Assert.Equal("thresholds.warn", string.Join(",", invalid), "per-key report");
+
+            invalid.Clear();
+            c = AppConfig.Parse("{\"thresholds\":{\"warn\":0,\"danger\":100}}", invalid);
+            Assert.Equal(0, c.Warn, "warn 0 allowed");
+            Assert.Equal(100, c.Danger, "danger 100 allowed");
+            Assert.Equal(0, invalid.Count, "bounds valid");
+
+            invalid.Clear();
+            c = AppConfig.Parse("{\"thresholds\":{\"warn\":-1,\"danger\":101}}", invalid);
+            Assert.Equal(50, c.Warn, "-1 rejected");
+            Assert.Equal(80, c.Danger, "101 rejected");
+            Assert.Equal("thresholds.warn,thresholds.danger", string.Join(",", invalid), "out of range");
+
+            invalid.Clear();
+            c = AppConfig.Parse("{\"thresholds\":{\"warn\":60,\"danger\":60}}", invalid);
+            Assert.Equal(50, c.Warn, "equal rejected: warn default");
+            Assert.Equal(80, c.Danger, "equal rejected: danger default");
+            Assert.Equal("thresholds", string.Join(",", invalid), "order reported");
+
+            invalid.Clear();
+            c = AppConfig.Parse("{\"thresholds\":{\"warn\":85}}", invalid);
+            Assert.Equal(50, c.Warn, "warn above default danger: both default");
+            Assert.Equal("thresholds", string.Join(",", invalid), "order against default reported");
+
+            invalid.Clear();
+            AppConfig.Parse("{\"thresholds\":5,\"staleMinutes\":1,\"offsetX\":0}", invalid);
+            Assert.Equal("thresholds", string.Join(",", invalid), "thresholds not an object; staleMinutes 1 and offsetX 0 valid");
 
             invalid.Clear();
             c = AppConfig.Parse("{\"thresholds\":{\"danger\":95},\"language\":\"ko\"}", invalid);
@@ -2645,15 +2690,46 @@ namespace UsageBar.Tests
                 Assert.False(load.Created, "not a first run");
                 Assert.Equal("{ broken", File.ReadAllText(path + ".broken"), "kept as .broken");
                 Assert.Equal(Defaults, File.ReadAllText(path), "recreated with defaults");
+
+                foreach (string bad in new[] { "[]", "" })
+                {
+                    File.WriteAllText(path, bad);
+                    AppConfig.LoadOrCreate(path);
+                    Assert.Equal(bad, File.ReadAllText(path + ".broken"), "kept as .broken: '" + bad + "'");
+                    Assert.Equal(Defaults, File.ReadAllText(path), "recreated: '" + bad + "'");
+                }
+            }
+        }
+
+        [Test]
+        public static void CorruptFileIsLeftAloneWhenItCannotBeKept()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("config.json");
+                File.WriteAllText(path, "{ user content");
+                File.WriteAllText(path + ".broken", "older");
+                File.SetAttributes(path + ".broken", FileAttributes.ReadOnly);
+                try
+                {
+                    ConfigLoad load = AppConfig.LoadOrCreate(path);
+                    Assert.Equal(30, load.Config.StaleMinutes, "defaults used in memory");
+                    Assert.Equal("{ user content", File.ReadAllText(path), "user content not overwritten");
+                    Assert.Equal("older", File.ReadAllText(path + ".broken"), "old .broken untouched");
+                }
+                finally
+                {
+                    File.SetAttributes(path + ".broken", FileAttributes.Normal);
+                }
             }
         }
     }
 }
 ```
 
-- [ ] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `AppConfig`, `ConfigLoad`를 찾을 수 없다는 오류.
+- [x] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `AppConfig`, `ConfigLoad`를 찾을 수 없다는 오류.
 
-- [ ] **Step 3: 구현 — `src/AppConfig.cs`**
+- [x] **Step 3: 구현 — `src/AppConfig.cs`**
 
 ```csharp
 using System;
@@ -2691,19 +2767,31 @@ namespace UsageBar
             }
             if (root.TryGetValue("thresholds", out raw))
             {
+                // 9장: 키마다 따로 검사해 틀린 키만 기본값으로 둔다. 그 뒤 warn < danger를 어기면 어느 쪽 탓인지
+                // 정할 수 없으므로 둘 다 기본값으로 둔다(C6 검토 결정).
                 var thresholds = raw as Dictionary<string, object>;
-                int warn = config.Warn, danger = config.Danger;
-                object w, d;
-                bool ok = thresholds != null
-                    && (!thresholds.TryGetValue("warn", out w) || TryInt(w, out warn))
-                    && (!thresholds.TryGetValue("danger", out d) || TryInt(d, out danger))
-                    && warn >= 0 && danger <= 100 && warn < danger;
-                if (ok)
+                if (thresholds == null) invalidKeys.Add("thresholds");
+                else
                 {
-                    config.Warn = warn;
-                    config.Danger = danger;
+                    int warn = config.Warn, danger = config.Danger, n0;
+                    object w, d;
+                    if (thresholds.TryGetValue("warn", out w))
+                    {
+                        if (TryInt(w, out n0) && n0 >= 0 && n0 <= 100) warn = n0;
+                        else invalidKeys.Add("thresholds.warn");
+                    }
+                    if (thresholds.TryGetValue("danger", out d))
+                    {
+                        if (TryInt(d, out n0) && n0 >= 0 && n0 <= 100) danger = n0;
+                        else invalidKeys.Add("thresholds.danger");
+                    }
+                    if (warn < danger)
+                    {
+                        config.Warn = warn;
+                        config.Danger = danger;
+                    }
+                    else invalidKeys.Add("thresholds");
                 }
-                else invalidKeys.Add("thresholds");
             }
             int n;
             if (root.TryGetValue("staleMinutes", out raw))
@@ -2733,6 +2821,7 @@ namespace UsageBar
         }
 
         // 없으면 기본값으로 만들고, 손상이면 .broken으로 보관한 뒤 새로 만든다. 허용 값이 아닌 키는 그 키만 기본값.
+        // 정상 JSON이면 값이 틀려도 파일을 다시 쓰지 않는다(모르는 키·사용자 값 보존).
         public static ConfigLoad LoadOrCreate(string path)
         {
             var result = new ConfigLoad();
@@ -2763,18 +2852,20 @@ namespace UsageBar
             catch (Exception ex)
             {
                 ErrorLog.Write("Config.Parse", ex);
+                result.Config = new AppConfig();
+                // 복사로 보관한다. 보관에 성공했을 때만 새로 만든다. 실패하면 사용자 내용을 잃지 않게 파일은 그대로 두고
+                // 이번 실행만 기본값을 쓴다. 옮기지 않으므로 새로 쓰기가 실패해도 config.json이 사라지지 않는다(6.6 첫 실행 오판 방지).
+                bool kept = false;
                 try
                 {
-                    string broken = path + ".broken";
-                    if (File.Exists(broken)) File.Delete(broken);
-                    File.Move(path, broken);
+                    File.Copy(path, path + ".broken", true);
+                    kept = true;
                 }
-                catch (Exception moveEx)
+                catch (Exception copyEx)
                 {
-                    ErrorLog.Write("Config.KeepBroken", moveEx);
+                    ErrorLog.Write("Config.KeepBroken", copyEx);
                 }
-                result.Config = new AppConfig();
-                TryWrite(path, result.Config);
+                if (kept) TryWrite(path, result.Config);
             }
             return result;
         }
@@ -2796,9 +2887,9 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `60 run, 0 failed`.
-- [ ] **Step 5: 검토** (공통). 검토 초점: 9장 표의 허용 값과 "그 키만 기본값" 규칙.
-- [ ] **Step 6: 마무리** — 커밋 메시지 예:
+- [x] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `61 run, 0 failed`.
+- [x] **Step 5: 검토** (공통). 검토 초점: 9장 표의 허용 값과 "그 키만 기본값" 규칙.
+- [x] **Step 6: 마무리** — 커밋 메시지 예:
 
 ```
 feat: config.json 읽기와 값 검증 추가
@@ -3437,7 +3528,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `81 run, 0 failed`.
+- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `82 run, 0 failed`.
 - [ ] **Step 5: 검토** (공통). 검토 초점: 사용자 settings.json을 깨뜨릴 수 있는 경로(형식 손실, BOM, 줄바꿈, 동시 수정, 백업 누락), 5.1 표·5.2 규칙과 테스트의 대응, 복합 명령 판별이 안전한 쪽으로만 틀리는지.
 - [ ] **Step 6: 마무리** — 커밋 메시지 예:
 
@@ -3683,7 +3774,7 @@ namespace UsageBar.Tests
     }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `87 run, 0 failed`.
+- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `88 run, 0 failed`.
 - [ ] **Step 5: 이 PC 경로와 맞춰 보기** — V3에서 확인한 이 PC 값(레지스트리 `InstallPath` = `C:\Program Files\Git`, PATH에 `Git\cmd\git.exe`·`Git\mingw64\bin\git.exe`, `CLAUDE_CODE_GIT_BASH_PATH` 없음)을 규칙에 대입하면 2번(레지스트리) 후보 `C:\Program Files\Git\bin\bash.exe`로 찾힌다. 검토 보고에 적는다. 실제 호출은 T7의 연결 메뉴에서 한다.
 - [ ] **Step 6: 검토** (공통). 검토 초점: 5.1 1의 후보 다섯 가지를 모두 보는지, `PathFromSettings`가 깨진 설정에도 null로 넘어가는지, 이상한 값(빈 값, 따옴표, 경로에 못 쓰는 글자)에 예외 없이 넘어가는지, 찾지 못했을 때 null(자동 연결 거부)로 가는지.
 - [ ] **Step 7: 마무리** — 커밋 메시지 예:
@@ -3843,7 +3934,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `89 run, 0 failed`. 테스트 뒤 `HKCU\Software\UsageBarTests` 키가 남지 않았는지 확인: `cmd //c "reg query HKCU\Software\UsageBarTests"` → 찾을 수 없다는 오류가 나와야 한다.
+- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `90 run, 0 failed`. 테스트 뒤 `HKCU\Software\UsageBarTests` 키가 남지 않았는지 확인: `cmd //c "reg query HKCU\Software\UsageBarTests"` → 찾을 수 없다는 오류가 나와야 한다.
 - [ ] **Step 5: 검토** (공통). 검토 초점: 실제 HKCU Run 키를 테스트가 건드리지 않는지, 10장·6.5와 맞는지.
 - [ ] **Step 6: 마무리** — 커밋 메시지 예:
 
@@ -3858,5 +3949,5 @@ feat: Windows 시작 시 자동 실행 등록 추가
 
 ## 2단계 끝
 
-- [ ] `cmd //c .\\build.cmd && dist/tests.exe` → `89 run, 0 failed`.
+- [ ] `cmd //c .\\build.cmd && dist/tests.exe` → `90 run, 0 failed`.
 - [ ] 전체 계획의 C1~C9가 모두 체크되었는지 확인하고 T0(3단계 세부 계획 작성)으로 넘어간다.
