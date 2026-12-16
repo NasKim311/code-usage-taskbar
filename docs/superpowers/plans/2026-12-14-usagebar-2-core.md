@@ -13,7 +13,7 @@
 
 **표시:** `(결정 n)`은 계획 작성 중 나와 2026-12-14 Nas가 정한 n번째 사항(전체 계획 "확인 대기" 참고)을 따른 부분이다.
 
-**계획 검증:** 이 문서의 `build.cmd`·`app.manifest`와 C# 코드를 2026-12-14 계획 작성 때 레포 밖 임시 폴더에 그대로 옮겨 빌드했고, C9까지의 테스트 83개가 모두 통과했다(Windows 11 23H2, 한국어). V3 결정으로 C8 테스트가 하나 늘어 2026-12-15에 다시 확인했고 84개가 모두 통과했다. C3 검토로 테스트가 둘 늘어 지금은 86개다. 구현할 때는 단계마다 다시 실행해 확인한다.
+**계획 검증:** 이 문서의 `build.cmd`·`app.manifest`와 C# 코드를 2026-12-14 계획 작성 때 레포 밖 임시 폴더에 그대로 옮겨 빌드했고, C9까지의 테스트 83개가 모두 통과했다(Windows 11 23H2, 한국어). V3 결정으로 C8 테스트가 하나 늘어 2026-12-15에 다시 확인했고 84개가 모두 통과했다. C3 검토로 테스트가 둘, C5 검토로 셋 늘어 지금은 89개다. 구현할 때는 단계마다 다시 실행해 확인한다.
 
 **작업 항목 공통 마지막 두 단계** (각 작업 항목의 끝에 "검토", "마무리"로 적었다)
 - **검토:** reviewer → review-checker 순서로 부른다. 넘길 것: 작업 항목 번호, 이 문서 경로, 바뀐 파일, `cmd //c .\\build.cmd`와 `dist/tests.exe` 출력. Nas에게 보고하고 Nas가 정한 수정만 반영한 뒤 빌드·테스트를 다시 돌린다.
@@ -2176,7 +2176,7 @@ feat: 사용량 표기와 툴팁 문자열 추가
 - Consumes: `UsageData.ParseStatusLineInput`, `UsageStore.Load/SaveMerged`, `UsageFormatter.StatusLineText`, `ErrorLog.Write`, `AppPaths.UsagePath`, `UnixTime.Now`
 - Produces: `StatusLineBridge.RunTee(Stream stdin, Stream stdout, string usagePath, long now)` → int(늘 0), `StatusLineBridge.RunStatusLine(Stream stdin, Stream stdout, string usagePath, long now)` → int(늘 0)
 
-- [ ] **Step 1: 테스트 작성 — `tests/StatusLineBridgeTests.cs`**
+- [x] **Step 1: 테스트 작성 — `tests/StatusLineBridgeTests.cs`**
 
 ```csharp
 using System;
@@ -2190,6 +2190,30 @@ namespace UsageBar.Tests
         private const long Now = 1796955210;
         private const string Sample =
             "{\"cwd\":\"C:/작업/프로젝트 😀\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":81.4,\"resets_at\":1796968800},\"seven_day\":{\"used_percentage\":59,\"resets_at\":1797332400}}}";
+
+        private const string Earlier =
+            "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":40,\"resets_at\":1796968800},\"seven_day\":{\"used_percentage\":20,\"resets_at\":1797332400}}}";
+
+        // 4.3 순서 확인용: 닫히는 순간 usage.json이 이미 있었는지 기록한다.
+        private sealed class CloseProbeStream : MemoryStream
+        {
+            private readonly string path;
+            public bool Closed;
+            public bool FileExistedAtClose;
+            public CloseProbeStream(string path) { this.path = path; }
+            public override void Close()
+            {
+                if (!Closed) { Closed = true; FileExistedAtClose = File.Exists(path); }
+                base.Close();
+            }
+        }
+
+        private static string RunStatusLineText(string input, string usagePath)
+        {
+            var output = new MemoryStream();
+            StatusLineBridge.RunStatusLine(new MemoryStream(new UTF8Encoding(false).GetBytes(input)), output, usagePath, Now);
+            return new UTF8Encoding(false).GetString(output.ToArray());
+        }
 
         private sealed class ThrowingStream : MemoryStream
         {
@@ -2263,6 +2287,56 @@ namespace UsageBar.Tests
         }
 
         [Test]
+        public static void TeeClosesStdoutBeforeSaving()
+        {
+            using (var dir = new TestDir())
+            {
+                byte[] input = new UTF8Encoding(false).GetBytes(Sample);
+                var output = new CloseProbeStream(dir.PathOf("usage.json"));
+                StatusLineBridge.RunTee(new MemoryStream(input), output, dir.PathOf("usage.json"), Now);
+                Assert.True(output.Closed, "stdout closed");
+                Assert.False(output.FileExistedAtClose, "stdout closed before usage.json was written");
+                Assert.True(File.Exists(dir.PathOf("usage.json")), "saved after closing");
+            }
+        }
+
+        [Test]
+        public static void StatusLineShowsStoredValueWhenInputIsCorrupt()
+        {
+            using (var dir = new TestDir())
+            {
+                Assert.Equal("5h 40% · 7d 20%", RunStatusLineText(Earlier, dir.PathOf("usage.json")), "stored first");
+                Assert.Equal("5h 40% · 7d 20%", RunStatusLineText("{\"rate_limits\":", dir.PathOf("usage.json")), "corrupt input shows stored value");
+            }
+        }
+
+        [Test]
+        public static void StatusLineShowsStoredValueWhenSaveFails()
+        {
+            using (var dir = new TestDir())
+            {
+                string previous = ErrorLog.PathOverride;
+                ErrorLog.PathOverride = dir.PathOf("error.log");
+                try
+                {
+                    Assert.Equal("5h 40% · 7d 20%", RunStatusLineText(Earlier, dir.PathOf("usage.json")), "stored first");
+                    // 읽기는 허용하고 교체는 막아 저장만 실패하게 한다(다른 세션·백신이 파일을 잡은 경우).
+                    using (new FileStream(dir.PathOf("usage.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        Assert.Equal("5h 40% · 7d 20%", RunStatusLineText(Sample, dir.PathOf("usage.json")), "save failure shows stored value");
+                    }
+                    string log = File.ReadAllText(dir.PathOf("error.log"));
+                    Assert.True(log.Contains("[UsageStore.Save]"), "save failure logged");
+                    Assert.False(log.Contains("프로젝트"), "no input text in the log");
+                }
+                finally
+                {
+                    ErrorLog.PathOverride = previous;
+                }
+            }
+        }
+
+        [Test]
         public static void ExitCodeIsZeroEvenIfStdoutFails()
         {
             using (var dir = new TestDir())
@@ -2276,9 +2350,9 @@ namespace UsageBar.Tests
 }
 ```
 
-- [ ] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `StatusLineBridge`를 찾을 수 없다는 오류.
+- [x] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `StatusLineBridge`를 찾을 수 없다는 오류.
 
-- [ ] **Step 3: 구현 — `src/StatusLineBridge.cs`**
+- [x] **Step 3: 구현 — `src/StatusLineBridge.cs`**
 
 ```csharp
 using System;
@@ -2317,7 +2391,9 @@ namespace UsageBar
         public static int RunStatusLine(Stream stdin, Stream stdout, string usagePath, long now)
         {
             byte[] input = ReadAll(stdin);
-            UsageSnapshot shown = Save(input, usagePath, now);
+            // 8장: 병합 저장 뒤의 usage.json 값을 보인다. 입력을 해석하지 못했거나 저장에 실패하면(동시 저장·백신 잠금)
+            // 파일에 남아 있는 기존 값을 보인다. 이 다시 읽기는 --statusline에만 둔다(--tee 지연에 더하지 않게).
+            UsageSnapshot shown = Save(input, usagePath, now) ?? LoadOrNull(usagePath);
             try
             {
                 byte[] text = new UTF8Encoding(false).GetBytes(UsageFormatter.StatusLineText(shown, now));
@@ -2345,7 +2421,8 @@ namespace UsageBar
             return buffer.ToArray();
         }
 
-        // 화면에 보일 값(병합 결과 또는 기존 값)을 돌려준다. 입력을 해석하지 못하면 저장하지 않는다.
+        // 병합 결과를 돌려준다. 입력을 해석하지 못했거나 저장에 실패하면 null이다(파일은 다시 읽지 않는다).
+        // 입력을 해석하지 못하면 저장하지 않는다.
         private static UsageSnapshot Save(byte[] input, string usagePath, long now)
         {
             RateLimitsInput parsed;
@@ -2357,7 +2434,7 @@ namespace UsageBar
             catch (Exception ex)
             {
                 ErrorLog.Write("Bridge.Parse", ex);
-                return LoadOrNull(usagePath);
+                return null;
             }
             try
             {
@@ -2366,7 +2443,7 @@ namespace UsageBar
             catch (Exception ex)
             {
                 ErrorLog.Write("Bridge.Save", ex);
-                return LoadOrNull(usagePath);
+                return null;
             }
         }
 
@@ -2387,7 +2464,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 구현 — `src/Program.cs` 고치기** (`TerminateProcess` 선언은 설계서 3장의 예외로 `Native.cs`가 아니라 여기에 둔다. T1에서도 옮기지 않는다)
+- [x] **Step 4: 구현 — `src/Program.cs` 고치기** (`TerminateProcess` 선언은 설계서 3장의 예외로 `Native.cs`가 아니라 여기에 둔다. T1에서도 옮기지 않는다)
 
 ```csharp
 using System;
@@ -2439,9 +2516,9 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 5: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `53 run, 0 failed`.
+- [x] **Step 5: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `56 run, 0 failed`.
 
-- [ ] **Step 6: 실제 exe로 바이트·시간 확인 (13장 4·9 재확인)**
+- [x] **Step 6: 실제 exe로 바이트·시간 확인 (13장 4·9 재확인)**
 
 실제 exe는 `%LOCALAPPDATA%\UsageBar`에 쓴다. 측정 전에 그 폴더가 없음을 확인하고, 측정 뒤 지운다. 이미 있으면 멈추고 Nas에게 묻는다(실제 데이터일 수 있음).
 
@@ -2464,10 +2541,10 @@ fi
 
 Expected: `SAME BYTES`, 시간 세 줄(최소·중앙·최대, 초 단위), 샘플 값 한 줄(`5h 0% · 7d 0%`처럼, 샘플의 초기화 시각이 지났으면 0%), `tee exit=0`, `statusline exit=0`, `STATUSLINE FORMAT OK`(BOM 없이 형식대로 한 줄), 마지막 `claude-timing.js` 줄에 `MISMATCH` 없음. 종료 코드는 `echo $?`로 직접 본다(연결 명령의 종료 코드는 마지막 `cat`의 것이라 exe 종료 코드를 알 수 없다). 시간은 V3 측정 범위(설계서 13장 9)와 비교한다: Git Bash `time` 중앙값이 V3 `exe --tee --parse --terminate` 최대값(642ms)보다 길거나, `claude-timing.js` 중앙값이 V3 연결(스스로 종료) 최대값(1210ms)보다 길면 원인과 함께 Nas에게 보고한다. 결과는 늘 Step 8 검토 보고에 넣고, 설계서 13장 9의 결과 줄에 덧붙인다.
 
-- [ ] **Step 7 (Nas와 함께): 실제 Claude Code에서 `--statusline` 보기** — V4의 기록용 폴더 방식으로 임시 폴더의 `.claude/settings.local.json`에 `"command": "\"<dist/UsageBar.exe 경로>\" --statusline"`을 넣고 Nas가 그 폴더에서 `claude`를 실행한다. 상태줄에 `5h ..% · 7d ..%`가 보이고(시작 직후 `5h N/A · 7d N/A`는 잠깐만 보이거나 못 볼 수 있다. V4에서 0.35초 만에 값이 들어옴), 응답할 때마다 콘솔 창이 깜빡이지 않으면 된다(설계서 13장 7에서 넘어온 확인). 이때 생긴 `%LOCALAPPDATA%\UsageBar\usage.json`은 실제 값이므로 지우지 않는다. 끝나면 임시 폴더를 지운다.
+- [x] **Step 7 (Nas와 함께): 실제 Claude Code에서 `--statusline` 보기** — V4의 기록용 폴더 방식으로 임시 폴더의 `.claude/settings.local.json`에 `"command": "\"<dist/UsageBar.exe 경로>\" --statusline"`을 넣고 Nas가 그 폴더에서 `claude`를 실행한다. 상태줄에 `5h ..% · 7d ..%`가 보이고(시작 직후 `5h N/A · 7d N/A`는 잠깐만 보이거나 못 볼 수 있다. V4에서 0.35초 만에 값이 들어옴), 응답할 때마다 콘솔 창이 깜빡이지 않으면 된다(설계서 13장 7에서 넘어온 확인). 이때 생긴 `%LOCALAPPDATA%\UsageBar\usage.json`은 실제 값이므로 지우지 않는다. 끝나면 임시 폴더를 지운다.
 
-- [ ] **Step 8: 검토** (공통). 검토 초점: 4.3 규칙(stdout 먼저 쓰고 닫기, 저장까지 끝낸 뒤 스스로 종료, 종료 코드 0, 창 없음, 로그에 원문 없음), 저장 경로가 짧은지(저장 시간이 statusline 지연에 더해짐), 브리지 경로(`Program.Main`·`BridgeMain`·`StatusLineBridge`·`UsageData`·`UsageFormatter`·`Json`·`ErrorLog`·`AppPaths`)에 `System.Windows.Forms`·`System.Drawing`·`System.Windows.Automation` 형식이 없는지, Step 6 측정 결과.
-- [ ] **Step 9: 마무리** — 커밋 메시지 예:
+- [x] **Step 8: 검토** (공통). 검토 초점: 4.3 규칙(stdout 먼저 쓰고 닫기, 저장까지 끝낸 뒤 스스로 종료, 종료 코드 0, 창 없음, 로그에 원문 없음), 저장 경로가 짧은지(저장 시간이 statusline 지연에 더해짐), 브리지 경로(`Program.Main`·`BridgeMain`·`StatusLineBridge`·`UsageData`·`UsageFormatter`·`Json`·`ErrorLog`·`AppPaths`)에 `System.Windows.Forms`·`System.Drawing`·`System.Windows.Automation` 형식이 없는지, Step 6 측정 결과.
+- [x] **Step 9: 마무리** — 커밋 메시지 예:
 
 ```
 feat: statusline 브리지(--tee, --statusline) 추가
@@ -2719,7 +2796,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `57 run, 0 failed`.
+- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `60 run, 0 failed`.
 - [ ] **Step 5: 검토** (공통). 검토 초점: 9장 표의 허용 값과 "그 키만 기본값" 규칙.
 - [ ] **Step 6: 마무리** — 커밋 메시지 예:
 
@@ -3360,7 +3437,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `78 run, 0 failed`.
+- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `81 run, 0 failed`.
 - [ ] **Step 5: 검토** (공통). 검토 초점: 사용자 settings.json을 깨뜨릴 수 있는 경로(형식 손실, BOM, 줄바꿈, 동시 수정, 백업 누락), 5.1 표·5.2 규칙과 테스트의 대응, 복합 명령 판별이 안전한 쪽으로만 틀리는지.
 - [ ] **Step 6: 마무리** — 커밋 메시지 예:
 
@@ -3606,7 +3683,7 @@ namespace UsageBar.Tests
     }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `84 run, 0 failed`.
+- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `87 run, 0 failed`.
 - [ ] **Step 5: 이 PC 경로와 맞춰 보기** — V3에서 확인한 이 PC 값(레지스트리 `InstallPath` = `C:\Program Files\Git`, PATH에 `Git\cmd\git.exe`·`Git\mingw64\bin\git.exe`, `CLAUDE_CODE_GIT_BASH_PATH` 없음)을 규칙에 대입하면 2번(레지스트리) 후보 `C:\Program Files\Git\bin\bash.exe`로 찾힌다. 검토 보고에 적는다. 실제 호출은 T7의 연결 메뉴에서 한다.
 - [ ] **Step 6: 검토** (공통). 검토 초점: 5.1 1의 후보 다섯 가지를 모두 보는지, `PathFromSettings`가 깨진 설정에도 null로 넘어가는지, 이상한 값(빈 값, 따옴표, 경로에 못 쓰는 글자)에 예외 없이 넘어가는지, 찾지 못했을 때 null(자동 연결 거부)로 가는지.
 - [ ] **Step 7: 마무리** — 커밋 메시지 예:
@@ -3766,7 +3843,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `86 run, 0 failed`. 테스트 뒤 `HKCU\Software\UsageBarTests` 키가 남지 않았는지 확인: `cmd //c "reg query HKCU\Software\UsageBarTests"` → 찾을 수 없다는 오류가 나와야 한다.
+- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `89 run, 0 failed`. 테스트 뒤 `HKCU\Software\UsageBarTests` 키가 남지 않았는지 확인: `cmd //c "reg query HKCU\Software\UsageBarTests"` → 찾을 수 없다는 오류가 나와야 한다.
 - [ ] **Step 5: 검토** (공통). 검토 초점: 실제 HKCU Run 키를 테스트가 건드리지 않는지, 10장·6.5와 맞는지.
 - [ ] **Step 6: 마무리** — 커밋 메시지 예:
 
@@ -3781,5 +3858,5 @@ feat: Windows 시작 시 자동 실행 등록 추가
 
 ## 2단계 끝
 
-- [ ] `cmd //c .\\build.cmd && dist/tests.exe` → `86 run, 0 failed`.
+- [ ] `cmd //c .\\build.cmd && dist/tests.exe` → `89 run, 0 failed`.
 - [ ] 전체 계획의 C1~C9가 모두 체크되었는지 확인하고 T0(3단계 세부 계획 작성)으로 넘어간다.
