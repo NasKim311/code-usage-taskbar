@@ -13,7 +13,7 @@
 
 **표시:** `(결정 n)`은 계획 작성 중 나와 2026-12-14 Nas가 정한 n번째 사항(전체 계획 "확인 대기" 참고)을 따른 부분이다.
 
-**계획 검증:** 이 문서의 `build.cmd`·`app.manifest`와 C# 코드를 2026-12-14 계획 작성 때 레포 밖 임시 폴더에 그대로 옮겨 빌드했고, C9까지의 테스트 83개가 모두 통과했다(Windows 11 23H2, 한국어). V3 결정으로 C8 테스트가 하나 늘어 2026-12-15에 다시 확인했고 84개가 모두 통과했다. C3 검토로 테스트가 둘, C5 검토로 셋, C6 검토로 하나 늘어 지금은 90개다. 구현할 때는 단계마다 다시 실행해 확인한다.
+**계획 검증:** 이 문서의 `build.cmd`·`app.manifest`와 C# 코드를 2026-12-14 계획 작성 때 레포 밖 임시 폴더에 그대로 옮겨 빌드했고, C9까지의 테스트 83개가 모두 통과했다(Windows 11 23H2, 한국어). V3 결정으로 C8 테스트가 하나 늘어 2026-12-15에 다시 확인했고 84개가 모두 통과했다. C3 검토로 테스트가 둘, C5 검토로 셋, C6 검토로 하나, C7 검토로 넷 늘어 지금은 94개다. 구현할 때는 단계마다 다시 실행해 확인한다.
 
 **작업 항목 공통 마지막 두 단계** (각 작업 항목의 끝에 "검토", "마무리"로 적었다)
 - **검토:** reviewer → review-checker 순서로 부른다. 넘길 것: 작업 항목 번호, 이 문서 경로, 바뀐 파일, `cmd //c .\\build.cmd`와 `dist/tests.exe` 출력. Nas에게 보고하고 Nas가 정한 수정만 반영한 뒤 빌드·테스트를 다시 돌린다.
@@ -2906,16 +2906,16 @@ feat: config.json 읽기와 값 검증 추가
 - Create: `src/ClaudeSettings.cs`, `tests/ClaudeSettingsTests.cs`
 
 **Interfaces:**
-- Consumes: `Json.Parse/Serialize`, `SharedFile.ReadAllTextOrNull/WriteAtomic`, `ConnectionState`(C4)
+- Consumes: `Json.Parse/Serialize/IsStrict`, `SharedFile.WriteAtomic`, `ConnectionState`(C4)
 - Produces:
   - `enum CommandKind { Empty, Single, Compound, OurStatusLine, OurTee }`, `ParsedCommand { Kind, ExePath, Original }`
   - `StatusLineCommand.ExeFileName`("UsageBar.exe"), `ToBashPath(string)`, `BuildStatusLine(string exePath)`, `BuildTee(string exePath, string original)`, `Parse(string command)` → ParsedCommand, `HasTopLevelOperator(string)` → bool
-  - `enum SettingsOutcome { Connected, PathUpdated, AlreadyConnected, Disconnected, AlreadyDisconnected, RejectedCompound, RejectedUnsupported, RejectedInvalidJson }`
+  - `enum SettingsOutcome { Connected, PathUpdated, AlreadyConnected, Disconnected, AlreadyDisconnected, RejectedCompound, RejectedUnsupported, RejectedInvalidJson, RejectedExePath }` — `RejectedExePath`는 exe 경로에 `$`·백틱이 있을 때(T7은 exe를 다른 폴더로 옮기라고 안내)
   - `SettingsPlan { Outcome, OldCommand, NewCommand, NewText, Changes }` — 확인 창(T7)은 `OldCommand`·`NewCommand`와 대상 경로를 보여 준다
   - `SettingsChangedException`
-  - `ClaudeSettings.PlanConnect(string settingsText, string exePath)` → SettingsPlan(settingsText null = 파일 없음), `PlanDisconnect(string settingsText)` → SettingsPlan, `GetState(string settingsText, string exePath, Func<string, bool> fileExists)` → ConnectionState, `Apply(string settingsPath, string expectedOldText, string newText, string backupsDir, bool isConnect, DateTime now)`, `ReadOrNull(string settingsPath)` → string
+  - `ClaudeSettings.PlanConnect(string settingsText, string exePath)` → SettingsPlan(settingsText null = 파일 없음), `PlanDisconnect(string settingsText)` → SettingsPlan, `GetState(string settingsText, string exePath, Func<string, bool> fileExists)` → ConnectionState, `Apply(string settingsPath, string expectedOldText, string newText, string backupsDir, bool isConnect, DateTime now)`, `ReadOrNull(string settingsPath)` → string(엄격한 UTF-8. UTF-8이 아니거나 UTF-16/32 BOM이면 `InvalidDataException`. 부르는 쪽은 `RejectedInvalidJson`과 같은 "JSON 오류" 안내로 처리하고, `Apply`도 같은 예외를 낼 수 있다), `IsSafeExePath(string)` → bool
 
-- [ ] **Step 1: 테스트 작성 — `tests/ClaudeSettingsTests.cs`**
+- [x] **Step 1: 테스트 작성 — `tests/ClaudeSettingsTests.cs`**
 
 ```csharp
 using System;
@@ -2957,6 +2957,16 @@ namespace UsageBar.Tests
         public static void DetectsTopLevelOperators()
         {
             foreach (string command in new[] { "a && b", "a || b", "a; b", "a & b", "a | b", "a |& b", "a\nb" })
+                Assert.Equal(CommandKind.Compound, StatusLineCommand.Parse(command).Kind, command);
+            // 이 해석기가 따라가지 못하는 문법은 판별할 수 없으므로 복합으로 본다(감싸면 ; cat이 파이프 밖으로 나가는 경우를 재현한 것)
+            foreach (string command in new[] {
+                "echo $'a\\'b' ; c",
+                "echo \"$(echo 'a\"b')\" ; c",
+                "echo \"${x:-'\"'}\" ; c",
+                "echo a # it's\ncat #'",
+                "echo `date`",
+                "echo $(date)",
+                "node s.js # note" })
                 Assert.Equal(CommandKind.Compound, StatusLineCommand.Parse(command).Kind, command);
         }
 
@@ -3058,6 +3068,8 @@ namespace UsageBar.Tests
             Assert.Equal(SettingsOutcome.RejectedInvalidJson, ClaudeSettings.PlanConnect("[1]", Exe).Outcome, "not an object");
             Assert.Equal(SettingsOutcome.RejectedInvalidJson, ClaudeSettings.PlanConnect("{'model': 'x'}", Exe).Outcome, "not strict JSON");
             Assert.Equal(SettingsOutcome.RejectedInvalidJson, ClaudeSettings.PlanConnect("{\"a\": \"\\/Date(1)\\/\"}", Exe).Outcome, "value that cannot be written back");
+            Assert.Equal(SettingsOutcome.RejectedExePath, ClaudeSettings.PlanConnect(null, @"C:\Tools$1\UsageBar.exe").Outcome, "$ in exe path");
+            Assert.Equal(SettingsOutcome.RejectedExePath, ClaudeSettings.PlanConnect(null, @"C:\a`b\UsageBar.exe").Outcome, "backtick in exe path");
         }
 
         [Test]
@@ -3178,6 +3190,119 @@ namespace UsageBar.Tests
         }
 
         [Test]
+        public static void ApplyKeepsNewBackupWhenClockWentBack()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                string backups = dir.PathOf("backups");
+                Directory.CreateDirectory(backups);
+                for (int i = 0; i < 10; i++) File.WriteAllText(Path.Combine(backups, "settings.json.20270101-00000" + i), "{}");
+                File.WriteAllText(path, "{}");
+                ClaudeSettings.Apply(path, "{}", "{\"a\": 1}", backups, false, new DateTime(2026, 12, 16, 9, 0, 0));
+                Assert.True(File.Exists(Path.Combine(backups, "settings.json.20261216-090000")), "new backup kept");
+                Assert.Equal(10, Directory.GetFiles(backups, "settings.json.2*").Length, "still ten");
+                Assert.False(File.Exists(Path.Combine(backups, "settings.json.20270101-000000")), "oldest-named other pruned");
+            }
+        }
+
+        [Test]
+        public static void ApplyWritesEvenIfOldBackupCannotBeDeleted()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                string backups = dir.PathOf("backups");
+                Directory.CreateDirectory(backups);
+                for (int i = 0; i < 10; i++) File.WriteAllText(Path.Combine(backups, "settings.json.20261201-00000" + i), "{}");
+                string locked = Path.Combine(backups, "settings.json.20261201-000000");
+                File.SetAttributes(locked, FileAttributes.ReadOnly);
+                try
+                {
+                    File.WriteAllText(path, "{}");
+                    ClaudeSettings.Apply(path, "{}", "{\"a\": 1}", backups, false, new DateTime(2026, 12, 16, 9, 0, 0));
+                    Assert.Equal("{\"a\": 1}", File.ReadAllText(path), "saved although pruning failed");
+                    Assert.True(File.Exists(Path.Combine(backups, "settings.json.20261216-090000")), "new backup made");
+                }
+                finally
+                {
+                    File.SetAttributes(locked, FileAttributes.Normal);
+                }
+            }
+        }
+
+        [Test]
+        public static void NonUtf8SettingsAreRejectedNotRewritten()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                // CP949 "한글"
+                byte[] cp949 = { (byte)'{', (byte)'"', (byte)'a', (byte)'"', (byte)':', (byte)'"', 0xC7, 0xD1, 0xB1, 0xDB, (byte)'"', (byte)'}' };
+                File.WriteAllBytes(path, cp949);
+                Assert.Throws<InvalidDataException>(() => ClaudeSettings.ReadOrNull(path), "CP949 rejected");
+                Assert.Throws<InvalidDataException>(() => ClaudeSettings.Apply(path, "{}", "{\"a\": 1}", dir.PathOf("backups"), true, DateTime.Now), "apply refuses");
+                Assert.BytesEqual(cp949, File.ReadAllBytes(path), "file untouched");
+
+                File.WriteAllBytes(path, new byte[] { 0xFF, 0xFE, (byte)'{', 0, (byte)'}', 0 });
+                Assert.Throws<InvalidDataException>(() => ClaudeSettings.ReadOrNull(path), "UTF-16 BOM rejected");
+                File.WriteAllBytes(path, new byte[] { 0xEF, 0xBB, 0xBF, (byte)'{', (byte)'}' });
+                Assert.Equal("{}", ClaudeSettings.ReadOrNull(path), "UTF-8 BOM is fine");
+            }
+        }
+
+        [Test]
+        public static void RealSettingsRoundTripAndNullStatusLine()
+        {
+            string real = Settings(
+                "{",
+                "  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",",
+                "  \"model\": \"opus\",",
+                "  \"permissions\": {",
+                "    \"allow\": [",
+                "      \"Bash(git status)\",",
+                "      \"Read(~/한글 폴더/**)\"",
+                "    ],",
+                "    \"deny\": []",
+                "  },",
+                "  \"env\": {",
+                "    \"MAX\": \"1.50\",",
+                "    \"EMOJI\": \"😀\"",
+                "  },",
+                "  \"hooks\": {},",
+                "  \"includeCoAuthoredBy\": false,",
+                "  \"cleanupPeriodDays\": 30,",
+                "  \"ratio\": 0.5,",
+                "  \"nothing\": null",
+                "}");
+            using (var dir = new TestDir())
+            {
+                foreach (string original in new[] { real, real.Replace("\n", "\r\n") })
+                {
+                    string path = dir.PathOf("settings.json");
+                    string backups = dir.PathOf("backups");
+                    if (Directory.Exists(backups)) Directory.Delete(backups, true);
+                    File.WriteAllText(path, original);
+                    SettingsPlan connect = ClaudeSettings.PlanConnect(ClaudeSettings.ReadOrNull(path), Exe);
+                    Assert.Equal(SettingsOutcome.Connected, connect.Outcome, "connected");
+                    ClaudeSettings.Apply(path, original, connect.NewText, backups, true, new DateTime(2026, 12, 16, 9, 0, 0));
+                    string connected = ClaudeSettings.ReadOrNull(path);
+                    SettingsPlan disconnect = ClaudeSettings.PlanDisconnect(connected);
+                    Assert.Equal(SettingsOutcome.Disconnected, disconnect.Outcome, "disconnected");
+                    Assert.Equal(original, disconnect.NewText, "connect then disconnect restores the text exactly");
+                    File.Delete(Path.Combine(backups, "settings.json.original"));
+                    ClaudeSettings.Apply(path, connected, disconnect.NewText, backups, false, new DateTime(2026, 12, 16, 9, 0, 1));
+                    Assert.False(File.Exists(Path.Combine(backups, "settings.json.original")), "disconnect does not make an original");
+                    Assert.Equal(original, File.ReadAllText(path), "file restored");
+                }
+            }
+
+            SettingsPlan nullPlan = ClaudeSettings.PlanConnect(Settings("{", "  \"statusLine\": null,", "  \"model\": \"opus\"", "}"), Exe);
+            Assert.Equal(SettingsOutcome.Connected, nullPlan.Outcome, "null statusLine is treated as missing");
+            Assert.True(nullPlan.NewText.IndexOf("\"statusLine\"") < nullPlan.NewText.IndexOf("\"model\""), "replaced in place");
+        }
+
+        [Test]
         public static void ApplyRefusesWhenFileChangedMeanwhile()
         {
             using (var dir = new TestDir())
@@ -3206,9 +3331,9 @@ namespace UsageBar.Tests
 }
 ```
 
-- [ ] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `StatusLineCommand`, `ClaudeSettings` 등을 찾을 수 없다는 오류.
+- [x] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `StatusLineCommand`, `ClaudeSettings` 등을 찾을 수 없다는 오류.
 
-- [ ] **Step 3: 구현 — `src/ClaudeSettings.cs`**
+- [x] **Step 3: 구현 — `src/ClaudeSettings.cs`**
 
 ```csharp
 using System;
@@ -3216,6 +3341,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace UsageBar
@@ -3286,7 +3412,8 @@ namespace UsageBar
         }
 
         // 따옴표 밖의 &, |, ;, 줄바꿈을 찾는다(&&, ||, |& 포함). 줄바꿈은 bash에서 ;와 같은 명령 구분자다.
-        // $( )·백틱 안의 연산자도 걸리지만, 자동 연결을 거부할 뿐이라 안전한 쪽으로 틀린다.
+        // 이 간단한 해석기가 따라가지 못하는 문법도 true로 본다(5.1, C7 검토): 따옴표 밖·큰따옴표 안의 $( ${ 백틱,
+        // 따옴표 밖의 $' 와 #. 이런 명령은 자동 연결을 거부하고 수동 설정을 안내하므로 틀려도 안전한 쪽이다.
         public static bool HasTopLevelOperator(string command)
         {
             bool inSingle = false;
@@ -3299,10 +3426,12 @@ namespace UsageBar
                     if (c == '\'') inSingle = false;
                     continue;
                 }
+                char next = i + 1 < command.Length ? command[i + 1] : '\0';
                 if (inDouble)
                 {
                     if (c == '\\') i++;
                     else if (c == '"') inDouble = false;
+                    else if (c == '`' || (c == '$' && (next == '(' || next == '{'))) return true;
                     continue;
                 }
                 switch (c)
@@ -3310,6 +3439,12 @@ namespace UsageBar
                     case '\\': i++; break;
                     case '\'': inSingle = true; break;
                     case '"': inDouble = true; break;
+                    case '`':
+                    case '#':
+                        return true;
+                    case '$':
+                        if (next == '(' || next == '{' || next == '\'') return true;
+                        break;
                     case '&':
                     case '|':
                     case ';':
@@ -3331,7 +3466,8 @@ namespace UsageBar
         AlreadyDisconnected,  // 연결되어 있지 않거나 사용자가 직접 바꿈: 건드리지 않음
         RejectedCompound,     // 최상위 연산자가 있는 명령: 수동 설정 안내
         RejectedUnsupported,  // statusLine이 객체가 아님, type이 command가 아님, 빈 명령
-        RejectedInvalidJson   // settings.json이 엄격한 JSON 객체가 아니거나 다시 쓸 수 없는 값이 있음: 중단하고 안내
+        RejectedInvalidJson,  // settings.json이 엄격한 JSON 객체가 아니거나 다시 쓸 수 없는 값이 있음: 중단하고 안내
+        RejectedExePath       // exe 경로에 $나 백틱이 있음(bash가 큰따옴표 안에서도 풀어 씀): exe를 다른 폴더로 옮기라고 안내
     }
 
     public sealed class SettingsPlan
@@ -3357,14 +3493,44 @@ namespace UsageBar
         public const int StampedBackupsToKeep = 10;
         private static readonly Regex StampedBackup = new Regex(@"^settings\.json\.\d{8}-\d{6}(-\d+)?$", RegexOptions.CultureInvariant);
 
+        // 엄격한 UTF-8로 읽는다(5.1 2). 파일이 없으면 null. UTF-8이 아니거나 UTF-16/32 BOM이 있으면 고쳐 쓰지 않도록
+        // InvalidDataException을 던진다. 부르는 쪽은 RejectedInvalidJson과 같이 "JSON 오류" 안내로 처리한다.
         public static string ReadOrNull(string settingsPath)
         {
-            return SharedFile.ReadAllTextOrNull(settingsPath);
+            if (!File.Exists(settingsPath)) return null;
+            byte[] bytes;
+            using (var stream = new FileStream(settingsPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var buffer = new MemoryStream())
+            {
+                stream.CopyTo(buffer);
+                bytes = buffer.ToArray();
+            }
+            int start = 0;
+            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) start = 3;
+            else if (bytes.Length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] == 0xFE && bytes[1] == 0xFF)))
+                throw new InvalidDataException("settings.json is UTF-16/32");
+            else if (bytes.Length >= 4 && bytes[0] == 0 && bytes[1] == 0 && bytes[2] == 0xFE && bytes[3] == 0xFF)
+                throw new InvalidDataException("settings.json is UTF-32");
+            try
+            {
+                return new UTF8Encoding(false, true).GetString(bytes, start, bytes.Length - start);
+            }
+            catch (DecoderFallbackException)
+            {
+                throw new InvalidDataException("settings.json is not UTF-8");
+            }
+        }
+
+        // 5.1: Git Bash는 큰따옴표 안에서도 $이름과 백틱을 풀어 쓰므로 이런 글자가 든 exe 경로로는 연결하지 않는다.
+        public static bool IsSafeExePath(string exePath)
+        {
+            return exePath.IndexOf('$') < 0 && exePath.IndexOf('`') < 0;
         }
 
         // 5.1 표. settingsText가 null이면 파일 없음({}로 본다).
         public static SettingsPlan PlanConnect(string settingsText, string exePath)
         {
+            if (!IsSafeExePath(exePath)) return Result(SettingsOutcome.RejectedExePath, null, null, null);
             Dictionary<string, object> root;
             if (!TryParseRoot(settingsText, out root)) return Result(SettingsOutcome.RejectedInvalidJson, null, null, null);
             object raw;
@@ -3446,15 +3612,20 @@ namespace UsageBar
         }
 
         // 백업(2장 4, 5.1 4) 뒤 같은 폴더 임시 파일에 쓰고 교체한다(5.1 6). 읽은 뒤 파일이 바뀌었으면 쓰지 않는다.
+        // 순서: 비교 → 백업 → 다시 읽어 비교 → 저장 → 오래된 백업 정리(C7 검토). 다시 비교해서 덮어쓸 수 있는 틈을
+        // 저장 직전으로 줄이고, 백업이 실제로 교체된 내용과 같게 한다. 백업 복사에 실패하면 저장하지 않는다.
         public static void Apply(string settingsPath, string expectedOldText, string newText, string backupsDir, bool isConnect, DateTime now)
         {
-            string current = SharedFile.ReadAllTextOrNull(settingsPath);
+            string current = ReadOrNull(settingsPath);
             if (!string.Equals(current, expectedOldText, StringComparison.Ordinal)) throw new SettingsChangedException();
-            if (current != null) Backup(settingsPath, backupsDir, isConnect, now);
+            string kept = current != null ? Backup(settingsPath, backupsDir, isConnect, now) : null;
+            if (!string.Equals(ReadOrNull(settingsPath), expectedOldText, StringComparison.Ordinal)) throw new SettingsChangedException();
             SharedFile.WriteAtomic(settingsPath, newText, settingsPath + ".usagebar.tmp");
+            if (kept != null) PruneBackups(backupsDir, kept);
         }
 
-        private static void Backup(string settingsPath, string backupsDir, bool isConnect, DateTime now)
+        // 만든 시각 백업의 경로를 돌려준다.
+        private static string Backup(string settingsPath, string backupsDir, bool isConnect, DateTime now)
         {
             Directory.CreateDirectory(backupsDir);
             string original = Path.Combine(backupsDir, "settings.json.original");
@@ -3463,11 +3634,29 @@ namespace UsageBar
             string target = Path.Combine(backupsDir, stamp);
             for (int n = 2; File.Exists(target); n++) target = Path.Combine(backupsDir, stamp + "-" + n.ToString(CultureInfo.InvariantCulture));
             File.Copy(settingsPath, target);
-            List<string> stamped = Directory.GetFiles(backupsDir)
-                .Where(f => StampedBackup.IsMatch(Path.GetFileName(f)))
-                .OrderByDescending(f => Path.GetFileName(f), StringComparer.Ordinal)
-                .ToList();
-            foreach (string old in stamped.Skip(StampedBackupsToKeep)) File.Delete(old);
+            return target;
+        }
+
+        // 최근 10개만 남긴다. 방금 만든 백업은 시계가 거꾸로 가도(이름이 더 이른 시각) 늘 남긴다.
+        // 정리에 실패해도 이미 저장했으므로 넘어간다(백신이 오래된 백업을 잡고 있는 경우 등).
+        private static void PruneBackups(string backupsDir, string kept)
+        {
+            try
+            {
+                List<string> others = Directory.GetFiles(backupsDir)
+                    .Where(f => StampedBackup.IsMatch(Path.GetFileName(f)))
+                    .Where(f => !string.Equals(Path.GetFileName(f), Path.GetFileName(kept), StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(f => Path.GetFileName(f), StringComparer.Ordinal)
+                    .ToList();
+                foreach (string old in others.Skip(StampedBackupsToKeep - 1))
+                {
+                    try { File.Delete(old); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         private static bool TryParseRoot(string text, out Dictionary<string, object> root)
@@ -3528,9 +3717,9 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `82 run, 0 failed`.
-- [ ] **Step 5: 검토** (공통). 검토 초점: 사용자 settings.json을 깨뜨릴 수 있는 경로(형식 손실, BOM, 줄바꿈, 동시 수정, 백업 누락), 5.1 표·5.2 규칙과 테스트의 대응, 복합 명령 판별이 안전한 쪽으로만 틀리는지.
-- [ ] **Step 6: 마무리** — 커밋 메시지 예:
+- [x] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `86 run, 0 failed`.
+- [x] **Step 5: 검토** (공통). 검토 초점: 사용자 settings.json을 깨뜨릴 수 있는 경로(형식 손실, BOM, 줄바꿈, 동시 수정, 백업 누락), 5.1 표·5.2 규칙과 테스트의 대응, 복합 명령 판별이 안전한 쪽으로만 틀리는지.
+- [x] **Step 6: 마무리** — 커밋 메시지 예:
 
 ```
 feat: settings.json statusline 연결·해제 로직 추가
@@ -3774,7 +3963,7 @@ namespace UsageBar.Tests
     }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `88 run, 0 failed`.
+- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `92 run, 0 failed`.
 - [ ] **Step 5: 이 PC 경로와 맞춰 보기** — V3에서 확인한 이 PC 값(레지스트리 `InstallPath` = `C:\Program Files\Git`, PATH에 `Git\cmd\git.exe`·`Git\mingw64\bin\git.exe`, `CLAUDE_CODE_GIT_BASH_PATH` 없음)을 규칙에 대입하면 2번(레지스트리) 후보 `C:\Program Files\Git\bin\bash.exe`로 찾힌다. 검토 보고에 적는다. 실제 호출은 T7의 연결 메뉴에서 한다.
 - [ ] **Step 6: 검토** (공통). 검토 초점: 5.1 1의 후보 다섯 가지를 모두 보는지, `PathFromSettings`가 깨진 설정에도 null로 넘어가는지, 이상한 값(빈 값, 따옴표, 경로에 못 쓰는 글자)에 예외 없이 넘어가는지, 찾지 못했을 때 null(자동 연결 거부)로 가는지.
 - [ ] **Step 7: 마무리** — 커밋 메시지 예:
@@ -3934,7 +4123,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `90 run, 0 failed`. 테스트 뒤 `HKCU\Software\UsageBarTests` 키가 남지 않았는지 확인: `cmd //c "reg query HKCU\Software\UsageBarTests"` → 찾을 수 없다는 오류가 나와야 한다.
+- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `94 run, 0 failed`. 테스트 뒤 `HKCU\Software\UsageBarTests` 키가 남지 않았는지 확인: `cmd //c "reg query HKCU\Software\UsageBarTests"` → 찾을 수 없다는 오류가 나와야 한다.
 - [ ] **Step 5: 검토** (공통). 검토 초점: 실제 HKCU Run 키를 테스트가 건드리지 않는지, 10장·6.5와 맞는지.
 - [ ] **Step 6: 마무리** — 커밋 메시지 예:
 
@@ -3949,5 +4138,5 @@ feat: Windows 시작 시 자동 실행 등록 추가
 
 ## 2단계 끝
 
-- [ ] `cmd //c .\\build.cmd && dist/tests.exe` → `90 run, 0 failed`.
+- [ ] `cmd //c .\\build.cmd && dist/tests.exe` → `94 run, 0 failed`.
 - [ ] 전체 계획의 C1~C9가 모두 체크되었는지 확인하고 T0(3단계 세부 계획 작성)으로 넘어간다.

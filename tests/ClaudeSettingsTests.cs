@@ -1,0 +1,411 @@
+using System;
+using System.IO;
+
+namespace UsageBar.Tests
+{
+    public static class ClaudeSettingsTests
+    {
+        private const string Exe = @"C:\Tools\UsageBar\UsageBar.exe";
+        // settings.json 안(JSON 문자열)에 보이는 감싸기 접두사
+        private const string WrappedInJson = "{ \\\"C:/Tools/UsageBar/UsageBar.exe\\\" --tee || cat; } | ";
+
+        private static string Settings(params string[] lines)
+        {
+            return Text.Lines(lines) + "\n";
+        }
+
+        private static string WithCommand(string command)
+        {
+            return Settings("{", "  \"statusLine\": {", "    \"type\": \"command\",", "    \"command\": \"" + command + "\"", "  }", "}");
+        }
+
+        // ── 명령 해석 ──
+
+        [Test]
+        public static void RecognizesOurTwoForms()
+        {
+            ParsedCommand a = StatusLineCommand.Parse("\"C:/Tools/UsageBar/UsageBar.exe\" --statusline");
+            Assert.Equal(CommandKind.OurStatusLine, a.Kind, "statusline form");
+            Assert.Equal("C:/Tools/UsageBar/UsageBar.exe", a.ExePath, "exe path");
+            ParsedCommand b = StatusLineCommand.Parse("{ \"D:/x y/usagebar.EXE\" --tee || cat; } | node ~/.claude/s.js");
+            Assert.Equal(CommandKind.OurTee, b.Kind, "tee form, file name compared ignoring case");
+            Assert.Equal("node ~/.claude/s.js", b.Original, "original command");
+            Assert.Equal(CommandKind.Single, StatusLineCommand.Parse("\"C:/Tools/Other.exe\" --statusline").Kind, "someone else's exe");
+        }
+
+        [Test]
+        public static void DetectsTopLevelOperators()
+        {
+            foreach (string command in new[] { "a && b", "a || b", "a; b", "a & b", "a | b", "a |& b", "a\nb" })
+                Assert.Equal(CommandKind.Compound, StatusLineCommand.Parse(command).Kind, command);
+            // 이 해석기가 따라가지 못하는 문법은 판별할 수 없으므로 복합으로 본다(감싸면 ; cat이 파이프 밖으로 나가는 경우를 재현한 것)
+            foreach (string command in new[] {
+                "echo $'a\\'b' ; c",
+                "echo \"$(echo 'a\"b')\" ; c",
+                "echo \"${x:-'\"'}\" ; c",
+                "echo a # it's\ncat #'",
+                "echo `date`",
+                "echo $(date)",
+                "node s.js # note" })
+                Assert.Equal(CommandKind.Compound, StatusLineCommand.Parse(command).Kind, command);
+        }
+
+        [Test]
+        public static void QuotedOrEscapedOperatorsAreSingle()
+        {
+            foreach (string command in new[] { "bash -c \"a | b\"", "echo 'a;b'", "echo a\\;b", "node \"C:/x & y/s.js\"" })
+                Assert.Equal(CommandKind.Single, StatusLineCommand.Parse(command).Kind, command);
+        }
+
+        [Test]
+        public static void BlankCommandIsEmpty()
+        {
+            Assert.Equal(CommandKind.Empty, StatusLineCommand.Parse("").Kind, "empty");
+            Assert.Equal(CommandKind.Empty, StatusLineCommand.Parse("   ").Kind, "spaces");
+        }
+
+        // ── 연결 (5.1) ──
+
+        [Test]
+        public static void ConnectCreatesStatusLineWhenFileMissing()
+        {
+            SettingsPlan plan = ClaudeSettings.PlanConnect(null, Exe);
+            Assert.Equal(SettingsOutcome.Connected, plan.Outcome, "outcome");
+            Assert.Equal(Settings(
+                "{",
+                "  \"statusLine\": {",
+                "    \"type\": \"command\",",
+                "    \"command\": \"\\\"C:/Tools/UsageBar/UsageBar.exe\\\" --statusline\"",
+                "  }",
+                "}"), plan.NewText, "new file");
+            Assert.Equal("\"C:/Tools/UsageBar/UsageBar.exe\" --statusline", plan.NewCommand, "command for the confirm dialog");
+        }
+
+        [Test]
+        public static void ConnectAppendsStatusLineAndKeepsOtherKeys()
+        {
+            SettingsPlan plan = ClaudeSettings.PlanConnect(Settings("{", "  \"model\": \"opus\"", "}"), Exe);
+            Assert.Equal(Settings(
+                "{",
+                "  \"model\": \"opus\",",
+                "  \"statusLine\": {",
+                "    \"type\": \"command\",",
+                "    \"command\": \"\\\"C:/Tools/UsageBar/UsageBar.exe\\\" --statusline\"",
+                "  }",
+                "}"), plan.NewText, "appended at the end");
+        }
+
+        [Test]
+        public static void ConnectWrapsSingleCommandKeepingFieldsAndOrder()
+        {
+            string before = Settings(
+                "{",
+                "  \"model\": \"opus\",",
+                "  \"statusLine\": {",
+                "    \"type\": \"command\",",
+                "    \"command\": \"node ~/.claude/statusline.js\",",
+                "    \"padding\": 0",
+                "  },",
+                "  \"theme\": \"dark\"",
+                "}");
+            SettingsPlan plan = ClaudeSettings.PlanConnect(before, Exe);
+            Assert.Equal(SettingsOutcome.Connected, plan.Outcome, "outcome");
+            Assert.Equal(before.Replace("\"node ~/.claude/statusline.js\"", "\"" + WrappedInJson + "node ~/.claude/statusline.js\""), plan.NewText, "only command changed");
+            Assert.Equal("node ~/.claude/statusline.js", plan.OldCommand, "old command");
+        }
+
+        [Test]
+        public static void ConnectIsNoOpWhenAlreadyConnected()
+        {
+            SettingsPlan again = ClaudeSettings.PlanConnect(ClaudeSettings.PlanConnect(null, Exe).NewText, Exe);
+            Assert.Equal(SettingsOutcome.AlreadyConnected, again.Outcome, "statusline form");
+            Assert.False(again.Changes, "no change");
+            string wrapped = ClaudeSettings.PlanConnect(WithCommand("node s.js"), Exe).NewText;
+            Assert.Equal(SettingsOutcome.AlreadyConnected, ClaudeSettings.PlanConnect(wrapped, @"c:\tools\usagebar\USAGEBAR.exe").Outcome, "tee form, path compared ignoring case");
+        }
+
+        [Test]
+        public static void ConnectUpdatesOnlyTheExePath()
+        {
+            string wrapped = ClaudeSettings.PlanConnect(WithCommand("node s.js"), Exe).NewText;
+            SettingsPlan moved = ClaudeSettings.PlanConnect(wrapped, @"D:\Apps\UsageBar.exe");
+            Assert.Equal(SettingsOutcome.PathUpdated, moved.Outcome, "tee form");
+            Assert.Equal("{ \"D:/Apps/UsageBar.exe\" --tee || cat; } | node s.js", moved.NewCommand, "original kept");
+            SettingsPlan movedStatusLine = ClaudeSettings.PlanConnect(ClaudeSettings.PlanConnect(null, Exe).NewText, @"D:\Apps\UsageBar.exe");
+            Assert.Equal("\"D:/Apps/UsageBar.exe\" --statusline", movedStatusLine.NewCommand, "statusline form");
+        }
+
+        [Test]
+        public static void ConnectRejectsWhatItCannotWrapSafely()
+        {
+            SettingsPlan compound = ClaudeSettings.PlanConnect(WithCommand("a.sh && b.sh"), Exe);
+            Assert.Equal(SettingsOutcome.RejectedCompound, compound.Outcome, "compound");
+            Assert.False(compound.Changes, "compound untouched");
+            Assert.Equal(SettingsOutcome.RejectedUnsupported, ClaudeSettings.PlanConnect(Settings("{", "  \"statusLine\": {", "    \"type\": \"other\"", "  }", "}"), Exe).Outcome, "type is not command");
+            Assert.Equal(SettingsOutcome.RejectedUnsupported, ClaudeSettings.PlanConnect(Settings("{", "  \"statusLine\": \"text\"", "}"), Exe).Outcome, "statusLine is not an object");
+            Assert.Equal(SettingsOutcome.RejectedUnsupported, ClaudeSettings.PlanConnect(WithCommand("  "), Exe).Outcome, "blank command");
+            Assert.Equal(SettingsOutcome.RejectedInvalidJson, ClaudeSettings.PlanConnect("{ \"model\": ", Exe).Outcome, "invalid JSON");
+            Assert.Equal(SettingsOutcome.RejectedInvalidJson, ClaudeSettings.PlanConnect("[1]", Exe).Outcome, "not an object");
+            Assert.Equal(SettingsOutcome.RejectedInvalidJson, ClaudeSettings.PlanConnect("{'model': 'x'}", Exe).Outcome, "not strict JSON");
+            Assert.Equal(SettingsOutcome.RejectedInvalidJson, ClaudeSettings.PlanConnect("{\"a\": \"\\/Date(1)\\/\"}", Exe).Outcome, "value that cannot be written back");
+            Assert.Equal(SettingsOutcome.RejectedExePath, ClaudeSettings.PlanConnect(null, @"C:\Tools$1\UsageBar.exe").Outcome, "$ in exe path");
+            Assert.Equal(SettingsOutcome.RejectedExePath, ClaudeSettings.PlanConnect(null, @"C:\a`b\UsageBar.exe").Outcome, "backtick in exe path");
+        }
+
+        [Test]
+        public static void ConnectKeepsCrlfAndMissingTrailingNewline()
+        {
+            SettingsPlan crlf = ClaudeSettings.PlanConnect("{\r\n  \"model\": \"opus\"\r\n}\r\n", Exe);
+            Assert.True(crlf.NewText.Contains("\"model\": \"opus\",\r\n"), "CRLF inside");
+            Assert.True(crlf.NewText.EndsWith("}\r\n"), "CRLF at the end");
+            Assert.False(crlf.NewText.Replace("\r\n", "").Contains("\n"), "no bare LF");
+            SettingsPlan noEol = ClaudeSettings.PlanConnect("{\n  \"model\": \"opus\"\n}", Exe);
+            Assert.True(noEol.NewText.EndsWith("}"), "no trailing newline kept");
+        }
+
+        [Test]
+        public static void KoreanAndSpaceExePath()
+        {
+            SettingsPlan plan = ClaudeSettings.PlanConnect(null, @"C:\사용자\홍 길동\UsageBar.exe");
+            Assert.Equal("\"C:/사용자/홍 길동/UsageBar.exe\" --statusline", plan.NewCommand, "command");
+            Assert.True(plan.NewText.Contains("\\\"C:/사용자/홍 길동/UsageBar.exe\\\" --statusline"), "written as raw UTF-8");
+        }
+
+        // ── 해제 (5.2) ──
+
+        [Test]
+        public static void DisconnectRestoresOriginalIncludingUserEdits()
+        {
+            string before = Settings("{", "  \"statusLine\": {", "    \"type\": \"command\",", "    \"command\": \"node s.js\",", "    \"padding\": 1", "  }", "}");
+            string connected = ClaudeSettings.PlanConnect(before, Exe).NewText;
+            Assert.Equal(before, ClaudeSettings.PlanDisconnect(connected).NewText, "exact original back");
+            SettingsPlan plan = ClaudeSettings.PlanDisconnect(connected.Replace("node s.js", "node s2.js --fast"));
+            Assert.Equal(SettingsOutcome.Disconnected, plan.Outcome, "outcome");
+            Assert.Equal(before.Replace("node s.js", "node s2.js --fast"), plan.NewText, "user's edit kept");
+        }
+
+        [Test]
+        public static void DisconnectRemovesStatusLineForm()
+        {
+            string before = Settings("{", "  \"model\": \"opus\",", "  \"theme\": \"dark\"", "}");
+            string connected = ClaudeSettings.PlanConnect(before, Exe).NewText;
+            Assert.Equal(before, ClaudeSettings.PlanDisconnect(connected).NewText, "key removed, order kept");
+        }
+
+        [Test]
+        public static void DisconnectLeavesUserChangesAlone()
+        {
+            SettingsPlan plan = ClaudeSettings.PlanDisconnect(WithCommand("node mine.js"));
+            Assert.Equal(SettingsOutcome.AlreadyDisconnected, plan.Outcome, "user's own command");
+            Assert.False(plan.Changes, "untouched");
+            Assert.Equal(SettingsOutcome.AlreadyDisconnected, ClaudeSettings.PlanDisconnect(null).Outcome, "no file");
+        }
+
+        // ── 쓰기·백업 (2장 4, 5.1 4·6) ──
+
+        [Test]
+        public static void ApplyWritesWithoutBomAndLeavesNoTemp()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                File.WriteAllBytes(path, new byte[] { 0xEF, 0xBB, 0xBF, (byte)'{', (byte)'}' });
+                string old = ClaudeSettings.ReadOrNull(path);
+                SettingsPlan plan = ClaudeSettings.PlanConnect(old, Exe);
+                ClaudeSettings.Apply(path, old, plan.NewText, dir.PathOf("backups"), true, new DateTime(2026, 12, 14, 10, 0, 0));
+                Assert.Equal((byte)'{', File.ReadAllBytes(path)[0], "BOM removed");
+                Assert.Equal(plan.NewText, ClaudeSettings.ReadOrNull(path), "content");
+                Assert.Equal(0, Directory.GetFiles(dir.Dir, "*.tmp").Length, "no temp left");
+                Assert.True(File.Exists(Path.Combine(dir.PathOf("backups"), "settings.json.original")), "original kept");
+            }
+        }
+
+        [Test]
+        public static void ApplyCreatesFileWhenMissingWithoutBackup()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = Path.Combine(dir.PathOf("새 설정"), "settings.json");
+                ClaudeSettings.Apply(path, null, ClaudeSettings.PlanConnect(null, Exe).NewText, dir.PathOf("backups"), true, DateTime.Now);
+                Assert.True(File.Exists(path), "created with its folder");
+                Assert.False(Directory.Exists(dir.PathOf("backups")), "nothing to back up");
+            }
+        }
+
+        [Test]
+        public static void ApplyKeepsOriginalAndTenStampedBackups()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                string backups = dir.PathOf("backups");
+                File.WriteAllText(path, "{\"n\": 0}\n");
+                var start = new DateTime(2026, 12, 14, 10, 0, 0);
+                for (int i = 1; i <= 12; i++)
+                {
+                    string old = ClaudeSettings.ReadOrNull(path);
+                    ClaudeSettings.Apply(path, old, "{\"n\": " + i + "}\n", backups, true, start.AddSeconds(i));
+                }
+                Assert.Equal("{\"n\": 0}\n", File.ReadAllText(Path.Combine(backups, "settings.json.original")), "original is the first state");
+                Assert.Equal(10, Directory.GetFiles(backups, "settings.json.2*").Length, "ten stamped backups");
+                Assert.False(File.Exists(Path.Combine(backups, "settings.json.20261214-100001")), "oldest pruned");
+                Assert.True(File.Exists(Path.Combine(backups, "settings.json.20261214-100012")), "newest kept");
+            }
+        }
+
+        [Test]
+        public static void ApplySuffixesSameSecondBackup()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                string backups = dir.PathOf("backups");
+                File.WriteAllText(path, "{}");
+                var at = new DateTime(2026, 12, 14, 10, 0, 0);
+                ClaudeSettings.Apply(path, "{}", "{\"a\": 1}", backups, true, at);
+                ClaudeSettings.Apply(path, "{\"a\": 1}", "{\"a\": 2}", backups, false, at);
+                Assert.True(File.Exists(Path.Combine(backups, "settings.json.20261214-100000")), "first");
+                Assert.True(File.Exists(Path.Combine(backups, "settings.json.20261214-100000-2")), "second in the same second");
+            }
+        }
+
+        [Test]
+        public static void ApplyKeepsNewBackupWhenClockWentBack()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                string backups = dir.PathOf("backups");
+                Directory.CreateDirectory(backups);
+                for (int i = 0; i < 10; i++) File.WriteAllText(Path.Combine(backups, "settings.json.20270101-00000" + i), "{}");
+                File.WriteAllText(path, "{}");
+                ClaudeSettings.Apply(path, "{}", "{\"a\": 1}", backups, false, new DateTime(2026, 12, 16, 9, 0, 0));
+                Assert.True(File.Exists(Path.Combine(backups, "settings.json.20261216-090000")), "new backup kept");
+                Assert.Equal(10, Directory.GetFiles(backups, "settings.json.2*").Length, "still ten");
+                Assert.False(File.Exists(Path.Combine(backups, "settings.json.20270101-000000")), "oldest-named other pruned");
+            }
+        }
+
+        [Test]
+        public static void ApplyWritesEvenIfOldBackupCannotBeDeleted()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                string backups = dir.PathOf("backups");
+                Directory.CreateDirectory(backups);
+                for (int i = 0; i < 10; i++) File.WriteAllText(Path.Combine(backups, "settings.json.20261201-00000" + i), "{}");
+                string locked = Path.Combine(backups, "settings.json.20261201-000000");
+                File.SetAttributes(locked, FileAttributes.ReadOnly);
+                try
+                {
+                    File.WriteAllText(path, "{}");
+                    ClaudeSettings.Apply(path, "{}", "{\"a\": 1}", backups, false, new DateTime(2026, 12, 16, 9, 0, 0));
+                    Assert.Equal("{\"a\": 1}", File.ReadAllText(path), "saved although pruning failed");
+                    Assert.True(File.Exists(Path.Combine(backups, "settings.json.20261216-090000")), "new backup made");
+                }
+                finally
+                {
+                    File.SetAttributes(locked, FileAttributes.Normal);
+                }
+            }
+        }
+
+        [Test]
+        public static void NonUtf8SettingsAreRejectedNotRewritten()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                // CP949 "한글"
+                byte[] cp949 = { (byte)'{', (byte)'"', (byte)'a', (byte)'"', (byte)':', (byte)'"', 0xC7, 0xD1, 0xB1, 0xDB, (byte)'"', (byte)'}' };
+                File.WriteAllBytes(path, cp949);
+                Assert.Throws<InvalidDataException>(() => ClaudeSettings.ReadOrNull(path), "CP949 rejected");
+                Assert.Throws<InvalidDataException>(() => ClaudeSettings.Apply(path, "{}", "{\"a\": 1}", dir.PathOf("backups"), true, DateTime.Now), "apply refuses");
+                Assert.BytesEqual(cp949, File.ReadAllBytes(path), "file untouched");
+
+                File.WriteAllBytes(path, new byte[] { 0xFF, 0xFE, (byte)'{', 0, (byte)'}', 0 });
+                Assert.Throws<InvalidDataException>(() => ClaudeSettings.ReadOrNull(path), "UTF-16 BOM rejected");
+                File.WriteAllBytes(path, new byte[] { 0xEF, 0xBB, 0xBF, (byte)'{', (byte)'}' });
+                Assert.Equal("{}", ClaudeSettings.ReadOrNull(path), "UTF-8 BOM is fine");
+            }
+        }
+
+        [Test]
+        public static void RealSettingsRoundTripAndNullStatusLine()
+        {
+            string real = Settings(
+                "{",
+                "  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",",
+                "  \"model\": \"opus\",",
+                "  \"permissions\": {",
+                "    \"allow\": [",
+                "      \"Bash(git status)\",",
+                "      \"Read(~/한글 폴더/**)\"",
+                "    ],",
+                "    \"deny\": []",
+                "  },",
+                "  \"env\": {",
+                "    \"MAX\": \"1.50\",",
+                "    \"EMOJI\": \"😀\"",
+                "  },",
+                "  \"hooks\": {},",
+                "  \"includeCoAuthoredBy\": false,",
+                "  \"cleanupPeriodDays\": 30,",
+                "  \"ratio\": 0.5,",
+                "  \"nothing\": null",
+                "}");
+            using (var dir = new TestDir())
+            {
+                foreach (string original in new[] { real, real.Replace("\n", "\r\n") })
+                {
+                    string path = dir.PathOf("settings.json");
+                    string backups = dir.PathOf("backups");
+                    if (Directory.Exists(backups)) Directory.Delete(backups, true);
+                    File.WriteAllText(path, original);
+                    SettingsPlan connect = ClaudeSettings.PlanConnect(ClaudeSettings.ReadOrNull(path), Exe);
+                    Assert.Equal(SettingsOutcome.Connected, connect.Outcome, "connected");
+                    ClaudeSettings.Apply(path, original, connect.NewText, backups, true, new DateTime(2026, 12, 16, 9, 0, 0));
+                    string connected = ClaudeSettings.ReadOrNull(path);
+                    SettingsPlan disconnect = ClaudeSettings.PlanDisconnect(connected);
+                    Assert.Equal(SettingsOutcome.Disconnected, disconnect.Outcome, "disconnected");
+                    Assert.Equal(original, disconnect.NewText, "connect then disconnect restores the text exactly");
+                    File.Delete(Path.Combine(backups, "settings.json.original"));
+                    ClaudeSettings.Apply(path, connected, disconnect.NewText, backups, false, new DateTime(2026, 12, 16, 9, 0, 1));
+                    Assert.False(File.Exists(Path.Combine(backups, "settings.json.original")), "disconnect does not make an original");
+                    Assert.Equal(original, File.ReadAllText(path), "file restored");
+                }
+            }
+
+            SettingsPlan nullPlan = ClaudeSettings.PlanConnect(Settings("{", "  \"statusLine\": null,", "  \"model\": \"opus\"", "}"), Exe);
+            Assert.Equal(SettingsOutcome.Connected, nullPlan.Outcome, "null statusLine is treated as missing");
+            Assert.True(nullPlan.NewText.IndexOf("\"statusLine\"") < nullPlan.NewText.IndexOf("\"model\""), "replaced in place");
+        }
+
+        [Test]
+        public static void ApplyRefusesWhenFileChangedMeanwhile()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                File.WriteAllText(path, "{\"changed\": true}");
+                Assert.Throws<SettingsChangedException>(() => ClaudeSettings.Apply(path, "{}", "{\"a\": 1}", dir.PathOf("backups"), true, DateTime.Now), "refused");
+                Assert.Equal("{\"changed\": true}", File.ReadAllText(path), "file untouched");
+            }
+        }
+
+        // ── 상태 (5.3, 6.5) ──
+
+        [Test]
+        public static void StateReflectsConnectionAndMovedExe()
+        {
+            string ours = ClaudeSettings.PlanConnect(null, Exe).NewText;
+            Assert.Equal(ConnectionState.Connected, ClaudeSettings.GetState(ours, Exe, p => true), "same exe");
+            Assert.Equal(ConnectionState.PathMismatch, ClaudeSettings.GetState(ours, @"D:\New\UsageBar.exe", p => false), "moved, old file gone");
+            Assert.Equal(ConnectionState.Connected, ClaudeSettings.GetState(ours, @"D:\New\UsageBar.exe", p => true), "another copy still exists");
+            Assert.Equal(ConnectionState.NotConnected, ClaudeSettings.GetState(null, Exe, p => true), "no file");
+            Assert.Equal(ConnectionState.NotConnected, ClaudeSettings.GetState("{}", Exe, p => true), "no statusLine");
+            Assert.Equal(ConnectionState.NotConnected, ClaudeSettings.GetState(WithCommand("node mine.js"), Exe, p => true), "user's own statusline");
+        }
+    }
+}

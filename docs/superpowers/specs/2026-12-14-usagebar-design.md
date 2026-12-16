@@ -10,6 +10,7 @@
 - C4 검토 반영: 2026-12-16 — 경로 불일치이면서 데이터가 없으면 툴팁은 "다시 연결 필요"만(8장)
 - C5 검토 반영: 2026-12-16 — 설치 위치 재측정은 T8에서, 위치 표기를 3장 권장 위치로(13장 9), 오류 경로의 프레임워크 로드 수용(4.3), 소스 표 의존 보완(3장)
 - C6 검토 반영: 2026-12-16 — 기준값은 키마다 검사하고 순서를 어기면 둘 다 기본값, 손상 파일은 보관에 성공했을 때만 새로 생성, 정상 파일은 다시 쓰지 않음(9장), 소스 표 의존 보완(3장)
+- C7 검토 반영: 2026-12-16 — 판별할 수 없는 명령 문법·`$`/백틱이 든 exe 경로는 거부, UTF-8이 아니면 JSON 오류, 백업·저장 순서와 정리 규칙, 설계서에 없던 동작과 한계 기재(5.1·5.2)
 - V4 검증 반영: 2026-12-15 — 13장 7 결과 기록, 계정 구분 값 없음(4.1), `resets_at` 허용 오차 없음 확정과 그 위험(4.2, 16장 4번 결정), 계정 자동 감지 안 함(4.2)
 - V3 검증 반영: 2026-12-15 — 13장 3·4·8·9 결과 기록, 브리지 스스로 종료(4.3), 실행 시간 목표를 추가 지연 최소화로 변경(4.3, 14장, 15장), Git Bash 설치 판단 방법(5.1 1, 16장 3번 결정)
 - V2 검증 반영: 2026-12-14 — 13장 2·6 결과 기록, 알림 영역 기준선 규칙(7.2.2 1, 16장 2번 결정), 장애물 판정(7.2.1 1), 보조 작업표시줄 Win32 경로 제외(7.2.1 2), 최후 수단은 숨김(7.2.1 3), UIA 실측 시간(7.2.3)
@@ -61,7 +62,7 @@ GitHub로 공개 배포하며, PowerShell이 차단된 사내망에서도 빌드
    문서화되지 않은 API 호출, `.credentials.json` 등 자격 증명 파일 접근은 하지 않는다.
 2. **네트워크 통신 없음**: 프로그램은 어떤 외부 통신도 하지 않는다. (사내망 보안 심사 용이)
 3. **최소 저장**: statusline 입력 중 `rate_limits`의 5시간·7일 값과 갱신 시각만 저장한다. 경로·세션명·비용 등은 저장하지 않는다. error.log에도 입력 원문을 남기지 않는다(예외는 종류와 발생 위치만 기록, 4.3).
-4. **사용자 설정 보호**: `settings.json` 수정 전 반드시 백업(`%LOCALAPPDATA%\UsageBar\backups`. 처음 연결하기 전의 원본 1개는 영구 보관, 그 뒤 백업은 최근 10개)하고, 해제 시 원래 값으로 되돌린다.
+4. **사용자 설정 보호**: `settings.json`이 있으면 수정 전 반드시 백업(`%LOCALAPPDATA%\UsageBar\backups`. 처음 연결하기 전의 원본 1개는 영구 보관, 그 뒤 백업은 최근 10개)하고, 해제 시 원래 값으로 되돌린다.
 5. **상표**: "for Claude Code" 형태의 설명적 사용만 하고, Anthropic 로고·아이콘은 쓰지 않는다.
    README에 "Anthropic과 무관한 비공식 프로그램" 고지를 넣는다.
 
@@ -93,7 +94,7 @@ UsageBar.exe (인자 없음)  ─ 작업표시줄마다 미니 창 1개 (주 + �
 |---|---|
 | `%LOCALAPPDATA%\UsageBar\usage.json` | 최신 사용량 |
 | `%LOCALAPPDATA%\UsageBar\config.json` | 사용자 설정 |
-| `%LOCALAPPDATA%\UsageBar\backups\` | settings.json 백업. `settings.json.original`(처음 연결하기 전의 원본, 영구 보관) + `settings.json.YYYYMMDD-HHmmss`(최근 10개) |
+| `%LOCALAPPDATA%\UsageBar\backups\` | settings.json 백업. `settings.json.original`(처음 연결하기 전의 원본, 영구 보관) + `settings.json.YYYYMMDD-HHmmss`(최근 10개, 같은 초에 또 만들면 끝에 `-2`, `-3`…) |
 | `%LOCALAPPDATA%\UsageBar\error.log` | 오류 로그 (256KB를 넘으면 `error.log.1`로 이름을 바꾸고 새로 시작, 이전 것은 1개만 보관) |
 | `<Claude 설정 폴더>\settings.json` | statusline 연결 대상. 설정 폴더는 `CLAUDE_CONFIG_DIR` 환경변수, 없으면 `%USERPROFILE%\.claude` |
 
@@ -202,21 +203,24 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
    5. `%LOCALAPPDATA%\Programs\Git\bin\bash.exe`
    - 공식 문서에는 Claude Code가 Git Bash를 찾는 규칙이 없고, 못 찾으면 settings.json `env`에 `CLAUDE_CODE_GIT_BASH_PATH`를 넣으라는 안내만 있다(2026-12-15 확인). 그래서 UsageBar는 찾았는데 Claude Code는 못 찾는 경우가 있을 수 있다. 그때는 statusline이 PowerShell로 실행돼 깨지므로, README에 이 `env` 설정으로 해결하는 방법을 안내한다.
    - 이유: 공식 문서상 Windows에서 statusline은 Git Bash가 있으면 Git Bash, 없으면 PowerShell로 실행된다. PowerShell에서는 따옴표로 시작하는 명령이 문법 오류이고, Windows PowerShell 5.1은 프로그램 사이 파이프에서 바이트를 보존하지 않아 한글 등이 깨질 수 있다.
-2. settings.json 읽기. 없으면 `{}`로 간주, JSON 오류면 중단하고 안내.
+2. settings.json 읽기. 없으면 `{}`로 간주, JSON 오류면 중단하고 안내. JSON 오류에는 다음도 포함한다: Claude Code가 읽지 못하는 느슨한 JSON(작은따옴표 등), 다시 쓸 수 없는 값, 0바이트 파일, UTF-8이 아닌 파일(UTF-16/32 BOM 포함. 고쳐 쓰면 글자가 깨지므로).
 3. **확인 창**: 대상 settings.json의 전체 경로와 바뀔 `command`를 보여 주고 확인을 받는다.
-4. **백업**: `%LOCALAPPDATA%\UsageBar\backups\settings.json.YYYYMMDD-HHmmss`. 시각이 붙은 백업은 최근 10개만 남긴다. `settings.json.original`이 아직 없으면(처음 연결) 같은 내용을 그 이름으로도 저장해 영구 보관한다(지우지 않음).
+4. **백업**: `%LOCALAPPDATA%\UsageBar\backups\settings.json.YYYYMMDD-HHmmss`(같은 초에 또 만들면 끝에 `-2`, `-3`…). 시각이 붙은 백업은 최근 10개만 남긴다. 방금 만든 백업은 시계가 거꾸로 가도 늘 남긴다. `settings.json.original`이 아직 없으면(처음 연결) 같은 내용을 그 이름으로도 저장해 영구 보관한다(지우지 않음). settings.json이 없으면 백업하지 않는다. 순서는 백업 → 다시 읽어 2에서 읽은 내용과 같은지 확인 → 저장 → 오래된 백업 정리다. 백업을 만들지 못하면 저장하지 않고, 정리에 실패하면 넘어간다.
 5. 현재 `statusLine` 값에 따라:
 
 | 현재 상태 | 새 값 |
 |---|---|
-| 없음 | `{"type":"command","command":"\"<exe>\" --statusline"}` |
+| 없음 (`"statusLine": null` 포함, null이면 그 자리에) | `{"type":"command","command":"\"<exe>\" --statusline"}` |
 | `type: command` 단일 명령 | `command`를 `{ "<exe>" --tee \|\| cat; } \| <원래 명령>`으로 교체 (다른 필드 `padding`·`refreshInterval` 등 유지) |
 | 이미 UsageBar로 연결됨(아래 두 형태) | 변경 없음 (exe 경로가 다르면 경로만 갱신) |
-| 원래 명령에 최상위 `&&`, `\|\|`, `;`, `&`, `\|`가 포함 | 자동 연결 거부, README의 수동 설정 방법 안내 |
+| 원래 명령에 최상위 `&&`, `\|\|`, `;`, `&`, `\|`, 줄바꿈이 포함 | 자동 연결 거부, README의 수동 설정 방법 안내 |
+| 원래 명령에 판별할 수 없는 문법이 포함: 따옴표 밖이나 큰따옴표 안의 `$(`, `${`, 백틱, 따옴표 밖의 `$'`, `#` | 자동 연결 거부, README의 수동 설정 방법 안내 (최상위 연산자를 잘못 판별해 기존 statusline을 깨뜨리지 않도록 보수적으로 거부) |
+| `statusLine`이 객체가 아님, `type`이 `command`가 아님, `command`가 없거나 비어 있음 | 자동 연결 거부, 수동 설정 안내 |
 
-6. **저장**: 다른 키와 순서는 유지하고 2칸 들여쓰기로 저장한다. 인코딩은 BOM 없는 UTF-8(.NET `Encoding.UTF8`은 BOM을 붙이므로 쓰지 않는다), 줄바꿈은 원래 파일 형식(LF/CRLF)을 따른다. 같은 폴더의 임시 파일에 쓴 뒤 교체한다. Claude Code는 settings.json을 감시하다 저장 즉시 다시 읽고, 엄격한 JSON만 허용한다(공식 문서). 그래서 실행 중인 세션에도 바로 반영된다.
+6. **저장**: 다른 키와 순서는 유지하고 2칸 들여쓰기로 저장한다. 인코딩은 BOM 없는 UTF-8(.NET `Encoding.UTF8`은 BOM을 붙이므로 쓰지 않는다), 줄바꿈은 원래 파일 형식(LF/CRLF)과 끝 줄바꿈 유무를 따른다. 파일이 없어 새로 만들 때는 LF, 끝 줄바꿈 있음. 같은 폴더의 임시 파일에 쓴 뒤 교체한다. Claude Code는 settings.json을 감시하다 저장 즉시 다시 읽고, 엄격한 JSON만 허용한다(공식 문서). 그래서 실행 중인 세션에도 바로 반영된다.
 
-- `<exe>`는 슬래시 경로(`C:/Users/.../UsageBar.exe`)를 큰따옴표로 감싼다. Git Bash는 따옴표 없는 역슬래시를 이스케이프로 처리한다(공식 문서).
+- `<exe>`는 슬래시 경로(`C:/Users/.../UsageBar.exe`)를 큰따옴표로 감싼다. Git Bash는 따옴표 없는 역슬래시를 이스케이프로 처리한다(공식 문서). exe 경로에 `$`나 백틱이 있으면 bash가 큰따옴표 안에서도 풀어 쓰므로 연결을 거부하고 exe를 다른 폴더로 옮기라고 안내한다.
+- 한계: 다시 쓸 때 숫자 표기·이스케이프·중복 키 같은 서식은 정리될 수 있다(값의 뜻은 같음. 예: `1e5` → `100000`). 다시 읽어 확인한 뒤 저장하기까지의 몇 ms 사이에 다른 프로그램(Claude Code 등)이 settings.json을 바꾸면 그 변경을 덮을 수 있다(다른 프로그램과 잠금을 맞출 방법이 없음).
 - `{ … || cat; }`: exe가 없거나(옮김·삭제) 실행이 막혀(보안 정책 등) 실패하면, `cat`이 읽히지 않은 입력을 그대로 기존 명령에 넘겨 기존 statusline이 계속 동작한다. UsageBar는 항상 종료 코드 0이므로 정상일 때는 `cat`이 실행되지 않는다.
 - UsageBar로 연결된 형태는 두 가지다: `"<…/UsageBar.exe>" --statusline` 단독, 또는 `{ "<…/UsageBar.exe>" --tee || cat; } | <원래 명령>`.
 
