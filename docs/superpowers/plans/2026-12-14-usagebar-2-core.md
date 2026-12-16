@@ -1642,7 +1642,7 @@ feat: 사용량 데이터 해석과 병합 저장 추가
 
 ## C4. 표시 문자열·색 단계
 
-**C3 검토에서 넘어온 것:** `used_percentage`는 상한 없이 들어온다(예: 1e308). 표시 정수로 바꿀 때(`DisplayPercent`) `(int)` 변환 전에 0~100으로 잘라 넘침(음수 표시)을 막는다. `resets_at`은 C3에서 `UnixTime.MaxSeconds` 이하만 받으므로 `UnixTime.ToUtc`는 예외를 내지 않는다.
+**C3 검토에서 넘어온 것:** `used_percentage`는 상한 없이 들어온다(예: 1e308). 표시 정수로 바꿀 때(`DisplayPercent`) `(int)` 변환 전에 0~100으로 잘라 넘침(음수 표시)을 막는다. 그래서 100을 넘는 값은 글자도 `100%`로 보인다(막대·색 단계도 같은 정수 사용). `resets_at`은 C3에서 `UnixTime.MaxSeconds` 이하만 받으므로 `UnixTime.ToUtc`는 예외를 내지 않는다.
 
 **Files:**
 - Create: `src/UsageFormatter.cs`, `src/Localization.cs`, `tests/UsageFormatterTests.cs`
@@ -1655,7 +1655,7 @@ feat: 사용량 데이터 해석과 병합 저장 추가
   - `UsageFormatter.DisplayPercent(double)` → int, `LevelFor(int percent, int warn, int danger)` → BarLevel, `Remaining(long resetsAt, long now)` → string, `IsExpired(LimitWindow, long now)` → bool, `IsStale(UsageSnapshot, long now, int staleMinutes)` → bool, `View(string label, UsageSnapshot, LimitWindow, long now, int warn, int danger)` → WindowView, `StatusLineText(UsageSnapshot, long now)` → string, `Tooltip(UsageSnapshot, ConnectionState, long now, Lang, CultureInfo timeCulture, TimeZoneInfo zone)` → string(줄 구분 `\r\n`)
   - `Strings.Ko/En/For(Lang)` — 툴팁 문구, `Localization.Resolve(string configLanguage, CultureInfo uiCulture)` → Lang
 
-- [ ] **Step 1: 테스트 작성 — `tests/UsageFormatterTests.cs`**
+- [x] **Step 1: 테스트 작성 — `tests/UsageFormatterTests.cs`**
 
 ```csharp
 using System;
@@ -1687,7 +1687,8 @@ namespace UsageBar.Tests
             Assert.Equal(79, UsageFormatter.DisplayPercent(79.6), "79.6");
             Assert.Equal(99, UsageFormatter.DisplayPercent(99.9), "99.9");
             Assert.Equal(100, UsageFormatter.DisplayPercent(100), "100");
-            Assert.Equal(103, UsageFormatter.DisplayPercent(103.2), "over 100");
+            Assert.Equal(100, UsageFormatter.DisplayPercent(103.2), "over 100 is clamped");
+            Assert.Equal(100, UsageFormatter.DisplayPercent(1e308), "huge value is clamped");
         }
 
         [Test]
@@ -1724,6 +1725,12 @@ namespace UsageBar.Tests
             Assert.True(UsageFormatter.IsStale(s, Now, 30), "30m");
             s.Available = false;
             Assert.False(UsageFormatter.IsStale(s, Now, 30), "N/A is never dimmed");
+            Assert.False(UsageFormatter.IsStale(null, Now, 30), "no data is never dimmed");
+            s.Available = true;
+            s.FiveHour = null;
+            Assert.True(UsageFormatter.IsStale(s, Now, 30), "one window left still dims");
+            s.SevenDay = null;
+            Assert.False(UsageFormatter.IsStale(s, Now, 30), "both windows empty is no data");
         }
 
         [Test]
@@ -1737,12 +1744,19 @@ namespace UsageBar.Tests
             Assert.Equal("81", five.NumberText, "E number");
             Assert.False(five.MutedText, "normal text color");
 
-            Assert.Equal("5h --", UsageFormatter.View("5h", null, null, Now, 50, 80).LineA, "no data");
+            WindowView noData = UsageFormatter.View("5h", null, null, Now, 50, 80);
+            Assert.Equal("5h --", noData.LineA, "no data");
+            Assert.Equal("--", noData.NumberText, "no data on E");
+            Assert.Equal(BarLevel.None, noData.Level, "no data bar empty");
+            Assert.Equal(0.0, noData.BarFraction, "no data bar fraction");
+            Assert.False(noData.MutedText, "no data text default color");
             var na = new UsageSnapshot();
             WindowView naView = UsageFormatter.View("5h", na, null, Now, 50, 80);
             Assert.Equal("5h N/A", naView.LineA, "N/A");
             Assert.Equal("--", naView.NumberText, "N/A on E");
             Assert.Equal(BarLevel.None, naView.Level, "N/A bar empty");
+            Assert.Equal(0.0, naView.BarFraction, "N/A bar fraction");
+            Assert.False(naView.MutedText, "N/A text default color");
 
             s.FiveHour = new LimitWindow(81.4, Now - 1);
             WindowView expired = UsageFormatter.View("5h", s, s.FiveHour, Now, 50, 80);
@@ -1750,18 +1764,24 @@ namespace UsageBar.Tests
             Assert.Equal("0", expired.NumberText, "expired on E");
             Assert.True(expired.MutedText, "expired text gray");
             Assert.Equal(0.0, expired.BarFraction, "expired bar empty");
+            Assert.Equal(BarLevel.Muted, expired.Level, "expired level gray");
 
             s.SevenDay = null;
-            Assert.Equal("7d --", UsageFormatter.View("7d", s, s.SevenDay, Now, 50, 80).LineA, "one window null");
+            WindowView oneNull = UsageFormatter.View("7d", s, s.SevenDay, Now, 50, 80);
+            Assert.Equal("7d --", oneNull.LineA, "one window null");
+            Assert.Equal("--", oneNull.NumberText, "one window null on E");
+            Assert.Equal(BarLevel.None, oneNull.Level, "one window null bar empty");
+            Assert.Equal(0.0, oneNull.BarFraction, "one window null bar fraction");
         }
 
         [Test]
-        public static void BarFractionIsClampedButTextKeepsValue()
+        public static void Over100IsClampedInBarAndText()
         {
             UsageSnapshot s = Snapshot(103.2, 3600, 0, 3600);
             WindowView v = UsageFormatter.View("5h", s, s.FiveHour, Now, 50, 80);
             Assert.Equal(1.0, v.BarFraction, "bar clamped");
-            Assert.Equal("5h 103% · 1h00m", v.LineA, "text keeps real value");
+            Assert.Equal("5h 100% · 1h00m", v.LineA, "text clamped to 100");
+            Assert.Equal(BarLevel.Danger, v.Level, "level from clamped value");
         }
 
         [Test]
@@ -1806,6 +1826,19 @@ namespace UsageBar.Tests
             Assert.True(ko.EndsWith("마지막 갱신: 방금"), "just now: " + ko);
             string en = UsageFormatter.Tooltip(s, ConnectionState.Connected, Now, Lang.En, EnTime, Kst);
             Assert.True(en.Contains("(in <1m)") && en.Contains("(in 2h)") && en.EndsWith("Last updated: just now"), en);
+
+            s = Snapshot(10, 42 * 60, 10, 3 * 86400);
+            s.UpdatedAt = Now - 2 * 3600;
+            ko = UsageFormatter.Tooltip(s, ConnectionState.Connected, Now, Lang.Ko, KoTime, Kst);
+            Assert.True(ko.Contains("(42분 후)"), "minutes only: " + ko);
+            Assert.True(ko.Contains("(3일 후)"), "zero hours omitted: " + ko);
+            Assert.True(ko.EndsWith("마지막 갱신: 2시간 전"), "hours ago: " + ko);
+            en = UsageFormatter.Tooltip(s, ConnectionState.Connected, Now, Lang.En, EnTime, Kst);
+            Assert.True(en.Contains("(in 42m)") && en.Contains("(in 3d)") && en.EndsWith("Last updated: 2 h ago"), en);
+
+            s.UpdatedAt = Now - 3 * 86400;
+            Assert.True(UsageFormatter.Tooltip(s, ConnectionState.Connected, Now, Lang.Ko, KoTime, Kst).EndsWith("마지막 갱신: 3일 전"), "days ago ko");
+            Assert.True(UsageFormatter.Tooltip(s, ConnectionState.Connected, Now, Lang.En, EnTime, Kst).EndsWith("Last updated: 3 d ago"), "days ago en");
         }
 
         [Test]
@@ -1820,6 +1853,16 @@ namespace UsageBar.Tests
             Assert.Equal("5시간 한도: 초기화됨 (다음 응답 때 갱신)", lines[0], "expired line");
             Assert.Equal("7일 한도:  정보 없음", lines[1], "null line");
             Assert.Equal("다시 연결 필요", lines[3], "path mismatch line");
+            Assert.Equal("다시 연결 필요", UsageFormatter.Tooltip(null, ConnectionState.PathMismatch, Now, Lang.Ko, KoTime, Kst), "path mismatch, no data: reconnect only");
+
+            Assert.Equal("Right-click → Connect statusline", UsageFormatter.Tooltip(null, ConnectionState.NotConnected, Now, Lang.En, EnTime, Kst), "en not connected");
+            Assert.Equal("Connected — shown after Claude Code gets a response", UsageFormatter.Tooltip(null, ConnectionState.Connected, Now, Lang.En, EnTime, Kst), "en connected, no data");
+            Assert.Equal("No subscription usage info (not provided for API keys, Bedrock, etc.)", UsageFormatter.Tooltip(new UsageSnapshot(), ConnectionState.Connected, Now, Lang.En, EnTime, Kst), "en N/A");
+            Assert.Equal("Reconnect needed", UsageFormatter.Tooltip(null, ConnectionState.PathMismatch, Now, Lang.En, EnTime, Kst), "en path mismatch, no data");
+            string[] enLines = UsageFormatter.Tooltip(s, ConnectionState.PathMismatch, Now, Lang.En, EnTime, Kst).Split(new[] { "\r\n" }, StringSplitOptions.None);
+            Assert.Equal("5-hour limit: reset (updates on next response)", enLines[0], "en expired line");
+            Assert.Equal("7-day limit: no data", enLines[1], "en null line");
+            Assert.Equal("Reconnect needed", enLines[3], "en path mismatch line");
         }
 
         [Test]
@@ -1835,9 +1878,9 @@ namespace UsageBar.Tests
 }
 ```
 
-- [ ] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `UsageFormatter` 등을 찾을 수 없다는 오류.
+- [x] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `UsageFormatter` 등을 찾을 수 없다는 오류.
 
-- [ ] **Step 3: 구현 — `src/Localization.cs`** (문구는 결정 5대로 확정)
+- [x] **Step 3: 구현 — `src/Localization.cs`** (문구는 결정 5대로 확정)
 
 ```csharp
 using System.Globalization;
@@ -1903,7 +1946,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 구현 — `src/UsageFormatter.cs`**
+- [x] **Step 4: 구현 — `src/UsageFormatter.cs`**
 
 ```csharp
 using System;
@@ -1948,6 +1991,9 @@ namespace UsageBar
         // 6.3: 표시 사용률은 내림한 정수(실제로 다 썼을 때만 100%)
         public static int DisplayPercent(double used)
         {
+            // 상한 없이 들어오는 값(예: 1e308)이 int로 넘쳐 음수가 되지 않게 0~100으로 자른다(C3 검토).
+            if (double.IsNaN(used) || used <= 0) return 0;
+            if (used >= 100) return 100;
             return (int)Math.Floor(used);
         }
 
@@ -1977,10 +2023,12 @@ namespace UsageBar
             return window != null && window.ResetsAt <= now;
         }
 
-        // 8장: 사용량 값이 있을 때만 흐리게 한다(결정 3)
+        // 8장: 사용량 값이 있을 때만 흐리게 한다(결정 3). 두 창이 모두 비면 값 없음이다(손으로 고친 파일).
         public static bool IsStale(UsageSnapshot snapshot, long now, int staleMinutes)
         {
-            return snapshot != null && snapshot.Available && now - snapshot.UpdatedAt >= (long)staleMinutes * 60;
+            return snapshot != null && snapshot.Available
+                && (snapshot.FiveHour != null || snapshot.SevenDay != null)
+                && now - snapshot.UpdatedAt >= (long)staleMinutes * 60;
         }
 
         public static WindowView View(string label, UsageSnapshot snapshot, LimitWindow window, long now, int warn, int danger)
@@ -2034,7 +2082,12 @@ namespace UsageBar
         {
             Strings t = Strings.For(lang);
             var lines = new List<string>();
-            if (snapshot == null) lines.Add(connection == ConnectionState.NotConnected ? t.TipNotConnected : t.TipConnectedNoData);
+            // 경로 불일치면 응답을 받아도 갱신되지 않으므로 "연결됨 — 응답을 받으면 표시" 줄은 빼고 "다시 연결 필요"만 둔다(8장, C4 검토).
+            if (snapshot == null)
+            {
+                if (connection == ConnectionState.NotConnected) lines.Add(t.TipNotConnected);
+                else if (connection == ConnectionState.Connected) lines.Add(t.TipConnectedNoData);
+            }
             else if (!snapshot.Available) lines.Add(t.TipNotAvailable);
             else
             {
@@ -2099,9 +2152,9 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 5: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `48 run, 0 failed`. `TooltipKorean`이 시각 형식 때문에 실패하면 이 PC의 ko-KR 짧은 시간 형식을 확인한다(`new CultureInfo("ko-KR", false).DateTimeFormat.ShortTimePattern`). 기대값을 바꾸기 전에 Nas에게 알린다.
-- [ ] **Step 6: 검토** (공통). 검토 초점: 6.2·6.3·6.4·8장 표의 모든 칸이 테스트로 지켜지는지, 브리지 경로에서 쓰는 이 파일에 WinForms·Drawing 형식이 없는지.
-- [ ] **Step 7: 마무리** — 커밋 메시지 예:
+- [x] **Step 5: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `48 run, 0 failed`. `TooltipKorean`이 시각 형식 때문에 실패하면 이 PC의 ko-KR 짧은 시간 형식을 확인한다(`new CultureInfo("ko-KR", false).DateTimeFormat.ShortTimePattern`). 기대값을 바꾸기 전에 Nas에게 알린다.
+- [x] **Step 6: 검토** (공통). 검토 초점: 6.2·6.3·6.4·8장 표의 모든 칸이 테스트로 지켜지는지, 브리지 경로에서 쓰는 이 파일에 WinForms·Drawing 형식이 없는지.
+- [x] **Step 7: 마무리** — 커밋 메시지 예:
 
 ```
 feat: 사용량 표기와 툴팁 문자열 추가
