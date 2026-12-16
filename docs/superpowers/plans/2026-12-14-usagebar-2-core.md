@@ -4008,9 +4008,9 @@ feat: Git Bash 설치 확인 추가
 **Files:**
 - Create: `src/AutoStart.cs`, `tests/AutoStartTests.cs`
 
-**Interfaces (Produces):** `AutoStart.RunKeyPath`, `AutoStart.ApprovedKeyPath`, `AutoStart.ValueName`("UsageBar"), `AutoStart.IsEnabled(RegistryKey root)` → bool, `AutoStart.Enable(RegistryKey root, string exePath)`, `AutoStart.Disable(RegistryKey root)`. 실제 호출은 `root = Registry.CurrentUser`, 테스트는 임시 하위 키를 root로 쓴다.
+**Interfaces (Produces):** `AutoStart.RunKeyPath`, `AutoStart.ApprovedKeyPath`, `AutoStart.ValueName`("UsageBar"), `AutoStart.IsEnabled(RegistryKey root, string exePath)` → bool(등록된 경로가 exePath와 다르면 false), `AutoStart.Enable(RegistryKey root, string exePath)`, `AutoStart.Disable(RegistryKey root)`. 실제 호출은 `root = Registry.CurrentUser`, 테스트는 임시 하위 키를 root로 쓴다.
 
-- [ ] **Step 1: 테스트 작성 — `tests/AutoStartTests.cs`**
+- [x] **Step 1: 테스트 작성 — `tests/AutoStartTests.cs`**
 
 ```csharp
 using System;
@@ -4021,6 +4021,7 @@ namespace UsageBar.Tests
     public static class AutoStartTests
     {
         private const string TestRoot = @"Software\UsageBarTests";
+        private const string Exe = @"C:\사용자\홍 길동\UsageBar\UsageBar.exe";
 
         private static RegistryKey NewRoot()
         {
@@ -4044,15 +4045,28 @@ namespace UsageBar.Tests
             RegistryKey root = NewRoot();
             try
             {
-                Assert.False(AutoStart.IsEnabled(root), "initially off");
-                AutoStart.Enable(root, @"C:\Tools\UsageBar\UsageBar.exe");
+                Assert.False(AutoStart.IsEnabled(root, Exe), "initially off");
+                AutoStart.Disable(root);   // 키가 없어도 예외 없음
+                AutoStart.Enable(root, Exe);
+                Assert.Null(root.OpenSubKey(AutoStart.ApprovedKeyPath), "enable does not create the StartupApproved key");
+                AutoStart.Disable(root);
+                AutoStart.Enable(root, Exe);
                 using (RegistryKey run = root.OpenSubKey(AutoStart.RunKeyPath))
                 {
-                    Assert.Equal("\"C:\\Tools\\UsageBar\\UsageBar.exe\"", (string)run.GetValue(AutoStart.ValueName), "quoted path");
+                    Assert.Equal("\"" + Exe + "\"", (string)run.GetValue(AutoStart.ValueName), "quoted path (Korean and space)");
                 }
-                Assert.True(AutoStart.IsEnabled(root), "on");
+                Assert.True(AutoStart.IsEnabled(root, Exe), "on");
+                Assert.False(AutoStart.IsEnabled(root, @"D:\Moved\UsageBar.exe"), "another exe path is not auto-started");
+                AutoStart.Enable(root, @"D:\Moved\UsageBar.exe");
+                Assert.True(AutoStart.IsEnabled(root, @"D:\Moved\UsageBar.exe"), "enable overwrites with the current path");
+                Assert.False(AutoStart.IsEnabled(root, Exe), "old path no longer registered");
+                using (RegistryKey run = root.OpenSubKey(AutoStart.RunKeyPath, true))
+                {
+                    run.SetValue(AutoStart.ValueName, Exe);   // 따옴표 없이 등록된 값도 같은 경로로 본다
+                }
+                Assert.True(AutoStart.IsEnabled(root, Exe.ToUpperInvariant()), "unquoted, case-insensitive");
                 AutoStart.Disable(root);
-                Assert.False(AutoStart.IsEnabled(root), "off again");
+                Assert.False(AutoStart.IsEnabled(root, Exe), "off again");
             }
             finally
             {
@@ -4066,17 +4080,32 @@ namespace UsageBar.Tests
             RegistryKey root = NewRoot();
             try
             {
-                AutoStart.Enable(root, @"C:\x\UsageBar.exe");
+                AutoStart.Enable(root, Exe);
                 using (RegistryKey approved = root.CreateSubKey(AutoStart.ApprovedKeyPath))
                 {
                     approved.SetValue(AutoStart.ValueName, new byte[] { 3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8 }, RegistryValueKind.Binary);
                 }
-                Assert.False(AutoStart.IsEnabled(root), "disabled in Task Manager shows unchecked");
-                AutoStart.Enable(root, @"C:\x\UsageBar.exe");
-                Assert.True(AutoStart.IsEnabled(root), "enabling clears the disabled state");
+                Assert.False(AutoStart.IsEnabled(root, Exe), "disabled in Task Manager shows unchecked");
+                AutoStart.Enable(root, Exe);
+                Assert.True(AutoStart.IsEnabled(root, Exe), "enabling clears the disabled state");
                 using (RegistryKey approved = root.OpenSubKey(AutoStart.ApprovedKeyPath))
                 {
                     Assert.Equal((byte)2, ((byte[])approved.GetValue(AutoStart.ValueName))[0], "marked enabled");
+                }
+                byte[] enabledState = { 2, 0, 0, 0, 9, 9, 9, 9, 9, 9, 9, 9 };
+                using (RegistryKey approved = root.OpenSubKey(AutoStart.ApprovedKeyPath, true))
+                {
+                    approved.SetValue(AutoStart.ValueName, enabledState, RegistryValueKind.Binary);
+                }
+                AutoStart.Enable(root, Exe);
+                using (RegistryKey approved = root.OpenSubKey(AutoStart.ApprovedKeyPath))
+                {
+                    Assert.BytesEqual(enabledState, (byte[])approved.GetValue(AutoStart.ValueName), "already enabled value left as is");
+                }
+                AutoStart.Disable(root);
+                using (RegistryKey approved = root.OpenSubKey(AutoStart.ApprovedKeyPath))
+                {
+                    Assert.Null(approved.GetValue(AutoStart.ValueName), "disable removes the StartupApproved value");
                 }
             }
             finally
@@ -4088,11 +4117,12 @@ namespace UsageBar.Tests
 }
 ```
 
-- [ ] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `AutoStart`를 찾을 수 없다는 오류.
+- [x] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `AutoStart`를 찾을 수 없다는 오류.
 
-- [ ] **Step 3: 구현 — `src/AutoStart.cs`**
+- [x] **Step 3: 구현 — `src/AutoStart.cs`**
 
 ```csharp
+using System;
 using Microsoft.Win32;
 
 namespace UsageBar
@@ -4105,11 +4135,14 @@ namespace UsageBar
         public const string ValueName = "UsageBar";
 
         // 작업 관리자에서 '사용 안 함'이면 StartupApproved 값의 첫 바이트가 홀수(보통 03)다.
-        public static bool IsEnabled(RegistryKey root)
+        // 등록된 경로가 지금 exe와 다르면(exe를 옮김·다른 복사본) 이 exe는 자동 실행되지 않으므로 꺼진 것으로 본다(10장, C9 검토).
+        public static bool IsEnabled(RegistryKey root, string exePath)
         {
             using (RegistryKey run = root.OpenSubKey(RunKeyPath))
             {
-                if (run == null || run.GetValue(ValueName) == null) return false;
+                string registered = run == null ? null : run.GetValue(ValueName) as string;
+                if (registered == null) return false;
+                if (!string.Equals(registered.Trim().Trim('"'), exePath, StringComparison.OrdinalIgnoreCase)) return false;
             }
             using (RegistryKey approved = root.OpenSubKey(ApprovedKeyPath))
             {
@@ -4149,9 +4182,9 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `94 run, 0 failed`. 테스트 뒤 `HKCU\Software\UsageBarTests` 키가 남지 않았는지 확인: `cmd //c "reg query HKCU\Software\UsageBarTests"` → 찾을 수 없다는 오류가 나와야 한다.
-- [ ] **Step 5: 검토** (공통). 검토 초점: 실제 HKCU Run 키를 테스트가 건드리지 않는지, 10장·6.5와 맞는지.
-- [ ] **Step 6: 마무리** — 커밋 메시지 예:
+- [x] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `94 run, 0 failed`. 테스트 뒤 `HKCU\Software\UsageBarTests` 키가 남지 않았는지 확인: `cmd //c "reg query HKCU\Software\UsageBarTests"` → 찾을 수 없다는 오류가 나와야 한다.
+- [x] **Step 5: 검토** (공통). 검토 초점: 실제 HKCU Run 키를 테스트가 건드리지 않는지, 10장·6.5와 맞는지.
+- [x] **Step 6: 마무리** — 커밋 메시지 예:
 
 ```
 feat: Windows 시작 시 자동 실행 등록 추가
@@ -4164,5 +4197,5 @@ feat: Windows 시작 시 자동 실행 등록 추가
 
 ## 2단계 끝
 
-- [ ] `cmd //c .\\build.cmd && dist/tests.exe` → `94 run, 0 failed`.
-- [ ] 전체 계획의 C1~C9가 모두 체크되었는지 확인하고 T0(3단계 세부 계획 작성)으로 넘어간다.
+- [x] `cmd //c .\\build.cmd && dist/tests.exe` → `94 run, 0 failed`.
+- [x] 전체 계획의 C1~C9가 모두 체크되었는지 확인하고 T0(3단계 세부 계획 작성)으로 넘어간다.
