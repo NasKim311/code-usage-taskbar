@@ -1260,7 +1260,7 @@ feat: 미니 창 자리 고르기 추가(T2)
 - "보이는"은 사각형이 비어 있지 않고, IsOffscreen이 거짓이며, 작업표시줄 사각형과 겹치는 것이다. 일부만 걸친 앱 버튼도 잡으려고 "완전히 안" 대신 "겹침"으로 본다.
 - UIA는 CacheRequest + FindAll로 필요한 속성만 한 번에 받아 온다. 호출은 한 번에 하나씩만 한다(확인 9).
 
-- [ ] **Step 1: 테스트 작성 — `tests/TaskbarScannerTests.cs`**
+- [x] **Step 1: 테스트 작성 — `tests/TaskbarScannerTests.cs`**
 
 ```csharp
 using System;
@@ -1306,6 +1306,11 @@ namespace UsageBar.Tests
             Assert.Equal(1650, scan.BaselineX.Value, "leftmost SystemTray element");
             Assert.Equal(5, scan.Obstacles.Count, "start, search, task view and two app buttons");
             Assert.Equal(984, scan.Obstacles[4].Right, "last app button");
+
+            // 화면 밖(IsOffscreen)인 SystemTray 요소는 기준선에 쓰지 않는다(7.2.2 1-1).
+            List<ScannedElement> withHidden = Windows11Primary();
+            withHidden.Add(new ScannedElement("Button", "SystemTray.NormalButton", new PxRect(1500, 1032, 1530, 1080), true, IntPtr.Zero));
+            Assert.Equal(1650, ScanRules.Interpret(withHidden, Primary, 1640, IntPtr.Zero).BaselineX.Value, "offscreen tray element ignored");
         }
 
         [Test]
@@ -1356,9 +1361,11 @@ namespace UsageBar.Tests
             list.Add(new ScannedElement("Pane", "WindowsForms10.Window", new PxRect(1540, 1032, 1644, 1080), false, self));
             list.Add(new ScannedElement("Button", "x", new PxRect(1560, 1032, 1600, 1080), false, self));        // 자기 창
             list.Add(El("Button", "Widget", 1700, 1720));                                                          // 기준선 오른쪽
+            list.Add(new ScannedElement("Button", "x", new PxRect(1400, 1000, 1440, 1040), false, IntPtr.Zero));  // 작업표시줄에 일부만 걸침(확인 13)
             TaskbarScan scan = ScanRules.Interpret(list, Primary, null, self);
-            Assert.Equal(6, scan.Obstacles.Count, "5 buttons + the menu item");
+            Assert.Equal(7, scan.Obstacles.Count, "5 buttons + the menu item + the partly overlapping button");
             Assert.Equal(1340, scan.Obstacles[5].Right, "menu item");
+            Assert.Equal(1440, scan.Obstacles[6].Right, "partly overlapping button counts (overlap, not containment)");
         }
 
         [Test]
@@ -1374,9 +1381,9 @@ namespace UsageBar.Tests
 }
 ```
 
-- [ ] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `ScannedElement`, `ScanRules`, `BaselineSource`를 찾을 수 없다는 오류.
+- [x] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `ScannedElement`, `ScanRules`, `BaselineSource`를 찾을 수 없다는 오류.
 
-- [ ] **Step 3: 구현 — `src/Native.cs`**
+- [x] **Step 3: 구현 — `src/Native.cs`**
 
 ```csharp
 using System;
@@ -1430,7 +1437,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 구현 — `src/TaskbarScanner.cs`**
+- [x] **Step 4: 구현 — `src/TaskbarScanner.cs`**
 
 ```csharp
 using System;
@@ -1607,9 +1614,9 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 5: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `118 run, 0 failed`.
+- [x] **Step 5: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `118 run, 0 failed`.
 
-- [ ] **Step 6: 이 PC에서 읽어 보기** — `spikes/build.cmd`의 RenderSheet 줄 다음에 아래 줄을 넣고 `spikes/ScannerCheck.cs`를 만든다.
+- [x] **Step 6: 이 PC에서 읽어 보기** — `spikes/build.cmd`의 RenderSheet 줄 다음에 아래 줄을 넣고 `spikes/ScannerCheck.cs`를 만든다.
 
 ```bat
 if exist ScannerCheck.cs ( "%CSC%" %COMMON% %SRCREF% /target:exe /out:bin\ScannerCheck.exe ScannerCheck.cs SpikeNative.cs @bin\src.rsp || exit /b 1 )
@@ -1707,8 +1714,8 @@ namespace UsageBarSpikes
 - 캡처: `spikes/bin/scannercheck-N.png`(장애물 초록, 기준선 빨강, 자리 잡을 창 노랑)
 
 Claude가 캡처를 열어 초록 상자가 앱 버튼과 맞는지, 빨간 선이 알림 영역(보조는 시계) 왼쪽 끝에 있는지 본다. 읽는 시간은 설계서 7.2.3 실측 문장에 덧붙인다(T0 측정: 첫 회 110~200ms, 이후 20~80ms).
-- [ ] **Step 7: 검토** (공통). 검토 초점: 7.2.1·7.2.2 1 규칙(클래스 이름은 기준선에만 쓰는지, 자기 창 제외, 보조 작업표시줄의 Win32 경로 없음), UIA 예외가 밖으로 나가지 않는지, 확인 9.
-- [ ] **Step 8: 마무리** — 커밋 메시지 예:
+- [x] **Step 7: 검토** (공통). 검토 초점: 7.2.1·7.2.2 1 규칙(클래스 이름은 기준선에만 쓰는지, 자기 창 제외, 보조 작업표시줄의 Win32 경로 없음), UIA 예외가 밖으로 나가지 않는지, 확인 9.
+- [x] **Step 8: 마무리** — 커밋 메시지 예:
 
 ```
 feat: 작업표시줄 요소 읽기 추가(T3)
@@ -2383,6 +2390,7 @@ feat: 작업표시줄 미니 창 추가(T4)
 - 자동 숨김(확인 18): 작업표시줄이 화면 밖에 있으면 읽지 않고 직전 자리를 유지하며, 나타난 뒤 점검에서 다시 읽는다.
 - 기록: 대체 경로로 바뀔 때와 UIA가 실패하기 시작할 때만 error.log에 한 번 쓴다. 쓴 상태는 주·보조 작업표시줄별로 두므로 창을 다시 만들어도 다시 쓰지 않고, 버린 결과는 기록하지 않는다.
 - 탐색기 다시 시작(7.3): TaskbarCreated를 받으면 1초 뒤 다시 붙인다. 2초 점검에서 작업표시줄이 사라졌으면 목록을 다시 만든다.
+- 새로 만든 작업표시줄 창(시작, 탐색기 재시작, 늦게 생긴 보조 작업표시줄)은 1초·3초 뒤에 한 번씩 더 읽는다(T3 검토). 다 그려지기 전의 작업표시줄을 읽어 앱 버튼과 겹친 채 남지 않게 하기 위해서다.
 - 모니터 구성 변경(7.4 4): WM_DISPLAYCHANGE 때 바로, 그리고 1초·3초 뒤에 목록을 다시 만든다. DPI는 읽을 때마다 새로 읽는다(7.4 5).
 - 겹침 방식(7.1 2): 그 모니터를 덮는 전경 창이 있거나 작업표시줄이 화면 밖에 있으면 숨긴다. 전경 창이 바뀔 때와 2초 점검 때 작업표시줄보다 위로 다시 올린다.
 
@@ -2778,9 +2786,28 @@ namespace UsageBar
                 }
                 slot.Window.RightClick += OnRightClick;
                 slots.Add(taskbar, slot);
+                RescanNewLater(slot);
             }
             Log("rebuild (" + reason + "): " + slots.Count + " taskbar(s)");
             ScanAll(reason);
+        }
+
+        // 새로 만든 작업표시줄(시작, 탐색기 재시작, 늦게 생긴 보조 작업표시줄)은 아직 다 그려지기 전일 수 있다.
+        // 덜 채워진 결과로 자리를 잡은 채 남지 않게 1초·3초 뒤에 한 번씩 더 읽는다(7.3, 7.4 4와 같은 값, T3 검토).
+        private async void RescanNewLater(Slot slot)
+        {
+            await Task.Delay(1000);
+            if (!IsCurrent(slot)) return;
+            Scan(slot, "new +1s");
+            await Task.Delay(2000);
+            if (!IsCurrent(slot)) return;
+            Scan(slot, "new +3s");
+        }
+
+        private bool IsCurrent(Slot slot)
+        {
+            Slot current;
+            return !disposed && slots.TryGetValue(slot.Taskbar, out current) && current == slot;
         }
 
         private void OnRightClick(BarWindow window)
@@ -3105,7 +3132,7 @@ namespace UsageBarSpikes
   - 디스플레이 설정에서 배율 바꾸기(13장 5에서 넘어온 확인): 크기·위치가 새 배율로 바뀐다.
   - 가능하면: 모니터 분리·연결, "모든 디스플레이에 작업 표시줄 표시" 끄기·켜기.
   - `--overlay`: 작업표시줄을 누른 뒤 다시 위로 오는지, 전체 화면 앱(브라우저 F11)에서 그 모니터만 숨는지, 작업표시줄 자동 숨김에서 숨는지.
-- [ ] **Step 8: 검토** (공통). 검토 초점: 7.2.3 시점(300ms 묶음, 2초 점검의 싼 값, 같은 결과면 다시 그리지 않음), 7.2.1(1초 제한, 겹치지 않는 호출, 대체 경로 기록 1회, 자기 창 제외), UI 스레드를 막지 않는지, 7.3, 7.4, 7.1 2, 확인 9·12·18.
+- [ ] **Step 8: 검토** (공통). 검토 초점: UIA lock을 기다리는 시간도 다른 작업표시줄의 1초 제한에 들어가는 점(T3 검토에서 넘어온 것), 7.2.3 시점(300ms 묶음, 2초 점검의 싼 값, 같은 결과면 다시 그리지 않음), 7.2.1(1초 제한, 겹치지 않는 호출, 대체 경로 기록 1회, 자기 창 제외), UI 스레드를 막지 않는지, 7.3, 7.4, 7.1 2, 확인 9·12·18.
 - [ ] **Step 9: 마무리** — 커밋 메시지 예:
 
 ```
