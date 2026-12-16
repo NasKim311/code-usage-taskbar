@@ -3746,7 +3746,7 @@ feat: settings.json statusline 연결·해제 로직 추가
 - `gitInstallPath(hive)`: `"HKEY_LOCAL_MACHINE"`·`"HKEY_CURRENT_USER"`의 `SOFTWARE\GitForWindows` `InstallPath` 값(없으면 null).
 - 실제 호출: `GitBash.Find(settingsEnvPath, Environment.GetEnvironmentVariable, GitBash.RegistryInstallPath, File.Exists)`. 빌드에 `/platform` 지정이 없어(anycpu) 64비트 Windows에서는 64비트 프로세스로 돌고, 레지스트리도 64비트 쪽을 읽는다(64비트 Git이 쓰는 위치).
 
-- [ ] **Step 1: 테스트 작성 — `tests/GitBashTests.cs`**
+- [x] **Step 1: 테스트 작성 — `tests/GitBashTests.cs`**
 
 ```csharp
 using System;
@@ -3780,6 +3780,8 @@ namespace UsageBar.Tests
         {
             Assert.Equal(@"D:\Git\bin\bash.exe",
                 GitBash.Find(@"D:\Git\bin\bash.exe", Env(), NoRegistry, Files(@"D:\Git\bin\bash.exe", @"C:\Program Files\Git\bin\bash.exe")), "settings env");
+            Assert.Equal(@"D:/Git/bin/bash.exe",
+                GitBash.Find(@"D:/Git/bin/bash.exe", Env(), NoRegistry, Files(@"D:/Git/bin/bash.exe")), "forward-slash full path accepted");
             Assert.Equal(@"E:\Git\bin\bash.exe",
                 GitBash.Find(null, Env("CLAUDE_CODE_GIT_BASH_PATH", "\"E:\\Git\\bin\\bash.exe\""), NoRegistry, Files(@"E:\Git\bin\bash.exe")), "user env, quotes trimmed");
         }
@@ -3821,6 +3823,7 @@ namespace UsageBar.Tests
             Assert.Null(GitBash.PathFromSettings("{\"env\":[]}"), "env not an object");
             Assert.Null(GitBash.PathFromSettings("{}"), "no env");
             Assert.Null(GitBash.PathFromSettings("[]"), "root not an object");
+            Assert.Null(GitBash.PathFromSettings("{env:{'CLAUDE_CODE_GIT_BASH_PATH':'D:\\x\\bash.exe'}}"), "loose JSON Claude Code cannot read");
         }
 
         [Test]
@@ -3828,14 +3831,26 @@ namespace UsageBar.Tests
         {
             Func<string, string> brokenRegistry = hive => "not a path |<>";
             Assert.Null(GitBash.Find("", Env("PATH", @"C:\Windows;;""C:\bad|dir"""), brokenRegistry, Files()), "no Git Bash, odd values ignored");
+            Assert.Null(GitBash.Find(null, Env("PATH", @"C:\cygwin64\bin;C:\msys64\usr\bin;C:\Tools"), NoRegistry,
+                Files(@"C:\cygwin64\bin\git.exe", @"C:\cygwin64\bin\bash.exe", @"C:\msys64\usr\bin\git.exe", @"C:\msys64\usr\bin\bash.exe", @"C:\Tools\git.exe", @"C:\bin\bash.exe")),
+                "git.exe outside a Git for Windows layout is not Git Bash");
+            Assert.Null(GitBash.Find(@"rel\bash.exe", Env("CLAUDE_CODE_GIT_BASH_PATH", @"C:rel\bash.exe", "PATH", @"cmd;\Git\cmd"), NoRegistry,
+                Files(@"rel\bash.exe", @"C:rel\bash.exe", @"cmd\git.exe", @"bin\bash.exe", @"\Git\cmd\git.exe", @"\Git\bin\bash.exe")),
+                "relative paths are not candidates");
+            Assert.Null(GitBash.Find(null, Env(), NoRegistry, Files(@"C:\Program Files\Git\bin\bash.exe")), "no ProgramFiles variable: no made-up default");
+            Func<string, bool> throwing = path => { throw new UnauthorizedAccessException(); };
+            Assert.Null(GitBash.Find(@"D:\Git\bin\bash.exe", Env("PATH", @"C:\Git\cmd", "ProgramFiles", @"C:\Program Files"), NoRegistry, throwing), "fileExists errors are skipped");
+            Func<string, bool> longPathOk = path => path.EndsWith("git.exe") || path == @"C:\Program Files\Git\bin\bash.exe";
+            Assert.Equal(@"C:\Program Files\Git\bin\bash.exe",
+                GitBash.Find(null, Env("PATH", @"C:\" + new string('a', 300) + @"\cmd", "ProgramFiles", @"C:\Program Files"), NoRegistry, longPathOk), "too long PATH entry skipped without error");
         }
     }
 }
 ```
 
-- [ ] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `GitBash`를 찾을 수 없다는 오류.
+- [x] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `GitBash`를 찾을 수 없다는 오류.
 
-- [ ] **Step 3: 구현 — `src/ClaudeSettings.cs` 끝(네임스페이스 안)에 추가** — 파일 맨 위 `using` 목록에 `using Microsoft.Win32;`를 한 줄 추가한다(`System.Collections.Generic`·`System.IO`는 C7에서 이미 있음).
+- [x] **Step 3: 구현 — `src/ClaudeSettings.cs` 끝(네임스페이스 안)에 추가** — 파일 맨 위 `using` 목록에 `using Microsoft.Win32;`를 한 줄 추가한다(`System.Collections.Generic`·`System.IO`는 C7에서 이미 있음).
 
 ```csharp
     // 설계서 5.1 1(16장 3번 결정). 후보 중 하나라도 bash.exe가 있으면 그 경로, 없으면 null.
@@ -3856,7 +3871,10 @@ namespace UsageBar.Tests
             if (string.IsNullOrWhiteSpace(settingsText)) return null;
             try
             {
-                var root = Json.Parse(settingsText.TrimStart('\uFEFF')) as IDictionary<string, object>;
+                string text = settingsText.TrimStart('\uFEFF');
+                // Claude Code가 읽지 못하는 느슨한 JSON이면 그 env 값은 Claude Code에 없는 값이다(5.1 1-1, 5.1 2).
+                if (!Json.IsStrict(text)) return null;
+                var root = Json.Parse(text) as IDictionary<string, object>;
                 if (root == null) return null;
                 object env;
                 if (!root.TryGetValue("env", out env)) return null;
@@ -3905,15 +3923,23 @@ namespace UsageBar.Tests
                 yield return Under(GitRoot(dir), @"bin\bash.exe");
             }
             // 4·5. 기본 설치 폴더
-            yield return Under(Clean(getEnv("ProgramFiles")) ?? @"C:\Program Files", @"Git\bin\bash.exe");
+            yield return Under(Clean(getEnv("ProgramFiles")), @"Git\bin\bash.exe");
             yield return Under(Clean(getEnv("LOCALAPPDATA")), @"Programs\Git\bin\bash.exe");
         }
 
+        // 완전한 경로만 후보로 본다(5.1 1, C8 검토). 상대 경로는 UsageBar와 Claude Code의 현재 폴더가 달라 잘못 판정할 수 있다.
         private static string Clean(string value)
         {
             if (value == null) return null;
             value = value.Trim().Trim('"').Trim();
-            return value.Length == 0 ? null : value;
+            return IsFullPath(value) ? value : null;
+        }
+
+        // C:\…, C:/…, \\서버\…, //서버/… 만 완전한 경로다(Path.IsPathRooted는 C:rel·\rel도 참으로 본다).
+        private static bool IsFullPath(string value)
+        {
+            if (value.Length >= 3 && char.IsLetter(value[0]) && value[1] == ':' && (value[2] == '\\' || value[2] == '/')) return true;
+            return value.StartsWith(@"\\", StringComparison.Ordinal) || value.StartsWith("//", StringComparison.Ordinal);
         }
 
         // 경로에 쓸 수 없는 글자가 있으면 null(Path.Combine 예외를 막는다).
@@ -3942,7 +3968,7 @@ namespace UsageBar.Tests
             }
         }
 
-        // ...\Git\cmd, ...\Git\bin, ...\Git\mingw64\bin → ...\Git
+        // 5.1 1-3의 두 경우만: ...\Git\cmd, ...\Git\mingw64\bin → ...\Git. 그 밖의 bin(Cygwin·MSYS2 등)은 Git Bash로 보지 않는다.
         private static string GitRoot(string dir)
         {
             try
@@ -3951,22 +3977,22 @@ namespace UsageBar.Tests
                 string parent = Path.GetDirectoryName(dir);
                 if (parent == null) return null;
                 if (string.Equals(name, "cmd", StringComparison.OrdinalIgnoreCase)) return parent;
-                if (!string.Equals(name, "bin", StringComparison.OrdinalIgnoreCase)) return null;
-                if (string.Equals(Path.GetFileName(parent), "mingw64", StringComparison.OrdinalIgnoreCase)) return Path.GetDirectoryName(parent);
-                return parent;
-            }
-            catch (ArgumentException)
-            {
+                if (string.Equals(name, "bin", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(Path.GetFileName(parent), "mingw64", StringComparison.OrdinalIgnoreCase)) return Path.GetDirectoryName(parent);
                 return null;
+            }
+            catch (Exception)
+            {
+                return null;   // 경로에 쓸 수 없는 글자, 너무 긴 경로 등
             }
         }
     }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `92 run, 0 failed`.
-- [ ] **Step 5: 이 PC 경로와 맞춰 보기** — V3에서 확인한 이 PC 값(레지스트리 `InstallPath` = `C:\Program Files\Git`, PATH에 `Git\cmd\git.exe`·`Git\mingw64\bin\git.exe`, `CLAUDE_CODE_GIT_BASH_PATH` 없음)을 규칙에 대입하면 2번(레지스트리) 후보 `C:\Program Files\Git\bin\bash.exe`로 찾힌다. 검토 보고에 적는다. 실제 호출은 T7의 연결 메뉴에서 한다.
-- [ ] **Step 6: 검토** (공통). 검토 초점: 5.1 1의 후보 다섯 가지를 모두 보는지, `PathFromSettings`가 깨진 설정에도 null로 넘어가는지, 이상한 값(빈 값, 따옴표, 경로에 못 쓰는 글자)에 예외 없이 넘어가는지, 찾지 못했을 때 null(자동 연결 거부)로 가는지.
-- [ ] **Step 7: 마무리** — 커밋 메시지 예:
+- [x] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `92 run, 0 failed`.
+- [x] **Step 5: 이 PC 경로와 맞춰 보기** — V3에서 확인한 이 PC 값(레지스트리 `InstallPath` = `C:\Program Files\Git`, PATH에 `Git\cmd\git.exe`·`Git\mingw64\bin\git.exe`, `CLAUDE_CODE_GIT_BASH_PATH` 없음)을 규칙에 대입하면 2번(레지스트리) 후보 `C:\Program Files\Git\bin\bash.exe`로 찾힌다. 검토 보고에 적는다. 실제 호출은 T7의 연결 메뉴에서 한다.
+- [x] **Step 6: 검토** (공통). 검토 초점: 5.1 1의 후보 다섯 가지를 모두 보는지, `PathFromSettings`가 깨진 설정에도 null로 넘어가는지, 이상한 값(빈 값, 따옴표, 경로에 못 쓰는 글자)에 예외 없이 넘어가는지, 찾지 못했을 때 null(자동 연결 거부)로 가는지.
+- [x] **Step 7: 마무리** — 커밋 메시지 예:
 
 ```
 feat: Git Bash 설치 확인 추가

@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.Win32;
 
 namespace UsageBar
 {
@@ -374,6 +375,141 @@ namespace UsageBar
             plan.NewCommand = newCommand;
             plan.NewText = newText;
             return plan;
+        }
+    }
+
+    // 설계서 5.1 1(16장 3번 결정). 후보 중 하나라도 bash.exe가 있으면 그 경로, 없으면 null.
+    public static class GitBash
+    {
+        public static string Find(string settingsEnvPath, Func<string, string> getEnv, Func<string, string> gitInstallPath, Func<string, bool> fileExists)
+        {
+            foreach (string candidate in Candidates(settingsEnvPath, getEnv, gitInstallPath, fileExists))
+            {
+                if (candidate != null && SafeExists(fileExists, candidate)) return candidate;
+            }
+            return null;
+        }
+
+        // 5.1 1: settings.json의 env.CLAUDE_CODE_GIT_BASH_PATH. 없거나 읽을 수 없으면 null(이 후보만 건너뜀).
+        public static string PathFromSettings(string settingsText)
+        {
+            if (string.IsNullOrWhiteSpace(settingsText)) return null;
+            try
+            {
+                string text = settingsText.TrimStart('\uFEFF');
+                // Claude Code가 읽지 못하는 느슨한 JSON이면 그 env 값은 Claude Code에 없는 값이다(5.1 1-1, 5.1 2).
+                if (!Json.IsStrict(text)) return null;
+                var root = Json.Parse(text) as IDictionary<string, object>;
+                if (root == null) return null;
+                object env;
+                if (!root.TryGetValue("env", out env)) return null;
+                var values = env as IDictionary<string, object>;
+                if (values == null) return null;
+                object value;
+                if (!values.TryGetValue("CLAUDE_CODE_GIT_BASH_PATH", out value)) return null;
+                return value as string;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        public static string RegistryInstallPath(string hive)
+        {
+            try
+            {
+                return Registry.GetValue(hive + @"\SOFTWARE\GitForWindows", "InstallPath", null) as string;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static IEnumerable<string> Candidates(string settingsEnvPath, Func<string, string> getEnv, Func<string, string> gitInstallPath, Func<string, bool> fileExists)
+        {
+            // 1. CLAUDE_CODE_GIT_BASH_PATH: settings.json env, 환경변수(UsageBar 프로세스가 받은 값)
+            yield return Clean(settingsEnvPath);
+            yield return Clean(getEnv("CLAUDE_CODE_GIT_BASH_PATH"));
+            // 2. 레지스트리 GitForWindows InstallPath
+            foreach (string hive in new[] { "HKEY_LOCAL_MACHINE", "HKEY_CURRENT_USER" })
+            {
+                yield return Under(Clean(gitInstallPath(hive)), @"bin\bash.exe");
+            }
+            // 3. PATH의 git.exe에서 거슬러 찾은 Git 폴더
+            foreach (string entry in (getEnv("PATH") ?? "").Split(';'))
+            {
+                string dir = Clean(entry);
+                if (dir == null) continue;
+                dir = dir.TrimEnd('\\');
+                string git = Under(dir, "git.exe");
+                if (git == null || !SafeExists(fileExists, git)) continue;
+                yield return Under(GitRoot(dir), @"bin\bash.exe");
+            }
+            // 4·5. 기본 설치 폴더
+            yield return Under(Clean(getEnv("ProgramFiles")), @"Git\bin\bash.exe");
+            yield return Under(Clean(getEnv("LOCALAPPDATA")), @"Programs\Git\bin\bash.exe");
+        }
+
+        // 완전한 경로만 후보로 본다(5.1 1, C8 검토). 상대 경로는 UsageBar와 Claude Code의 현재 폴더가 달라 잘못 판정할 수 있다.
+        private static string Clean(string value)
+        {
+            if (value == null) return null;
+            value = value.Trim().Trim('"').Trim();
+            return IsFullPath(value) ? value : null;
+        }
+
+        // C:\…, C:/…, \\서버\…, //서버/… 만 완전한 경로다(Path.IsPathRooted는 C:rel·\rel도 참으로 본다).
+        private static bool IsFullPath(string value)
+        {
+            if (value.Length >= 3 && char.IsLetter(value[0]) && value[1] == ':' && (value[2] == '\\' || value[2] == '/')) return true;
+            return value.StartsWith(@"\\", StringComparison.Ordinal) || value.StartsWith("//", StringComparison.Ordinal);
+        }
+
+        // 경로에 쓸 수 없는 글자가 있으면 null(Path.Combine 예외를 막는다).
+        private static string Under(string dir, string relative)
+        {
+            if (dir == null) return null;
+            try
+            {
+                return Path.Combine(dir, relative);
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+        }
+
+        private static bool SafeExists(Func<string, bool> fileExists, string path)
+        {
+            try
+            {
+                return fileExists(path);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        // 5.1 1-3의 두 경우만: ...\Git\cmd, ...\Git\mingw64\bin → ...\Git. 그 밖의 bin(Cygwin·MSYS2 등)은 Git Bash로 보지 않는다.
+        private static string GitRoot(string dir)
+        {
+            try
+            {
+                string name = Path.GetFileName(dir);
+                string parent = Path.GetDirectoryName(dir);
+                if (parent == null) return null;
+                if (string.Equals(name, "cmd", StringComparison.OrdinalIgnoreCase)) return parent;
+                if (string.Equals(name, "bin", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(Path.GetFileName(parent), "mingw64", StringComparison.OrdinalIgnoreCase)) return Path.GetDirectoryName(parent);
+                return null;
+            }
+            catch (Exception)
+            {
+                return null;   // 경로에 쓸 수 없는 글자, 너무 긴 경로 등
+            }
         }
     }
 }
