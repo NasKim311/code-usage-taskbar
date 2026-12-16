@@ -88,7 +88,7 @@
 
 **그리기 규칙(6.1, 6.3, 8장):** 창 사각형 전체를 알파 1로 칠하고, 내용은 창 높이 안에서 세로 가운데에 둔다. A는 창 폭을 꽉 채우고, B·E는 오른쪽에 맞춘다(창 오른쪽이 기준선 쪽). 글자는 AntiAlias로 그린다. Segoe UI 숫자는 폭이 모두 같아 따로 맞추지 않는다(T0 실측: 0~9 같은 폭). 오래됨은 내용만 50% 불투명으로 겹친다.
 
-- [ ] **Step 1: 테스트 작성 — `tests/BarPainterTests.cs`**
+- [x] **Step 1: 테스트 작성 — `tests/BarPainterTests.cs`**
 
 ```csharp
 using System;
@@ -286,9 +286,9 @@ namespace UsageBar.Tests
 }
 ```
 
-- [ ] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `BarForm`, `BarModel`, `BarPainter` 등을 찾을 수 없다는 오류.
+- [x] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `BarForm`, `BarModel`, `BarPainter` 등을 찾을 수 없다는 오류.
 
-- [ ] **Step 3: 구현 — `src/BarPainter.cs`**
+- [x] **Step 3: 구현 — `src/BarPainter.cs`**
 
 ```csharp
 using System;
@@ -308,10 +308,10 @@ namespace UsageBar
     {
         public const int WidthA = 104;
         public const int HeightA = 40;
-        // B·E 폭은 16장 1번. T1 Step 6에서 Nas가 정한 값으로 바꾼다(지금 값은 6.1 표의 "약" 값).
-        public const int WidthB = 80;
+        // B·E 폭(16장 1번, 2026-12-16 결정): 100%·125%·150%·175%에서 100% 값과 N/A가 잘리지 않는 폭(B 93, E 64) + 1px.
+        public const int WidthB = 94;
         public const int HeightB = 13;
-        public const int WidthE = 56;
+        public const int WidthE = 65;
         public const int HeightE = 26;
 
         public static int Width(BarForm form)
@@ -685,9 +685,9 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `103 run, 0 failed`.
+- [x] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `103 run, 0 failed`.
 
-- [ ] **Step 5: 그림 확인** — `spikes/build.cmd`를 아래로 바꾼다. 3단계 확인 도구가 제품 소스(Program.cs 제외)를 함께 빌드하도록 `bin\src.rsp`를 만드는 줄과 RenderSheet 줄이 더해진다.
+- [x] **Step 5: 그림 확인** — `spikes/build.cmd`를 아래로 바꾼다. 3단계 확인 도구가 제품 소스(Program.cs 제외)를 함께 빌드하도록 `bin\src.rsp`를 만드는 줄과 RenderSheet 줄이 더해진다.
 
 ```bat
 @echo off
@@ -873,12 +873,12 @@ namespace UsageBarSpikes
 - 라이트 테마 글자색 `#1B1B1B`(설계서 "검정"의 시안 값), E 숫자 굵기(시안 font-weight 600에 맞춘 Segoe UI Semibold)
 - 추정값 회색, 오래됨 50%
 
-- [ ] **Step 6: 16장 1번 정하기** — Step 5 콘솔의 `needed 100% width`와 그림을 Nas에게 보이고 B·E 고정 폭을 정한다. 추천은 그 값에 1px 여유를 둔 값이다(T0 측정: 100%·125%·150%·175%에서 B 내용 폭 최대 92.2·115.2·138.3·161.3px, E 62.3·77.4·94.5·109.5px, `needed 100% width` B 93, E 64 → 추천 B 94px, E 65px). 정해지면:
+- [x] **Step 6: 16장 1번 정하기** — Step 5 콘솔의 `needed 100% width`와 그림을 Nas에게 보이고 B·E 고정 폭을 정한다. 추천은 그 값에 1px 여유를 둔 값이다(T0 측정: 100%·125%·150%·175%에서 B 내용 폭 최대 92.2·115.2·138.3·161.3px, E 62.3·77.4·94.5·109.5px, `needed 100% width` B 93, E 64 → 추천 B 94px, E 65px). 정해지면:
   - `BarSizes.WidthB`·`WidthE` 값과 주석을 바꾼다. 테스트는 상수를 쓰므로 그대로 통과해야 한다.
   - 설계서 6.1 표·치수와 7.2.2 표에 값을 적고, 16장 1번을 지운다(16장 머리말 "결정됨"에 1번을 더한다).
   - 다시 빌드·테스트(`103 run`)하고 RenderSheet를 돌려 100% 값이 잘리지 않는지 본다.
-- [ ] **Step 7: 검토** (공통). 검토 초점: 6.1 치수·6.3 색·8장 상태표와 그림의 대응, 알파 1 배경이 모든 픽셀에 남는지, 오래됨이 내용에만 적용되는지, 브리지 경로가 이 파일을 쓰지 않는지.
-- [ ] **Step 8: 마무리** — 커밋 메시지 예:
+- [x] **Step 7: 검토** (공통). 검토 초점: 6.1 치수·6.3 색·8장 상태표와 그림의 대응, 알파 1 배경이 모든 픽셀에 남는지, 오래됨이 내용에만 적용되는지, 브리지 경로가 이 파일을 쓰지 않는지.
+- [x] **Step 8: 마무리** — 커밋 메시지 예:
 
 ```
 feat: 미니 창 그리기 추가(T1)
