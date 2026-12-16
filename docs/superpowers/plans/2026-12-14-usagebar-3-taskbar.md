@@ -901,17 +901,17 @@ feat: 미니 창 그리기 추가(T1)
 - Produces:
   - `struct PxRect { Left, Top, Right, Bottom }`, `Width`, `Height`, `IsEmpty`, `Intersects(PxRect)`
   - `PlacementInput { Taskbar, Scale, BaselineX(int?), Obstacles(List<PxRect>), Previous(BarForm?), OffsetX }`
-  - `Placement { Form, Window(화면 좌표), FreeWidth }`, `SameAs(Placement)`
+  - `Placement { Form, Window(화면 좌표), FreeWidth }`
   - `BarPlacement.Margin`(6), `BarPlacement.ReturnSlack`(12), `BarPlacement.Compute(PlacementInput)` → Placement
 
 **규칙(7.2.2):**
-- 세로 작업표시줄이거나 기준선이 없으면 숨긴다.
+- 세로 작업표시줄이거나 기준선이 없거나 배율을 모르면(0·NaN) 숨긴다.
 - 창 오른쪽 끝 = 기준선 − 여백 6 − offsetX.
 - 빈 자리 왼쪽 끝 = (창 오른쪽 끝 + 여백)보다 왼쪽에서 시작하는 장애물 중 가장 오른쪽 끝 + 여백. 장애물이 없으면 작업표시줄 왼쪽 끝 + 여백이다. offsetX로 생긴 틈 안의 요소는 창과 겹치지 않으므로 세지 않는다.
 - 빈 자리 폭과 작업표시줄 높이가 모두 맞는 가장 큰 형태(A → B → E)를 고른다. 직전보다 큰 형태로 돌아갈 때는 12px 여유가 더 있어야 한다. 처음 계산이면 여유를 보지 않는다.
 - 모든 치수에 DPI 배율을 곱한다. 창 높이는 작업표시줄 높이 전체이고, 내용은 BarPainter가 세로 가운데에 그린다(확인 8).
 
-- [ ] **Step 1: 테스트 작성 — `tests/BarPlacementTests.cs`**
+- [x] **Step 1: 테스트 작성 — `tests/BarPlacementTests.cs`**
 
 ```csharp
 namespace UsageBar.Tests
@@ -958,6 +958,18 @@ namespace UsageBar.Tests
             Placement p = BarPlacement.Compute(Input(Button(744, 792), Button(792, 840), Button(840, 888), Button(888, 1176)));
             Assert.Equal(BarForm.A, p.Form, "A");
             Assert.Equal(new PxRect(Right - 104, 1032, Right, 1080), p.Window, "right edge at the baseline, full taskbar height");
+
+            // 보조 모니터가 주 모니터 왼쪽에 있으면 화면 좌표가 음수다(7.4).
+            var left = new PlacementInput();
+            left.Taskbar = new PxRect(-1920, 1032, 0, 1080);
+            left.Scale = 1;
+            left.BaselineX = -270;
+            left.Obstacles.Add(new PxRect(-1176, 1032, -888, 1080));
+            left.Obstacles.Add(new PxRect(-200, 1032, -100, 1080));   // 기준선 오른쪽(알림 영역)
+            Placement q = BarPlacement.Compute(left);
+            Assert.Equal(BarForm.A, q.Form, "negative coordinates: A");
+            Assert.Equal(new PxRect(-380, 1032, -276, 1080), q.Window, "negative coordinates: window");
+            Assert.Equal(606, q.FreeWidth, "negative coordinates: free width");
         }
 
         [Test]
@@ -1006,6 +1018,11 @@ namespace UsageBar.Tests
             vertical.Taskbar = new PxRect(0, 0, 62, 1080);
             vertical.BaselineX = 0;
             Assert.Equal(BarForm.Hidden, BarPlacement.Compute(vertical).Form, "vertical taskbar");
+            PlacementInput noScale = Input();
+            noScale.Scale = 0;
+            Assert.Equal(BarForm.Hidden, BarPlacement.Compute(noScale).Form, "unknown scale");
+            noScale.Scale = double.NaN;
+            Assert.Equal(BarForm.Hidden, BarPlacement.Compute(noScale).Form, "NaN scale");
         }
 
         [Test]
@@ -1066,14 +1083,35 @@ namespace UsageBar.Tests
             Assert.Equal(BarForm.A, BarPlacement.Compute(input).Form, "A exactly at 150%");
             input.Obstacles[0] = new PxRect(0, 2088, 2466 - 9 - BarSizes.Scaled(BarSizes.WidthA, 1.5) + 1, 2160);
             Assert.Equal(BarForm.B, BarPlacement.Compute(input).Form, "1px short of A at 150%");
+
+            // 높이 기준도 배율을 곱한다: A 내용 높이 40 × 1.5 = 60
+            input.Obstacles[0] = new PxRect(0, 2088, 2000, 2160);
+            input.Taskbar = new PxRect(0, 2101, 2880, 2160);   // 59px
+            Assert.Equal(BarForm.B, BarPlacement.Compute(input).Form, "59px is too low for A at 150%");
+            input.Taskbar = new PxRect(0, 2100, 2880, 2160);   // 60px
+            Assert.Equal(BarForm.A, BarPlacement.Compute(input).Form, "60px fits A at 150%");
+            input.Taskbar = new PxRect(0, 2088, 2880, 2160);
+
+            // 돌아갈 때 여유도 배율을 곱한다: 12 × 1.5 = 18
+            input.Previous = BarForm.B;
+            input.Obstacles[0] = new PxRect(0, 2088, 2466 - 9 - 156 - 17, 2160);
+            Assert.Equal(BarForm.B, BarPlacement.Compute(input).Form, "17px slack is not enough at 150%");
+            input.Obstacles[0] = new PxRect(0, 2088, 2466 - 9 - 156 - 18, 2160);
+            Assert.Equal(BarForm.A, BarPlacement.Compute(input).Form, "18px slack at 150%");
+            input.Previous = null;
+
+            // offsetX도 배율을 곱한다: 20 × 1.5 = 30
+            input.Obstacles[0] = new PxRect(0, 2088, 2000, 2160);
+            input.OffsetX = 20;
+            Assert.Equal(2475 - 9 - 30, BarPlacement.Compute(input).Window.Right, "offsetX 30 at 150%");
         }
     }
 }
 ```
 
-- [ ] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `PxRect`, `PlacementInput`, `BarPlacement`를 찾을 수 없다는 오류.
+- [x] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `PxRect`, `PlacementInput`, `BarPlacement`를 찾을 수 없다는 오류.
 
-- [ ] **Step 3: 구현 — `src/BarPlacement.cs`**
+- [x] **Step 3: 구현 — `src/BarPlacement.cs`**
 
 ```csharp
 using System;
@@ -1138,12 +1176,6 @@ namespace UsageBar
         public BarForm Form;
         public PxRect Window;   // 화면 좌표. Hidden이면 쓰지 않는다
         public int FreeWidth;   // 빈 자리 폭(기록·확인용)
-
-        public bool SameAs(Placement other)
-        {
-            if (other == null || Form != other.Form) return false;
-            return Form == BarForm.Hidden || Window.Equals(other.Window);
-        }
     }
 
     // 7.2.2 자리 고르기. 작업표시줄의 버튼·알림 영역은 읽기만 하고, 자리가 없으면 UsageBar가 작아지거나 숨는다(7.2).
@@ -1161,6 +1193,7 @@ namespace UsageBar
             if (!input.BaselineX.HasValue) return result;                            // 기준선을 얻지 못함(7.2.1 3)
 
             double scale = input.Scale;
+            if (!(scale > 0)) return result;   // 배율을 모르면(0·NaN) 숨긴다(7.2.1 3과 같은 방향)
             int margin = BarSizes.Scaled(Margin, scale);
             // 창 오른쪽 끝: 기준선에서 여백과 offsetX만큼 왼쪽(9장 offsetX도 빈 자리 계산에 반영).
             int right = input.BaselineX.Value - margin - BarSizes.Scaled(Math.Max(0, input.OffsetX), scale);
@@ -1192,9 +1225,9 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `113 run, 0 failed`.
-- [ ] **Step 5: 검토** (공통). 검토 초점: 12.1 BarPlacement 목록이 모두 테스트되는지, 7.2.2 문장과 계산의 대응(여백 양쪽, 오른쪽 맞춤, 돌아갈 때 여유, offsetX), 확인 8.
-- [ ] **Step 6: 마무리** — 커밋 메시지 예:
+- [x] **Step 4: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `113 run, 0 failed`.
+- [x] **Step 5: 검토** (공통). 검토 초점: 12.1 BarPlacement 목록이 모두 테스트되는지, 7.2.2 문장과 계산의 대응(여백 양쪽, 오른쪽 맞춤, 돌아갈 때 여유, offsetX), 확인 8.
+- [x] **Step 6: 마무리** — 커밋 메시지 예:
 
 ```
 feat: 미니 창 자리 고르기 추가(T2)
