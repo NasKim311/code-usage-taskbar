@@ -1747,7 +1747,7 @@ feat: 작업표시줄 요소 읽기 추가(T3)
 - 툴팁·메뉴의 주인은 우리 주인 창이다. WM_CONTEXTMENU는 작업표시줄로 넘기지 않는다.
 - 위치·크기·그림이 같으면 아무것도 하지 않는다.
 
-- [ ] **Step 1: 구현 — `src/Native.cs` 끝에 추가** — `Native` 클래스를 닫는 `    }`(네임스페이스를 닫는 `}` 바로 위) 앞에 넣는다.
+- [x] **Step 1: 구현 — `src/Native.cs` 끝에 추가** — `Native` 클래스를 닫는 `    }`(네임스페이스를 닫는 `}` 바로 위) 앞에 넣는다.
 
 ```csharp
 
@@ -1938,9 +1938,10 @@ feat: 작업표시줄 요소 읽기 추가(T3)
         // 32bpp ARGB 비트맵을 픽셀 단위 알파로 레이어드 창에 올린다(6.1). 위치는 바꾸지 않고 크기는 비트맵에 맞춘다.
         public static bool UpdateLayered(IntPtr hwnd, System.Drawing.Bitmap bitmap)
         {
+            // GetHbitmap만 예외를 낼 수 있으므로 DC보다 먼저 얻어, 예외가 나도 풀 자원이 없게 한다.
+            IntPtr hBitmap = bitmap.GetHbitmap(System.Drawing.Color.FromArgb(0));
             IntPtr screen = GetDC(IntPtr.Zero);
             IntPtr memory = CreateCompatibleDC(screen);
-            IntPtr hBitmap = bitmap.GetHbitmap(System.Drawing.Color.FromArgb(0));
             IntPtr old = SelectObject(memory, hBitmap);
             try
             {
@@ -1964,7 +1965,7 @@ feat: 작업표시줄 요소 읽기 추가(T3)
         }
 ```
 
-- [ ] **Step 2: 구현 — `src/BarWindow.cs`**
+- [x] **Step 2: 구현 — `src/BarWindow.cs`**
 
 ```csharp
 using System;
@@ -2075,9 +2076,9 @@ namespace UsageBar
             {
                 using (Bitmap bitmap = paint())
                 {
-                    Native.UpdateLayered(Handle, bitmap);
+                    // 실패하면 key를 비워 다음 Show에서 다시 그린다.
+                    paintKey = Native.UpdateLayered(Handle, bitmap) ? key : null;
                 }
-                paintKey = key;
             }
             if (visible && rect.Equals(shown)) return;
             int x = rect.Left;
@@ -2227,9 +2228,9 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 3: 빌드·테스트** — `cmd //c .\\build.cmd && dist/tests.exe` → `118 run, 0 failed`. 화면 코드라 이 항목에는 자동 테스트가 없다.
+- [x] **Step 3: 빌드·테스트** — `cmd //c .\\build.cmd && dist/tests.exe` → `118 run, 0 failed`. 화면 코드라 이 항목에는 자동 테스트가 없다.
 
-- [ ] **Step 4: 확인 도구** — `spikes/build.cmd`의 ScannerCheck 줄 다음에 아래 줄을 넣고 `spikes/BarCheck.cs`를 만든다.
+- [x] **Step 4: 확인 도구** — `spikes/build.cmd`의 ScannerCheck 줄 다음에 아래 줄을 넣고 `spikes/BarCheck.cs`를 만든다.
 
 ```bat
 if exist BarCheck.cs ( "%CSC%" %COMMON% %SRCREF% /target:winexe /out:bin\BarCheck.exe BarCheck.cs SpikeNative.cs @bin\src.rsp || exit /b 1 )
@@ -2343,16 +2344,16 @@ namespace UsageBarSpikes
 }
 ```
 
-- [ ] **Step 5: 잠깐 띄워 캡처** — `(cd spikes && cmd //c .\\build.cmd) && (spikes/bin/BarCheck.exe --seconds 8 &) ; sleep 3; spikes/bin/ShotSpike.exe spikes/bin/t4`. `spikes/bin/BarCheck.log`(작업표시줄마다 attached·자리·형태)와 캡처를 Claude가 확인한다. T0에서 5초 실행으로 보조 작업표시줄의 A가 정상임을 봤다.
-- [ ] **Step 6: Nas와 화면 확인** — `spikes/bin/BarCheck.exe`(10분 뒤 스스로 끝남)를 띄우고 다음을 확인한다.
+- [x] **Step 5: 잠깐 띄워 캡처** — `(cd spikes && cmd //c .\\build.cmd) && (spikes/bin/BarCheck.exe --seconds 8 &) ; sleep 3; spikes/bin/ShotSpike.exe spikes/bin/t4`. `spikes/bin/BarCheck.log`(작업표시줄마다 attached·자리·형태)와 캡처를 Claude가 확인한다. T0에서 5초 실행으로 보조 작업표시줄의 A가 정상임을 봤다.
+- [x] **Step 6: Nas와 화면 확인** — `spikes/bin/BarCheck.exe`(10분 뒤 스스로 끝남)를 띄우고 다음을 확인한다.
   - 위치: 알림 영역(보조는 시계) 바로 왼쪽이고 아이콘과 겹치지 않는다. 자리가 없는 작업표시줄에는 보이지 않는다(로그 `form=Hidden`).
   - 툴팁 3줄이 뜬다(글자 사이 빈 곳 포함).
   - 우클릭하면 우리 메뉴만 뜨고, 바깥을 누르면 닫히며, "종료"가 동작한다(V1에 없던 `MA_NOACTIVATE`가 있어도 같은지).
   - 작업표시줄 빈 곳·앱 아이콘을 누른 뒤에도 보인다.
   - `--form B`, `--form E`: 압축형·최소형 모양이 시안과 같다.
   - `--overlay`: 겹침 창으로 작업표시줄 위에 뜬다. 작업표시줄을 누른 뒤 다시 위로 오는지는 T5에서 본다.
-- [ ] **Step 7: 검토** (공통). 검토 초점: 7.1 1·2와 13장 1·10의 방식(WS_CHILD 뒤 SetParent, 주인 창, WM_CONTEXTMENU 막기, MA_NOACTIVATE), 알파 1, 툴팁 여러 줄, GDI·창 자원 해제, 탐색기가 다시 시작돼 창이 먼저 없어진 경우의 Dispose.
-- [ ] **Step 8: 마무리** — 커밋 메시지 예:
+- [x] **Step 7: 검토** (공통). 검토 초점: 7.1 1·2와 13장 1·10의 방식(WS_CHILD 뒤 SetParent, 주인 창, WM_CONTEXTMENU 막기, MA_NOACTIVATE), 알파 1, 툴팁 여러 줄, GDI·창 자원 해제, 탐색기가 다시 시작돼 창이 먼저 없어진 경우의 Dispose.
+- [x] **Step 8: 마무리** — 커밋 메시지 예:
 
 ```
 feat: 작업표시줄 미니 창 추가(T4)
@@ -3132,7 +3133,7 @@ namespace UsageBarSpikes
   - 디스플레이 설정에서 배율 바꾸기(13장 5에서 넘어온 확인): 크기·위치가 새 배율로 바뀐다.
   - 가능하면: 모니터 분리·연결, "모든 디스플레이에 작업 표시줄 표시" 끄기·켜기.
   - `--overlay`: 작업표시줄을 누른 뒤 다시 위로 오는지, 전체 화면 앱(브라우저 F11)에서 그 모니터만 숨는지, 작업표시줄 자동 숨김에서 숨는지.
-- [ ] **Step 8: 검토** (공통). 검토 초점: UIA lock을 기다리는 시간도 다른 작업표시줄의 1초 제한에 들어가는 점(T3 검토에서 넘어온 것), 7.2.3 시점(300ms 묶음, 2초 점검의 싼 값, 같은 결과면 다시 그리지 않음), 7.2.1(1초 제한, 겹치지 않는 호출, 대체 경로 기록 1회, 자기 창 제외), UI 스레드를 막지 않는지, 7.3, 7.4, 7.1 2, 확인 9·12·18.
+- [ ] **Step 8: 검토** (공통). 검토 초점: UIA lock을 기다리는 시간도 다른 작업표시줄의 1초 제한에 들어가는 점(T3 검토에서 넘어온 것), 7.2.3 시점(300ms 묶음, 2초 점검의 싼 값, 같은 결과면 다시 그리지 않음), 7.2.1(1초 제한, 겹치지 않는 호출, 대체 경로 기록 1회, 자기 창 제외), UI 스레드를 막지 않는지, BarWindow.Show(그리기·GetHbitmap)의 예외가 Check·OnWinEvent 밖으로 나가지 않는지, 메뉴가 떠 있는 동안 그 창을 Dispose하는 경우(T4 검토에서 넘어온 것), 7.3, 7.4, 7.1 2, 확인 9·12·18.
 - [ ] **Step 9: 마무리** — 커밋 메시지 예:
 
 ```
