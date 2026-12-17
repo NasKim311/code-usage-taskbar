@@ -258,5 +258,178 @@ namespace UsageBar
                 ReleaseDC(IntPtr.Zero, screen);
             }
         }
+
+        // ── T5: 작업표시줄 목록, 최상위 창 이벤트, 모니터 ──
+
+        public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+        public delegate void WinEventProc(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
+
+        public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+        public const uint EVENT_OBJECT_CREATE = 0x8000;
+        public const uint EVENT_OBJECT_HIDE = 0x8003;
+        public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+        public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
+        public const int OBJID_WINDOW = 0;
+        public const int CHILDID_SELF = 0;
+        public const uint GW_OWNER = 4;
+        public const uint GA_ROOT = 2;
+        public const uint WS_EX_APPWINDOW = 0x00040000;
+        public const int WM_DISPLAYCHANGE = 0x007E;
+        public const uint MONITOR_DEFAULTTONEAREST = 2;
+        public const int QUNS_BUSY = 2;
+        public const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
+        public const int QUNS_PRESENTATION_MODE = 4;
+        public const int DWMWA_CLOAKED = 14;
+        public const uint WS_CAPTION = 0x00C00000;
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MONITORINFO
+        {
+            public int cbSize;
+            public RECT rcMonitor;
+            public RECT rcWork;
+            public uint dwFlags;
+        }
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetClassNameW")]
+        private static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool IsWindow(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool IsWindowVisible(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr module, WinEventProc proc, uint process, uint thread, uint flags);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool UnhookWinEvent(IntPtr hook);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+        [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool IsZoomed(IntPtr hwnd);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+
+        [DllImport("shell32.dll")]
+        private static extern int SHQueryUserNotificationState(out int state);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "RegisterWindowMessageW")]
+        public static extern uint RegisterWindowMessage(string name);
+
+        public static string ClassName(IntPtr hwnd)
+        {
+            var name = new StringBuilder(256);
+            GetClassNameW(hwnd, name, name.Capacity);
+            return name.ToString();
+        }
+
+        // 최상위 창을 한 번 훑어 작업표시줄 목록(주 작업표시줄을 맨 앞에)과 모니터별 보이는 앱 창 목록을 얻는다
+        // (7.4 1, 7.2.3 2초 점검의 싼 값). 모니터별로 적으므로 창을 다른 모니터로 옮겨도 값이 바뀐다(확인 12).
+        // 다른 가상 데스크톱의 창은 가려져(cloaked) 있어도 IsWindowVisible이 참이므로 뺀다. 수 대신 목록이라
+        // 창 수가 같아도 구성이 바뀌면(가상 데스크톱 전환 등) 값이 바뀐다(7.2.3, T5 검토).
+        public sealed class TopLevel
+        {
+            public readonly List<IntPtr> Taskbars = new List<IntPtr>();
+            public string AppWindows = "";   // "모니터:창,창,…;" 목록. 비교에만 쓴다
+        }
+
+        public static TopLevel ScanTopLevel()
+        {
+            var result = new TopLevel();
+            var perMonitor = new SortedDictionary<long, List<long>>();
+            EnumWindows(delegate(IntPtr hwnd, IntPtr lParam)
+            {
+                string cls = ClassName(hwnd);
+                if (cls == "Shell_TrayWnd") result.Taskbars.Insert(0, hwnd);
+                else if (cls == "Shell_SecondaryTrayWnd") result.Taskbars.Add(hwnd);
+                else if (IsWindowVisible(hwnd) && IsAppWindow(hwnd) && !IsCloaked(hwnd))
+                {
+                    long monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST).ToInt64();
+                    List<long> windows;
+                    if (!perMonitor.TryGetValue(monitor, out windows))
+                    {
+                        windows = new List<long>();
+                        perMonitor[monitor] = windows;
+                    }
+                    windows.Add(hwnd.ToInt64());
+                }
+                return true;
+            }, IntPtr.Zero);
+            var key = new StringBuilder();
+            foreach (KeyValuePair<long, List<long>> pair in perMonitor)
+            {
+                pair.Value.Sort();   // EnumWindows는 Z 순서라, 창을 누르기만 해도 순서가 바뀐다. 정렬해 구성만 비교한다
+                key.Append(pair.Key).Append(':');
+                foreach (long window in pair.Value) key.Append(window).Append(',');
+                key.Append(';');
+            }
+            result.AppWindows = key.ToString();
+            return result;
+        }
+
+        // 다른 가상 데스크톱에 있거나 셸이 숨겨 둔 창(DWMWA_CLOAKED). 읽지 못하면 가려지지 않은 것으로 본다.
+        public static bool IsCloaked(IntPtr hwnd)
+        {
+            int cloaked;
+            return DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out cloaked, sizeof(int)) == 0 && cloaked != 0;
+        }
+
+        // 제목 표시줄이 있는 최대화 창인가(7.1 2: 겹침 방식에서 전체 화면 앱으로 보지 않는다)
+        public static bool IsCaptionedMaximized(IntPtr hwnd)
+        {
+            uint style = unchecked((uint)GetWindowLong(hwnd, GWL_STYLE));
+            return IsZoomed(hwnd) && (style & WS_CAPTION) == WS_CAPTION;
+        }
+
+        // 작업표시줄 단추가 생길 수 있는 최상위 창인가(7.2.3 이벤트 거르기)
+        public static bool IsAppWindow(IntPtr hwnd)
+        {
+            if (GetAncestor(hwnd, GA_ROOT) != hwnd) return false;
+            uint exStyle = unchecked((uint)GetWindowLong(hwnd, GWL_EXSTYLE));
+            return WindowRules.IsAppWindow(exStyle, GetWindow(hwnd, GW_OWNER) != IntPtr.Zero);
+        }
+
+        // 창이 있는 모니터의 사각형(화면 좌표)
+        public static PxRect MonitorRect(IntPtr hwnd)
+        {
+            var info = new MONITORINFO();
+            info.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+            IntPtr monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info)) return new PxRect();
+            return new PxRect(info.rcMonitor.Left, info.rcMonitor.Top, info.rcMonitor.Right, info.rcMonitor.Bottom);
+        }
+
+        // 7.1 2의 보조 판단. 실패하면 0.
+        public static int UserNotificationState()
+        {
+            int state;
+            return SHQueryUserNotificationState(out state) == 0 ? state : 0;
+        }
     }
 }

@@ -1,0 +1,497 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace UsageBar
+{
+    // 7.2.3 최상위 창 이벤트 거르기와 7.1 2 겹침 방식 숨김 판단(순수 로직).
+    public static class WindowRules
+    {
+        public const uint AppWindowStyle = 0x00040000;   // WS_EX_APPWINDOW
+        public const uint ToolWindowStyle = 0x00000080;  // WS_EX_TOOLWINDOW
+
+        // 작업표시줄 단추가 생길 수 있는 창: WS_EX_APPWINDOW이거나, 주인이 없고 WS_EX_TOOLWINDOW가 아니다.
+        public static bool IsAppWindow(uint exStyle, bool hasOwner)
+        {
+            if ((exStyle & AppWindowStyle) != 0) return true;
+            return !hasOwner && (exStyle & ToolWindowStyle) == 0;
+        }
+
+        // 그 모니터를 전부 덮는 창(전체 화면 앱)
+        public static bool CoversMonitor(PxRect window, PxRect monitor)
+        {
+            return !monitor.IsEmpty && window.Left <= monitor.Left && window.Top <= monitor.Top && window.Right >= monitor.Right && window.Bottom >= monitor.Bottom;
+        }
+
+        // 겹침 방식에서 숨길 전체 화면 창인가(7.1 2). 작업표시줄 자동 숨김이면 작업 영역이 모니터 전체라
+        // 최대화한 창도 모니터를 다 덮으므로, 제목 표시줄이 있는 최대화 창은 전체 화면으로 보지 않는다(T5 검토).
+        public static bool IsFullScreen(PxRect window, PxRect monitor, bool captionedMaximized)
+        {
+            return !captionedMaximized && CoversMonitor(window, monitor);
+        }
+
+        // 작업표시줄이 모니터 안에 다 보이지 않으면(자동 숨김으로 화면 밖에 있거나 나오는 중) 숨은 것으로 본다.
+        public static bool TaskbarOffScreen(PxRect taskbar, PxRect monitor)
+        {
+            if (taskbar.IsEmpty || monitor.IsEmpty) return false;
+            return taskbar.Left < monitor.Left || taskbar.Top < monitor.Top || taskbar.Right > monitor.Right || taskbar.Bottom > monitor.Bottom;
+        }
+
+        // 바탕 화면과 작업표시줄은 전체 화면 앱이 아니다.
+        public static bool IsShellClass(string className)
+        {
+            return className == "Progman" || className == "WorkerW" || className == "Shell_TrayWnd" || className == "Shell_SecondaryTrayWnd";
+        }
+    }
+
+    // 미니 창에 그릴 값. 모든 작업표시줄의 창이 같은 값을 그린다(7.4 2).
+    internal sealed class BarState
+    {
+        public readonly BarModel Model;
+        public readonly BarTheme Theme;
+        public readonly string Tooltip;
+        public readonly int OffsetX;   // config offsetX(9장)
+
+        public BarState(BarModel model, BarTheme theme, string tooltip, int offsetX)
+        {
+            Model = model;
+            Theme = theme;
+            Tooltip = tooltip;
+            OffsetX = offsetX;
+        }
+    }
+
+    // 작업표시줄 목록(주 + 보조), 작업표시줄마다 미니 창 하나, 다시 계산하는 시점(7.2.3, 7.3, 7.4)을 맡는다.
+    // UI 스레드에서만 쓴다. UIA 읽기는 백그라운드 스레드에서 하고 결과만 여기서 반영한다(7.1 4).
+    // await 뒤가 UI 스레드로 돌아와야 하므로 Start 전에 UI 동기화 문맥(WindowsFormsSynchronizationContext)이 있어야 한다.
+    internal sealed class TaskbarHost : IDisposable
+    {
+        public const int ScanTimeoutMs = 1000;    // 7.2.1: 작업표시줄당 1초
+        public const int CheckIntervalMs = 2000;  // 7.2.3: 2초 점검
+        public const int EventDelayMs = 300;      // 7.2.3: 최상위 창 이벤트를 300ms 모아서 한 번
+        public const int RecreateDelayMs = 1000;  // 7.3: TaskbarCreated 1초 뒤
+
+        private sealed class Slot
+        {
+            public IntPtr Taskbar;
+            public bool Primary;
+            public BarWindow Window;
+            public uint Dpi = 96;
+            public PxRect Rect;
+            public TaskbarScan Scan;
+            public bool Scanning;
+            public string ScannedSignature;
+            public BarForm? Previous;
+        }
+
+        public event Action<BarWindow> RightClick;
+        public event Action<string> Traced;   // 확인용 기록(HostCheck). 창 제목·경로는 넣지 않는다
+
+        private readonly OwnerWindow owner;
+        private readonly bool forceOverlay;
+        private readonly Dictionary<IntPtr, Slot> slots = new Dictionary<IntPtr, Slot>();
+        private readonly Timer checkTimer = new Timer();
+        private readonly Timer eventTimer = new Timer();
+        private readonly Native.WinEventProc winEventProc;   // 대리자를 필드에 둬 GC가 거두지 않게 한다
+        private readonly uint taskbarCreated;
+        private IntPtr objectHook;
+        private IntPtr foregroundHook;
+        private BarState state;
+        private string appWindows;
+        // 7.2.1 기록은 주·보조 작업표시줄별로 한 번(창을 다시 만들어도 다시 쓰지 않게). [0] 주, [1] 보조
+        private readonly BaselineSource[] loggedSource = { BaselineSource.SystemTray, BaselineSource.SystemTray };
+        private readonly bool[] uiaFailing = new bool[2];
+        private readonly bool[] paintFailing = new bool[2];
+        // 미니 창을 만들지 못한 작업표시줄. 2초 점검이 목록이 바뀐 것으로 보고 Rebuild를 되풀이하지 않게 기억한다(T5 검토).
+        private readonly HashSet<IntPtr> failedTaskbars = new HashSet<IntPtr>();
+        private int displayGeneration;
+        private bool disposed;
+
+        public TaskbarHost(OwnerWindow owner, bool forceOverlay)
+        {
+            this.owner = owner;
+            this.forceOverlay = forceOverlay;
+            taskbarCreated = Native.RegisterWindowMessage("TaskbarCreated");
+            owner.AddHandler(OnOwnerMessage);
+            checkTimer.Interval = CheckIntervalMs;
+            checkTimer.Tick += delegate { Check(); };
+            eventTimer.Interval = EventDelayMs;
+            eventTimer.Tick += delegate
+            {
+                eventTimer.Stop();
+                // 모은 이벤트 뒤 모니터별 앱 창 목록이 실제로 바뀌었을 때만 다시 읽는다(7.2.3).
+                string apps = Native.ScanTopLevel().AppWindows;
+                if (apps == appWindows) return;
+                appWindows = apps;
+                ScanAll("event");
+            };
+            winEventProc = OnWinEvent;
+        }
+
+        public void Start()
+        {
+            if (System.Threading.SynchronizationContext.Current == null) throw new InvalidOperationException("TaskbarHost needs a UI synchronization context");
+            Rebuild("start");
+            // 프로세스 밖 훅(DLL 주입 없음). 우리 프로세스의 창 이벤트는 받지 않는다(7.2.3).
+            uint flags = Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS;
+            objectHook = Native.SetWinEventHook(Native.EVENT_OBJECT_CREATE, Native.EVENT_OBJECT_HIDE, IntPtr.Zero, winEventProc, 0, 0, flags);
+            foregroundHook = Native.SetWinEventHook(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, winEventProc, 0, 0, flags);
+            checkTimer.Start();
+        }
+
+        // 그릴 값이 바뀌면(데이터·테마·설정·1분 타이머) 모든 작업표시줄에 다시 놓는다. 같은 그림이면 BarWindow가 건너뛴다.
+        public void SetState(BarState newState)
+        {
+            state = newState;
+            foreach (Slot slot in slots.Values) Place(slot);
+        }
+
+        // 테마가 바뀌면 작업표시줄 모양도 바뀔 수 있어 다시 읽는다(7.2.3).
+        public void RescanAll()
+        {
+            ScanAll("rescan");
+        }
+
+        private bool OnOwnerMessage(ref Message m)
+        {
+            if (unchecked((uint)m.Msg) == taskbarCreated) RecreateLater();
+            else if (m.Msg == Native.WM_DISPLAYCHANGE) AfterDisplayChange();
+            return false;   // 다른 처리기(GuiApp)도 볼 수 있게 넘긴다
+        }
+
+        // 7.3: 탐색기가 다시 시작되면 1초 뒤 다시 붙인다.
+        private async void RecreateLater()
+        {
+            await Task.Delay(RecreateDelayMs);
+            if (!disposed) Rebuild("taskbar created");
+        }
+
+        // 7.4 4: 모니터 구성이 바뀌면 바로, 그리고 1초·3초 뒤에 한 번씩 더 목록을 만든다(탐색기가 보조 작업표시줄을 늦게 만들 수 있다).
+        private async void AfterDisplayChange()
+        {
+            int generation = ++displayGeneration;
+            Rebuild("display change");
+            await Task.Delay(1000);
+            if (disposed || generation != displayGeneration) return;
+            Rebuild("display change +1s");
+            await Task.Delay(2000);
+            if (disposed || generation != displayGeneration) return;
+            Rebuild("display change +3s");
+        }
+
+        // 작업표시줄 목록을 다시 만든다. 새 작업표시줄에는 창을 만들고, 사라진 작업표시줄의 창은 없앤 뒤, 모두 다시 읽는다.
+        private void Rebuild(string reason)
+        {
+            if (disposed) return;
+            Native.TopLevel top = Native.ScanTopLevel();
+            appWindows = top.AppWindows;
+            var found = new HashSet<IntPtr>(top.Taskbars);
+            failedTaskbars.IntersectWith(found);   // 사라진 작업표시줄은 잊는다
+            foreach (IntPtr taskbar in new List<IntPtr>(slots.Keys))
+            {
+                Slot old = slots[taskbar];
+                if (found.Contains(taskbar) && Native.IsWindow(taskbar) && old.Window.Handle != IntPtr.Zero) continue;
+                old.Window.Dispose();
+                slots.Remove(taskbar);
+            }
+            foreach (IntPtr taskbar in top.Taskbars)
+            {
+                if (slots.ContainsKey(taskbar)) continue;
+                var slot = new Slot();
+                slot.Taskbar = taskbar;
+                slot.Primary = Native.ClassName(taskbar) == "Shell_TrayWnd";
+                try
+                {
+                    slot.Window = new BarWindow(taskbar, owner, forceOverlay);
+                }
+                catch (Exception ex)
+                {
+                    // 만들지 못한 작업표시줄은 기억해 두고 다음 Rebuild(탐색기 재시작, 모니터 구성 변경, 목록 변경) 때 다시 만든다.
+                    // 기록은 작업표시줄마다 한 번만 쓴다(T5 검토).
+                    if (failedTaskbars.Add(taskbar)) ErrorLog.Write("Taskbar.Create", ex);
+                    continue;
+                }
+                failedTaskbars.Remove(taskbar);
+                slot.Window.RightClick += OnRightClick;
+                slots.Add(taskbar, slot);
+                RescanNewLater(slot);
+            }
+            Log("rebuild (" + reason + "): " + slots.Count + " taskbar(s)");
+            ScanAll(reason);
+        }
+
+        // 새로 만든 작업표시줄(시작, 탐색기 재시작, 늦게 생긴 보조 작업표시줄)은 아직 다 그려지기 전일 수 있다.
+        // 덜 채워진 결과로 자리를 잡은 채 남지 않게 1초·3초 뒤에 한 번씩 더 읽는다(7.3, 7.4 4와 같은 값, T3 검토).
+        private async void RescanNewLater(Slot slot)
+        {
+            await Task.Delay(1000);
+            if (!IsCurrent(slot)) return;
+            Scan(slot, "new +1s");
+            await Task.Delay(2000);
+            if (!IsCurrent(slot)) return;
+            Scan(slot, "new +3s");
+        }
+
+        private bool IsCurrent(Slot slot)
+        {
+            Slot current;
+            return !disposed && slots.TryGetValue(slot.Taskbar, out current) && current == slot;
+        }
+
+        private void OnRightClick(BarWindow window)
+        {
+            Action<BarWindow> handler = RightClick;
+            if (handler != null) handler(window);
+        }
+
+        // 7.2.3 2초 점검: 싼 값만 비교하고 바뀌었을 때만 다시 읽는다. 7.3: 부모가 사라졌으면 다시 붙인다.
+        private void Check()
+        {
+            if (disposed) return;
+            Native.TopLevel top = Native.ScanTopLevel();
+            if (!SameTaskbars(top.Taskbars))
+            {
+                Rebuild("taskbar list changed");
+                return;
+            }
+            bool appsChanged = top.AppWindows != appWindows;
+            appWindows = top.AppWindows;
+            foreach (Slot slot in new List<Slot>(slots.Values))
+            {
+                if (slot.Window.Handle == IntPtr.Zero)
+                {
+                    Rebuild("window lost");
+                    return;
+                }
+                if (appsChanged || Signature(slot) != slot.ScannedSignature) Scan(slot, appsChanged ? "app windows" : "signature");   // 화면 밖이면 Scan이 건너뛴다
+                else if (!slot.Window.Attached)
+                {
+                    slot.Window.KeepOnTop();
+                    Place(slot);   // 겹침 방식: 전체 화면·자동 숨김 다시 판단(7.1 2)
+                }
+            }
+        }
+
+        // 미니 창을 만들지 못한 작업표시줄(failedTaskbars)도 아는 것으로 본다(Rebuild 되풀이 방지, T5 검토).
+        private bool SameTaskbars(List<IntPtr> found)
+        {
+            if (found.Count != slots.Count + failedTaskbars.Count) return false;
+            foreach (IntPtr taskbar in found)
+            {
+                if (!slots.ContainsKey(taskbar) && !failedTaskbars.Contains(taskbar)) return false;
+            }
+            return true;
+        }
+
+        // 싼 값: 작업표시줄 사각형, DPI(7.4 5), 주 작업표시줄의 TrayNotifyWnd 사각형(트레이 아이콘 개수 변화).
+        private static string Signature(Slot slot)
+        {
+            return Native.WindowRect(slot.Taskbar) + "|" + Native.GetDpiForWindow(slot.Taskbar) + "|"
+                + (slot.Primary ? Native.TrayNotifyRect(slot.Taskbar).ToString() : "");
+        }
+
+        private void ScanAll(string reason)
+        {
+            foreach (Slot slot in new List<Slot>(slots.Values)) Scan(slot, reason);
+        }
+
+        private async void Scan(Slot slot, string reason)
+        {
+            if (disposed) return;
+            if (slot.Scanning)
+            {
+                // 7.2.1: 이전 호출이 끝나지 않았으면 새 호출을 만들지 않는다. 진행 중인 읽기는 이 요청의 변화 전 상태를
+                // 읽었을 수 있으므로 비교값을 비워, 다음 2초 점검에서 다시 읽게 한다(T5 검토).
+                slot.ScannedSignature = null;
+                return;
+            }
+            PxRect startRect = Native.WindowRect(slot.Taskbar);
+            if (WindowRules.TaskbarOffScreen(startRect, Native.MonitorRect(slot.Taskbar)))
+            {
+                // 자동 숨김으로 화면 밖에 있으면 읽지 않고 직전 자리를 유지한다(확인 18). 나타난 뒤 점검에서 다시 읽는다.
+                slot.ScannedSignature = null;
+                if (!slot.Window.Attached) Place(slot);   // 겹침 창은 숨긴다(7.1 2)
+                return;
+            }
+            slot.Scanning = true;
+            slot.ScannedSignature = Signature(slot);
+            IntPtr taskbar = slot.Taskbar;
+            bool primary = slot.Primary;
+            IntPtr self = slot.Window.Handle;
+            Task<TaskbarScan> work = Task.Run(() => TaskbarScanner.Scan(taskbar, primary, self));
+            try
+            {
+                if (await Task.WhenAny(work, Task.Delay(ScanTimeoutMs)) != work)
+                {
+                    // 7.2.1: 1초를 넘기면 직전 결과를 유지한다. 끝날 때까지 기다린 뒤 다음 점검에서 다시 읽게 한다.
+                    slot.ScannedSignature = null;
+                    Log((primary ? "primary" : "secondary") + " scan timed out (" + reason + ")");
+                    try { await work; }
+                    catch (Exception) { }
+                    return;
+                }
+                TaskbarScan scan = await work;
+                Slot current;
+                if (disposed || !slots.TryGetValue(taskbar, out current) || current != slot) return;
+                PxRect endRect = Native.WindowRect(taskbar);
+                if (!endRect.Equals(startRect) || WindowRules.TaskbarOffScreen(endRect, Native.MonitorRect(taskbar)))
+                {
+                    // 읽는 동안 작업표시줄이 움직였으면(자동 숨김으로 내려가는 중 등) 요소가 화면 밖으로 읽혔을 수 있다.
+                    // 결과를 버리고(기록도 하지 않음) 다음 점검에서 다시 읽는다(확인 18, T5 검토).
+                    slot.ScannedSignature = null;
+                    if (!slot.Window.Attached) Place(slot);   // 겹침 창은 숨은 작업표시줄을 따라 숨긴다(7.1 2)
+                    Log((primary ? "primary" : "secondary") + " taskbar moved while reading, discarded (" + reason + ")");
+                    return;
+                }
+                if (!scan.UiaOk && slot.Scan != null && slot.Scan.UiaOk)
+                {
+                    // 한 번 성공한 뒤의 UIA 실패는 시간 초과처럼 직전 결과를 유지하고 다음 점검에서 다시 읽는다(확인 9).
+                    // Win32 대체 경로(7.2.1 2)는 겹침 판정을 못 하므로 UIA를 한 번도 읽지 못했을 때만 쓴다.
+                    RememberUia(primary, scan);
+                    slot.ScannedSignature = null;
+                    Log((primary ? "primary" : "secondary") + " uia failed, keeping the previous result (" + reason + ")");
+                    return;
+                }
+                RememberUia(primary, scan);
+                RememberSource(primary, scan);
+                slot.Scan = scan;
+                slot.Rect = endRect;
+                slot.Dpi = Native.GetDpiForWindow(taskbar);
+                if (slot.Dpi == 0) slot.Dpi = 96;
+                Place(slot);
+                Log((primary ? "primary" : "secondary") + " scan (" + reason + "): " + scan.ElapsedMs + " ms, source " + scan.Source
+                    + ", obstacles " + scan.Obstacles.Count + ", form " + (slot.Previous.HasValue ? slot.Previous.Value.ToString() : "-"));
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("Taskbar.Scan", ex);
+            }
+            finally
+            {
+                slot.Scanning = false;
+            }
+        }
+
+        // 7.2.1: 대체 경로(SystemTray 외의 기준선, Win32, 숨김)로 바뀔 때와 UIA가 실패하기 시작할 때만 error.log에 한 번 쓴다.
+        // 쓴 상태는 주·보조별로 둔다. 버린 결과(직전 결과 유지)의 기준선 출처는 기록하지 않는다.
+        private void RememberSource(bool primary, TaskbarScan scan)
+        {
+            int i = primary ? 0 : 1;
+            if (scan.Source == loggedSource[i]) return;
+            if (scan.Source != BaselineSource.SystemTray) ErrorLog.Note("Taskbar", (primary ? "primary" : "secondary") + " baseline from " + scan.Source);
+            loggedSource[i] = scan.Source;
+        }
+
+        private void RememberUia(bool primary, TaskbarScan scan)
+        {
+            int i = primary ? 0 : 1;
+            if (scan.UiaError != null && !uiaFailing[i]) ErrorLog.Write("Taskbar.Uia", scan.UiaError);
+            uiaFailing[i] = scan.UiaError != null;
+        }
+
+        // 7.2.2 자리 고르기 → 미니 창에 반영. 결과 위치·단계·그림이 같으면 BarWindow가 아무것도 하지 않는다(7.2.3).
+        private void Place(Slot slot)
+        {
+            if (disposed || state == null || slot.Scan == null || slot.Window.Handle == IntPtr.Zero) return;
+            double scale = slot.Dpi / 96.0;
+            var input = new PlacementInput();
+            input.Taskbar = slot.Rect;
+            input.Scale = scale;
+            input.BaselineX = slot.Scan.BaselineX;
+            input.Obstacles = slot.Scan.Obstacles;
+            input.Previous = slot.Previous;
+            input.OffsetX = state.OffsetX;
+            Placement placement = BarPlacement.Compute(input);
+            slot.Previous = placement.Form;
+            if (placement.Form == BarForm.Hidden || (!slot.Window.Attached && OverlayHidden(slot)))
+            {
+                slot.Window.Hide();
+                return;
+            }
+            BarForm form = placement.Form;
+            PxRect window = placement.Window;
+            BarModel model = state.Model;
+            BarTheme theme = state.Theme;
+            string key = form + "|" + slot.Dpi + "|" + window.Width + "x" + window.Height + "|" + (theme.IsLight ? "light" : "dark") + "|" + model.Key;
+            int i = slot.Primary ? 0 : 1;
+            try
+            {
+                slot.Window.Show(window, key, () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height));
+                slot.Window.SetTooltip(state.Tooltip);
+                paintFailing[i] = false;
+            }
+            catch (Exception ex)
+            {
+                // 그리기(GDI+·GetHbitmap)가 실패하면 예전 크기·자리로 남아 앱 단추와 겹치지 않게 그 창만 숨긴다(7.2).
+                // 숨긴 창은 다음 Place에서 다시 그린다. 예외를 밖(훅 콜백·타이머)으로 내보내지 않고, 기록은 실패가 시작될 때 한 번만 쓴다(T5 검토).
+                if (!paintFailing[i]) ErrorLog.Write("Taskbar.Paint", ex);
+                paintFailing[i] = true;
+                slot.Window.Hide();
+            }
+        }
+
+        // 7.1 2: 겹침 방식은 그 모니터를 전부 덮는 전경 창(제목 표시줄이 있는 최대화 창 제외)이 있거나,
+        // 작업표시줄이 자동 숨김으로 화면 밖에 있으면 숨긴다.
+        // SHQueryUserNotificationState는 모니터를 구분하지 못하므로 전경 창이 그 모니터에 있을 때만 보조로 쓴다.
+        private static bool OverlayHidden(Slot slot)
+        {
+            PxRect monitor = Native.MonitorRect(slot.Taskbar);
+            if (WindowRules.TaskbarOffScreen(Native.WindowRect(slot.Taskbar), monitor)) return true;
+            IntPtr foreground = Native.GetForegroundWindow();
+            if (foreground == IntPtr.Zero || WindowRules.IsShellClass(Native.ClassName(foreground))) return false;
+            if (!Native.MonitorRect(foreground).Equals(monitor)) return false;
+            if (WindowRules.IsFullScreen(Native.WindowRect(foreground), monitor, Native.IsCaptionedMaximized(foreground))) return true;
+            int quns = Native.UserNotificationState();
+            return quns == Native.QUNS_BUSY || quns == Native.QUNS_RUNNING_D3D_FULL_SCREEN || quns == Native.QUNS_PRESENTATION_MODE;
+        }
+
+        // 훅 콜백은 훅을 건 스레드(UI 스레드)의 메시지 루프에서 불린다. 네이티브 콜백이라 여기서 나간 예외는
+        // Application.ThreadException이 잡지 못하므로 밖으로 내보내지 않는다(T5 검토).
+        private void OnWinEvent(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
+        {
+            try
+            {
+                if (disposed || idObject != Native.OBJID_WINDOW || idChild != Native.CHILDID_SELF || hwnd == IntPtr.Zero) return;
+                if (eventType == Native.EVENT_SYSTEM_FOREGROUND)
+                {
+                    foreach (Slot slot in slots.Values)
+                    {
+                        if (slot.Window.Attached) continue;
+                        slot.Window.KeepOnTop();
+                        Place(slot);
+                    }
+                    return;
+                }
+                // 작업표시줄 단추가 생길 수 있는 최상위 창만. 이미 사라진 창은 확인할 수 없으므로 들이되,
+                // 타이머가 끝날 때 모니터별 앱 창 목록이 바뀌었는지 다시 본다(7.2.3).
+                if (Native.IsWindow(hwnd) && !Native.IsAppWindow(hwnd)) return;
+                if (!eventTimer.Enabled) eventTimer.Start();   // 첫 이벤트부터 300ms 모은다(다시 걸지 않아 밀리지 않는다)
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("Taskbar.Event", ex);
+            }
+        }
+
+        private void Log(string text)
+        {
+            Action<string> traced = Traced;
+            if (traced != null) traced(text);
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            checkTimer.Stop();
+            eventTimer.Stop();
+            checkTimer.Dispose();
+            eventTimer.Dispose();
+            if (objectHook != IntPtr.Zero) Native.UnhookWinEvent(objectHook);
+            if (foregroundHook != IntPtr.Zero) Native.UnhookWinEvent(foregroundHook);
+            foreach (Slot slot in slots.Values) slot.Window.Dispose();
+            slots.Clear();
+        }
+    }
+}
