@@ -62,7 +62,7 @@
 | 9 | UIA 호출 | 한 번에 하나씩 한다(첫 호출을 동시에 하면 한쪽이 실패, T0 실측). 한 번 성공한 뒤의 실패는 직전 결과를 유지한다. Win32 대체 경로는 UIA를 한 번도 못 읽었을 때만 쓴다. 7.2.1 |
 | 10 | 소스 구성 | `src/BarPainter.cs`(그리기), `src/GuiApp.cs`(GUI 흐름·감시), `src/AppMenu.cs`(메뉴·대화상자)를 더한다. 3장 표, 14장 |
 | 11 | 첫 실행의 "나중에" 안내 | 따로 창을 띄우지 않고 첫 실행 창 본문에 미리 적는다. 6.6 |
-| 12 | 창을 다른 모니터로 옮겼을 때 | 2초 점검과 이벤트 확인의 싼 값에 모니터별 보이는 앱 창 수를 넣어 다시 계산한다. 7.2.3 |
+| 12 | 창을 다른 모니터로 옮겼을 때 | 2초 점검과 이벤트 확인의 싼 값에 모니터별 보이는 앱 창 수를 넣어 다시 계산한다. 7.2.3 (T5 검토에서 수 대신 목록으로 바꾸고 가상 데스크톱에 가려진 창을 뺌) |
 | 13 | "화면에 보이는 요소" 판정 | 작업표시줄 사각형과 겹치면 보이는 것으로 본다(일부만 걸친 앱 버튼도 장애물로). 7.2.1 1, 7.2.2 1 |
 | 14 | 글자색·숫자 굵기 | 라이트 글자 `#1B1B1B`, E 숫자 Segoe UI Semibold(시안 값). 6.1 |
 | 15 | 연결 상태 확인 시점 | 2초마다 확인하되 settings.json이 바뀌었을 때만 읽는다. 이벤트 묶음 200·300ms, 1분 타이머 여유 250ms는 구현 값이다. 5.3 |
@@ -2374,28 +2374,29 @@ feat: 작업표시줄 미니 창 추가(T4)
 **Interfaces:**
 - Consumes: `TaskbarScanner`(T3), `BarWindow`·`OwnerWindow`(T4), `BarPlacement`(T2), `BarPainter`(T1)
 - Produces:
-  - `WindowRules.IsAppWindow(uint exStyle, bool hasOwner)`, `CoversMonitor(PxRect, PxRect)`, `TaskbarOffScreen(PxRect, PxRect)`, `IsShellClass(string)`
+  - `WindowRules.IsAppWindow(uint exStyle, bool hasOwner)`, `CoversMonitor(PxRect, PxRect)`, `IsFullScreen(PxRect, PxRect, bool captionedMaximized)`, `TaskbarOffScreen(PxRect, PxRect)`, `IsShellClass(string)`
   - `BarState(BarModel model, BarTheme theme, string tooltip, int offsetX)`
   - `TaskbarHost(OwnerWindow owner, bool forceOverlay)`: `Start()`, `SetState(BarState)`, `RescanAll()`, `event Action<BarWindow> RightClick`, `event Action<string> Traced`(확인용 기록), `Dispose()`. UI 스레드에서만 쓰고, `Start` 전에 UI 동기화 문맥(`WindowsFormsSynchronizationContext`)이 있어야 한다(없으면 `Start`가 예외). await 뒤 코드가 UI 스레드로 돌아오게 하기 위해서다
   - 상수 `ScanTimeoutMs` 1000, `CheckIntervalMs` 2000, `EventDelayMs` 300, `RecreateDelayMs` 1000
-  - Native: `ScanTopLevel()`(작업표시줄 목록 + 모니터별 보이는 앱 창 수), `IsAppWindow(IntPtr)`, WinEvent 훅, `MonitorRect`, `UserNotificationState`, `RegisterWindowMessage`, `ClassName`, `IsWindow` 등
+  - Native: `ScanTopLevel()`(작업표시줄 목록 + 모니터별 보이는 앱 창 목록, 가상 데스크톱에 가려진 창 제외), `IsAppWindow(IntPtr)`, `IsCloaked`, `IsCaptionedMaximized`, WinEvent 훅, `MonitorRect`, `UserNotificationState`, `RegisterWindowMessage`, `ClassName`, `IsWindow` 등
 
 **동작:**
-- 작업표시줄마다 미니 창 하나(7.4 1·2): 주 작업표시줄을 맨 앞에 둔다. 새 작업표시줄에는 창을 만들고, 사라진 작업표시줄의 창은 없앤다.
+- 작업표시줄마다 미니 창 하나(7.4 1·2): 주 작업표시줄을 맨 앞에 둔다. 새 작업표시줄에는 창을 만들고, 사라진 작업표시줄의 창은 없앤다. 창을 만들지 못한 작업표시줄은 기억해 두고 다음 목록 다시 만들기 때 다시 만든다(기록은 작업표시줄마다 한 번, 2초 점검이 되풀이하지 않음, T5 검토).
 - 다시 읽는 시점(7.2.3):
-  - 최상위 앱 창의 생성·제거·표시·숨김 이벤트: 첫 이벤트부터 300ms를 모으고(타이머를 다시 걸지 않아 밀리지 않음), 끝났을 때 모니터별 앱 창 수가 바뀌었으면 다시 읽는다
-  - 2초 점검: 작업표시줄 목록, 모니터별 보이는 앱 창 수(창을 다른 모니터로 옮긴 경우도 잡음, 확인 12), 작업표시줄 사각형·DPI, 주 작업표시줄 TrayNotifyWnd 사각형을 비교해 바뀌었을 때만
+  - 최상위 앱 창의 생성·제거·표시·숨김 이벤트: 첫 이벤트부터 300ms를 모으고(타이머를 다시 걸지 않아 밀리지 않음), 끝났을 때 모니터별 앱 창 목록이 바뀌었으면 다시 읽는다
+  - 2초 점검: 작업표시줄 목록, 모니터별 보이는 앱 창 목록(창을 다른 모니터로 옮긴 경우도 잡음, 확인 12. 다른 가상 데스크톱에 있어 가려진 창은 빼서 데스크톱을 바꿔도 잡음, T5 검토), 작업표시줄 사각형·DPI, 주 작업표시줄 TrayNotifyWnd 사각형을 비교해 바뀌었을 때만
   - 테마 변경(`RescanAll`)
-- UIA 읽기(7.2.1): `Task.Run`으로 백그라운드에서 1초 제한으로 읽는다. 이전 호출이 끝나지 않았으면 새로 만들지 않는다. 시간을 넘기면 직전 결과를 유지하고 다음 점검에서 다시 읽는다.
+- UIA 읽기(7.2.1): `Task.Run`으로 백그라운드에서 1초 제한으로 읽는다. 1초에는 다른 작업표시줄의 UIA 호출을 기다리는 시간도 들어간다(T5 검토 결정). 이전 호출이 끝나지 않았으면 새로 만들지 않고, 대신 다음 2초 점검에서 다시 읽는다(T5 검토). 시간을 넘기면 직전 결과를 유지하고 다음 점검에서 다시 읽는다.
 - UIA 실패(확인 9): 한 번 성공한 뒤의 실패는 직전 결과를 유지한다. Win32 대체 경로는 UIA를 한 번도 못 읽었을 때만 쓴다.
-- 자동 숨김(확인 18): 작업표시줄이 화면 밖에 있으면 읽지 않고 직전 자리를 유지하며, 나타난 뒤 점검에서 다시 읽는다.
+- 자동 숨김(확인 18): 작업표시줄이 화면 밖에 있으면 읽지 않고 직전 자리를 유지하며, 나타난 뒤 점검에서 다시 읽는다. 읽는 동안 작업표시줄이 움직였으면 결과를 버리고(기록하지 않음) 다음 점검에서 다시 읽는다(T5 검토).
 - 기록: 대체 경로로 바뀔 때와 UIA가 실패하기 시작할 때만 error.log에 한 번 쓴다. 쓴 상태는 주·보조 작업표시줄별로 두므로 창을 다시 만들어도 다시 쓰지 않고, 버린 결과는 기록하지 않는다.
 - 탐색기 다시 시작(7.3): TaskbarCreated를 받으면 1초 뒤 다시 붙인다. 2초 점검에서 작업표시줄이 사라졌으면 목록을 다시 만든다.
 - 새로 만든 작업표시줄 창(시작, 탐색기 재시작, 늦게 생긴 보조 작업표시줄)은 1초·3초 뒤에 한 번씩 더 읽는다(T3 검토). 다 그려지기 전의 작업표시줄을 읽어 앱 버튼과 겹친 채 남지 않게 하기 위해서다.
 - 모니터 구성 변경(7.4 4): WM_DISPLAYCHANGE 때 바로, 그리고 1초·3초 뒤에 목록을 다시 만든다. DPI는 읽을 때마다 새로 읽는다(7.4 5).
-- 겹침 방식(7.1 2): 그 모니터를 덮는 전경 창이 있거나 작업표시줄이 화면 밖에 있으면 숨긴다. 전경 창이 바뀔 때와 2초 점검 때 작업표시줄보다 위로 다시 올린다.
+- 겹침 방식(7.1 2): 그 모니터를 덮는 전경 창(제목 표시줄이 있는 최대화 창 제외, T5 검토 결정)이 있거나 작업표시줄이 화면 밖에 있으면 숨긴다. 전경 창이 바뀔 때와 2초 점검 때 작업표시줄보다 위로 다시 올린다.
+- 그리기 실패: 그 창만 숨기고 다음에 다시 그린다. 예외를 훅 콜백·타이머 밖으로 내보내지 않고, 기록은 실패가 시작될 때 한 번만 쓴다(T5 검토).
 
-- [ ] **Step 1: 테스트 작성 — `tests/TaskbarHostTests.cs`**
+- [x] **Step 1: 테스트 작성 — `tests/TaskbarHostTests.cs`**
 
 ```csharp
 namespace UsageBar.Tests
@@ -2419,6 +2420,9 @@ namespace UsageBar.Tests
             Assert.True(WindowRules.CoversMonitor(new PxRect(-8, -8, 1928, 1088), monitor), "bigger than the monitor");
             Assert.False(WindowRules.CoversMonitor(new PxRect(-8, -8, 1928, 1040), monitor), "maximized window leaves the taskbar");
             Assert.False(WindowRules.CoversMonitor(new PxRect(0, 0, 1920, 1080), new PxRect()), "unknown monitor");
+            Assert.False(WindowRules.IsFullScreen(new PxRect(-8, -8, 1928, 1088), monitor, true), "maximized window with a title bar while the taskbar auto-hides");
+            Assert.True(WindowRules.IsFullScreen(new PxRect(0, 0, 1920, 1080), monitor, false), "borderless full screen");
+            Assert.False(WindowRules.IsFullScreen(new PxRect(-8, -8, 1928, 1040), monitor, false), "window that leaves the taskbar");
             Assert.False(WindowRules.TaskbarOffScreen(new PxRect(0, 1032, 1920, 1080), monitor), "taskbar shown");
             Assert.True(WindowRules.TaskbarOffScreen(new PxRect(0, 1078, 1920, 1126), monitor), "auto-hidden below the screen");
             Assert.True(WindowRules.TaskbarOffScreen(new PxRect(0, 1060, 1920, 1108), monitor), "sliding in");
@@ -2436,9 +2440,9 @@ namespace UsageBar.Tests
 }
 ```
 
-- [ ] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `WindowRules`를 찾을 수 없다는 오류.
+- [x] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `WindowRules`를 찾을 수 없다는 오류.
 
-- [ ] **Step 3: 구현 — `src/Native.cs` 끝에 추가** (T4와 같은 자리)
+- [x] **Step 3: 구현 — `src/Native.cs` 끝에 추가** (T4와 같은 자리)
 
 ```csharp
 
@@ -2462,6 +2466,8 @@ namespace UsageBar.Tests
         public const int QUNS_BUSY = 2;
         public const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
         public const int QUNS_PRESENTATION_MODE = 4;
+        public const int DWMWA_CLOAKED = 14;
+        public const uint WS_CAPTION = 0x00C00000;
 
         [StructLayout(LayoutKind.Sequential)]
         public struct MONITORINFO
@@ -2510,6 +2516,13 @@ namespace UsageBar.Tests
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
 
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool IsZoomed(IntPtr hwnd);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+
         [DllImport("shell32.dll")]
         private static extern int SHQueryUserNotificationState(out int state);
 
@@ -2523,36 +2536,62 @@ namespace UsageBar.Tests
             return name.ToString();
         }
 
-        // 최상위 창을 한 번 훑어 작업표시줄 목록(주 작업표시줄을 맨 앞에)과 모니터별 보이는 앱 창 수를 얻는다
-        // (7.4 1, 7.2.3 2초 점검의 싼 값). 모니터별로 세므로 창을 다른 모니터로 옮겨도 값이 바뀐다(확인 12).
+        // 최상위 창을 한 번 훑어 작업표시줄 목록(주 작업표시줄을 맨 앞에)과 모니터별 보이는 앱 창 목록을 얻는다
+        // (7.4 1, 7.2.3 2초 점검의 싼 값). 모니터별로 적으므로 창을 다른 모니터로 옮겨도 값이 바뀐다(확인 12).
+        // 다른 가상 데스크톱의 창은 가려져(cloaked) 있어도 IsWindowVisible이 참이므로 뺀다. 수 대신 목록이라
+        // 창 수가 같아도 구성이 바뀌면(가상 데스크톱 전환 등) 값이 바뀐다(7.2.3, T5 검토).
         public sealed class TopLevel
         {
             public readonly List<IntPtr> Taskbars = new List<IntPtr>();
-            public string AppWindows = "";   // "모니터:창 수;" 목록. 비교에만 쓴다
+            public string AppWindows = "";   // "모니터:창,창,…;" 목록. 비교에만 쓴다
         }
 
         public static TopLevel ScanTopLevel()
         {
             var result = new TopLevel();
-            var perMonitor = new SortedDictionary<long, int>();
+            var perMonitor = new SortedDictionary<long, List<long>>();
             EnumWindows(delegate(IntPtr hwnd, IntPtr lParam)
             {
                 string cls = ClassName(hwnd);
                 if (cls == "Shell_TrayWnd") result.Taskbars.Insert(0, hwnd);
                 else if (cls == "Shell_SecondaryTrayWnd") result.Taskbars.Add(hwnd);
-                else if (IsWindowVisible(hwnd) && IsAppWindow(hwnd))
+                else if (IsWindowVisible(hwnd) && IsAppWindow(hwnd) && !IsCloaked(hwnd))
                 {
                     long monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST).ToInt64();
-                    int count;
-                    perMonitor.TryGetValue(monitor, out count);
-                    perMonitor[monitor] = count + 1;
+                    List<long> windows;
+                    if (!perMonitor.TryGetValue(monitor, out windows))
+                    {
+                        windows = new List<long>();
+                        perMonitor[monitor] = windows;
+                    }
+                    windows.Add(hwnd.ToInt64());
                 }
                 return true;
             }, IntPtr.Zero);
             var key = new StringBuilder();
-            foreach (KeyValuePair<long, int> pair in perMonitor) key.Append(pair.Key).Append(':').Append(pair.Value).Append(';');
+            foreach (KeyValuePair<long, List<long>> pair in perMonitor)
+            {
+                pair.Value.Sort();   // EnumWindows는 Z 순서라, 창을 누르기만 해도 순서가 바뀐다. 정렬해 구성만 비교한다
+                key.Append(pair.Key).Append(':');
+                foreach (long window in pair.Value) key.Append(window).Append(',');
+                key.Append(';');
+            }
             result.AppWindows = key.ToString();
             return result;
+        }
+
+        // 다른 가상 데스크톱에 있거나 셸이 숨겨 둔 창(DWMWA_CLOAKED). 읽지 못하면 가려지지 않은 것으로 본다.
+        public static bool IsCloaked(IntPtr hwnd)
+        {
+            int cloaked;
+            return DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out cloaked, sizeof(int)) == 0 && cloaked != 0;
+        }
+
+        // 제목 표시줄이 있는 최대화 창인가(7.1 2: 겹침 방식에서 전체 화면 앱으로 보지 않는다)
+        public static bool IsCaptionedMaximized(IntPtr hwnd)
+        {
+            uint style = unchecked((uint)GetWindowLong(hwnd, GWL_STYLE));
+            return IsZoomed(hwnd) && (style & WS_CAPTION) == WS_CAPTION;
         }
 
         // 작업표시줄 단추가 생길 수 있는 최상위 창인가(7.2.3 이벤트 거르기)
@@ -2581,7 +2620,7 @@ namespace UsageBar.Tests
         }
 ```
 
-- [ ] **Step 4: 구현 — `src/TaskbarHost.cs`**
+- [x] **Step 4: 구현 — `src/TaskbarHost.cs`**
 
 ```csharp
 using System;
@@ -2608,6 +2647,13 @@ namespace UsageBar
         public static bool CoversMonitor(PxRect window, PxRect monitor)
         {
             return !monitor.IsEmpty && window.Left <= monitor.Left && window.Top <= monitor.Top && window.Right >= monitor.Right && window.Bottom >= monitor.Bottom;
+        }
+
+        // 겹침 방식에서 숨길 전체 화면 창인가(7.1 2). 작업표시줄 자동 숨김이면 작업 영역이 모니터 전체라
+        // 최대화한 창도 모니터를 다 덮으므로, 제목 표시줄이 있는 최대화 창은 전체 화면으로 보지 않는다(T5 검토).
+        public static bool IsFullScreen(PxRect window, PxRect monitor, bool captionedMaximized)
+        {
+            return !captionedMaximized && CoversMonitor(window, monitor);
         }
 
         // 작업표시줄이 모니터 안에 다 보이지 않으면(자동 숨김으로 화면 밖에 있거나 나오는 중) 숨은 것으로 본다.
@@ -2681,6 +2727,9 @@ namespace UsageBar
         // 7.2.1 기록은 주·보조 작업표시줄별로 한 번(창을 다시 만들어도 다시 쓰지 않게). [0] 주, [1] 보조
         private readonly BaselineSource[] loggedSource = { BaselineSource.SystemTray, BaselineSource.SystemTray };
         private readonly bool[] uiaFailing = new bool[2];
+        private readonly bool[] paintFailing = new bool[2];
+        // 미니 창을 만들지 못한 작업표시줄. 2초 점검이 목록이 바뀐 것으로 보고 Rebuild를 되풀이하지 않게 기억한다(T5 검토).
+        private readonly HashSet<IntPtr> failedTaskbars = new HashSet<IntPtr>();
         private int displayGeneration;
         private bool disposed;
 
@@ -2696,7 +2745,7 @@ namespace UsageBar
             eventTimer.Tick += delegate
             {
                 eventTimer.Stop();
-                // 모은 이벤트 뒤 앱 창(모니터별 수)이 실제로 바뀌었을 때만 다시 읽는다(7.2.3).
+                // 모은 이벤트 뒤 모니터별 앱 창 목록이 실제로 바뀌었을 때만 다시 읽는다(7.2.3).
                 string apps = Native.ScanTopLevel().AppWindows;
                 if (apps == appWindows) return;
                 appWindows = apps;
@@ -2763,6 +2812,7 @@ namespace UsageBar
             Native.TopLevel top = Native.ScanTopLevel();
             appWindows = top.AppWindows;
             var found = new HashSet<IntPtr>(top.Taskbars);
+            failedTaskbars.IntersectWith(found);   // 사라진 작업표시줄은 잊는다
             foreach (IntPtr taskbar in new List<IntPtr>(slots.Keys))
             {
                 Slot old = slots[taskbar];
@@ -2782,9 +2832,12 @@ namespace UsageBar
                 }
                 catch (Exception ex)
                 {
-                    ErrorLog.Write("Taskbar.Create", ex);
+                    // 만들지 못한 작업표시줄은 기억해 두고 다음 Rebuild(탐색기 재시작, 모니터 구성 변경, 목록 변경) 때 다시 만든다.
+                    // 기록은 작업표시줄마다 한 번만 쓴다(T5 검토).
+                    if (failedTaskbars.Add(taskbar)) ErrorLog.Write("Taskbar.Create", ex);
                     continue;
                 }
+                failedTaskbars.Remove(taskbar);
                 slot.Window.RightClick += OnRightClick;
                 slots.Add(taskbar, slot);
                 RescanNewLater(slot);
@@ -2827,7 +2880,7 @@ namespace UsageBar
                 Rebuild("taskbar list changed");
                 return;
             }
-            bool countChanged = top.AppWindows != appWindows;
+            bool appsChanged = top.AppWindows != appWindows;
             appWindows = top.AppWindows;
             foreach (Slot slot in new List<Slot>(slots.Values))
             {
@@ -2836,7 +2889,7 @@ namespace UsageBar
                     Rebuild("window lost");
                     return;
                 }
-                if (countChanged || Signature(slot) != slot.ScannedSignature) Scan(slot, countChanged ? "app windows" : "signature");   // 화면 밖이면 Scan이 건너뛴다
+                if (appsChanged || Signature(slot) != slot.ScannedSignature) Scan(slot, appsChanged ? "app windows" : "signature");   // 화면 밖이면 Scan이 건너뛴다
                 else if (!slot.Window.Attached)
                 {
                     slot.Window.KeepOnTop();
@@ -2845,12 +2898,13 @@ namespace UsageBar
             }
         }
 
+        // 미니 창을 만들지 못한 작업표시줄(failedTaskbars)도 아는 것으로 본다(Rebuild 되풀이 방지, T5 검토).
         private bool SameTaskbars(List<IntPtr> found)
         {
-            if (found.Count != slots.Count) return false;
+            if (found.Count != slots.Count + failedTaskbars.Count) return false;
             foreach (IntPtr taskbar in found)
             {
-                if (!slots.ContainsKey(taskbar)) return false;
+                if (!slots.ContainsKey(taskbar) && !failedTaskbars.Contains(taskbar)) return false;
             }
             return true;
         }
@@ -2869,8 +2923,16 @@ namespace UsageBar
 
         private async void Scan(Slot slot, string reason)
         {
-            if (disposed || slot.Scanning) return;   // 7.2.1: 이전 호출이 끝나지 않았으면 새 호출을 만들지 않는다
-            if (WindowRules.TaskbarOffScreen(Native.WindowRect(slot.Taskbar), Native.MonitorRect(slot.Taskbar)))
+            if (disposed) return;
+            if (slot.Scanning)
+            {
+                // 7.2.1: 이전 호출이 끝나지 않았으면 새 호출을 만들지 않는다. 진행 중인 읽기는 이 요청의 변화 전 상태를
+                // 읽었을 수 있으므로 비교값을 비워, 다음 2초 점검에서 다시 읽게 한다(T5 검토).
+                slot.ScannedSignature = null;
+                return;
+            }
+            PxRect startRect = Native.WindowRect(slot.Taskbar);
+            if (WindowRules.TaskbarOffScreen(startRect, Native.MonitorRect(slot.Taskbar)))
             {
                 // 자동 숨김으로 화면 밖에 있으면 읽지 않고 직전 자리를 유지한다(확인 18). 나타난 뒤 점검에서 다시 읽는다.
                 slot.ScannedSignature = null;
@@ -2897,6 +2959,16 @@ namespace UsageBar
                 TaskbarScan scan = await work;
                 Slot current;
                 if (disposed || !slots.TryGetValue(taskbar, out current) || current != slot) return;
+                PxRect endRect = Native.WindowRect(taskbar);
+                if (!endRect.Equals(startRect) || WindowRules.TaskbarOffScreen(endRect, Native.MonitorRect(taskbar)))
+                {
+                    // 읽는 동안 작업표시줄이 움직였으면(자동 숨김으로 내려가는 중 등) 요소가 화면 밖으로 읽혔을 수 있다.
+                    // 결과를 버리고(기록도 하지 않음) 다음 점검에서 다시 읽는다(확인 18, T5 검토).
+                    slot.ScannedSignature = null;
+                    if (!slot.Window.Attached) Place(slot);   // 겹침 창은 숨은 작업표시줄을 따라 숨긴다(7.1 2)
+                    Log((primary ? "primary" : "secondary") + " taskbar moved while reading, discarded (" + reason + ")");
+                    return;
+                }
                 if (!scan.UiaOk && slot.Scan != null && slot.Scan.UiaOk)
                 {
                     // 한 번 성공한 뒤의 UIA 실패는 시간 초과처럼 직전 결과를 유지하고 다음 점검에서 다시 읽는다(확인 9).
@@ -2909,7 +2981,7 @@ namespace UsageBar
                 RememberUia(primary, scan);
                 RememberSource(primary, scan);
                 slot.Scan = scan;
-                slot.Rect = Native.WindowRect(taskbar);
+                slot.Rect = endRect;
                 slot.Dpi = Native.GetDpiForWindow(taskbar);
                 if (slot.Dpi == 0) slot.Dpi = 96;
                 Place(slot);
@@ -2967,11 +3039,25 @@ namespace UsageBar
             BarModel model = state.Model;
             BarTheme theme = state.Theme;
             string key = form + "|" + slot.Dpi + "|" + window.Width + "x" + window.Height + "|" + (theme.IsLight ? "light" : "dark") + "|" + model.Key;
-            slot.Window.Show(window, key, () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height));
-            slot.Window.SetTooltip(state.Tooltip);
+            int i = slot.Primary ? 0 : 1;
+            try
+            {
+                slot.Window.Show(window, key, () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height));
+                slot.Window.SetTooltip(state.Tooltip);
+                paintFailing[i] = false;
+            }
+            catch (Exception ex)
+            {
+                // 그리기(GDI+·GetHbitmap)가 실패하면 예전 크기·자리로 남아 앱 단추와 겹치지 않게 그 창만 숨긴다(7.2).
+                // 숨긴 창은 다음 Place에서 다시 그린다. 예외를 밖(훅 콜백·타이머)으로 내보내지 않고, 기록은 실패가 시작될 때 한 번만 쓴다(T5 검토).
+                if (!paintFailing[i]) ErrorLog.Write("Taskbar.Paint", ex);
+                paintFailing[i] = true;
+                slot.Window.Hide();
+            }
         }
 
-        // 7.1 2: 겹침 방식은 그 모니터를 전부 덮는 전경 창이 있거나, 작업표시줄이 자동 숨김으로 화면 밖에 있으면 숨긴다.
+        // 7.1 2: 겹침 방식은 그 모니터를 전부 덮는 전경 창(제목 표시줄이 있는 최대화 창 제외)이 있거나,
+        // 작업표시줄이 자동 숨김으로 화면 밖에 있으면 숨긴다.
         // SHQueryUserNotificationState는 모니터를 구분하지 못하므로 전경 창이 그 모니터에 있을 때만 보조로 쓴다.
         private static bool OverlayHidden(Slot slot)
         {
@@ -2980,29 +3066,37 @@ namespace UsageBar
             IntPtr foreground = Native.GetForegroundWindow();
             if (foreground == IntPtr.Zero || WindowRules.IsShellClass(Native.ClassName(foreground))) return false;
             if (!Native.MonitorRect(foreground).Equals(monitor)) return false;
-            if (WindowRules.CoversMonitor(Native.WindowRect(foreground), monitor)) return true;
+            if (WindowRules.IsFullScreen(Native.WindowRect(foreground), monitor, Native.IsCaptionedMaximized(foreground))) return true;
             int quns = Native.UserNotificationState();
             return quns == Native.QUNS_BUSY || quns == Native.QUNS_RUNNING_D3D_FULL_SCREEN || quns == Native.QUNS_PRESENTATION_MODE;
         }
 
-        // 훅 콜백은 훅을 건 스레드(UI 스레드)의 메시지 루프에서 불린다.
+        // 훅 콜백은 훅을 건 스레드(UI 스레드)의 메시지 루프에서 불린다. 네이티브 콜백이라 여기서 나간 예외는
+        // Application.ThreadException이 잡지 못하므로 밖으로 내보내지 않는다(T5 검토).
         private void OnWinEvent(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
         {
-            if (disposed || idObject != Native.OBJID_WINDOW || idChild != Native.CHILDID_SELF || hwnd == IntPtr.Zero) return;
-            if (eventType == Native.EVENT_SYSTEM_FOREGROUND)
+            try
             {
-                foreach (Slot slot in slots.Values)
+                if (disposed || idObject != Native.OBJID_WINDOW || idChild != Native.CHILDID_SELF || hwnd == IntPtr.Zero) return;
+                if (eventType == Native.EVENT_SYSTEM_FOREGROUND)
                 {
-                    if (slot.Window.Attached) continue;
-                    slot.Window.KeepOnTop();
-                    Place(slot);
+                    foreach (Slot slot in slots.Values)
+                    {
+                        if (slot.Window.Attached) continue;
+                        slot.Window.KeepOnTop();
+                        Place(slot);
+                    }
+                    return;
                 }
-                return;
+                // 작업표시줄 단추가 생길 수 있는 최상위 창만. 이미 사라진 창은 확인할 수 없으므로 들이되,
+                // 타이머가 끝날 때 모니터별 앱 창 목록이 바뀌었는지 다시 본다(7.2.3).
+                if (Native.IsWindow(hwnd) && !Native.IsAppWindow(hwnd)) return;
+                if (!eventTimer.Enabled) eventTimer.Start();   // 첫 이벤트부터 300ms 모은다(다시 걸지 않아 밀리지 않는다)
             }
-            // 작업표시줄 단추가 생길 수 있는 최상위 창만. 이미 사라진 창은 확인할 수 없으므로 들이되,
-            // 타이머가 끝날 때 앱 창 수가 바뀌었는지 다시 본다(7.2.3).
-            if (Native.IsWindow(hwnd) && !Native.IsAppWindow(hwnd)) return;
-            if (!eventTimer.Enabled) eventTimer.Start();   // 첫 이벤트부터 300ms 모은다(다시 걸지 않아 밀리지 않는다)
+            catch (Exception ex)
+            {
+                ErrorLog.Write("Taskbar.Event", ex);
+            }
         }
 
         private void Log(string text)
@@ -3028,9 +3122,9 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 5: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `121 run, 0 failed`.
+- [x] **Step 5: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `121 run, 0 failed`.
 
-- [ ] **Step 6: 확인 도구** — `spikes/build.cmd`의 BarCheck 줄 다음에 아래 줄을 넣고 `spikes/HostCheck.cs`를 만든다. `spikes/bin/HostCheck.exe --seconds 6`으로 먼저 돌려 `spikes/bin/HostCheck.log`에 두 작업표시줄의 `rebuild (start)`와 `scan (start)`가 남는지 본다(T0에서 확인).
+- [x] **Step 6: 확인 도구** — `spikes/build.cmd`의 BarCheck 줄 다음에 아래 줄을 넣고 `spikes/HostCheck.cs`를 만든다. `spikes/bin/HostCheck.exe --seconds 6`으로 먼저 돌려 `spikes/bin/HostCheck.log`에 두 작업표시줄의 `rebuild (start)`와 `scan (start)`가 남는지 본다(T0에서 확인).
 
 ```bat
 if exist HostCheck.cs ( "%CSC%" %COMMON% %SRCREF% /target:winexe /out:bin\HostCheck.exe HostCheck.cs SpikeNative.cs @bin\src.rsp || exit /b 1 )
@@ -3124,7 +3218,7 @@ namespace UsageBarSpikes
 }
 ```
 
-- [ ] **Step 7: Nas와 확인** — `spikes/bin/HostCheck.exe`(30분 뒤 끝남)를 띄우고 확인한다. 기록은 `spikes/bin/HostCheck.log`에 남는다.
+- [x] **Step 7: Nas와 확인** — `spikes/bin/HostCheck.exe`(30분 뒤 끝남)를 띄우고 확인한다. 기록은 `spikes/bin/HostCheck.log`에 남는다.
   - 앱을 여러 개 열고 닫기: 300ms 안팎으로 다시 놓인다(로그 `scan (event)`). 자리가 줄면 A → B → E → 숨김이 되고, 늘면 12px 여유가 생길 때 돌아온다.
   - 트레이 아이콘 수가 바뀌는 앱 실행·종료: 2초 안에 따라온다.
   - "작업 표시줄 앱 표시 위치"가 "창이 열린 작업표시줄"일 때 창을 다른 모니터로 옮기기: 2초 안에 두 작업표시줄 모두 다시 놓인다(확인 12).
@@ -3133,8 +3227,9 @@ namespace UsageBarSpikes
   - 디스플레이 설정에서 배율 바꾸기(13장 5에서 넘어온 확인): 크기·위치가 새 배율로 바뀐다.
   - 가능하면: 모니터 분리·연결, "모든 디스플레이에 작업 표시줄 표시" 끄기·켜기.
   - `--overlay`: 작업표시줄을 누른 뒤 다시 위로 오는지, 전체 화면 앱(브라우저 F11)에서 그 모니터만 숨는지, 작업표시줄 자동 숨김에서 숨는지.
-- [ ] **Step 8: 검토** (공통). 검토 초점: UIA lock을 기다리는 시간도 다른 작업표시줄의 1초 제한에 들어가는 점(T3 검토에서 넘어온 것), 7.2.3 시점(300ms 묶음, 2초 점검의 싼 값, 같은 결과면 다시 그리지 않음), 7.2.1(1초 제한, 겹치지 않는 호출, 대체 경로 기록 1회, 자기 창 제외), UI 스레드를 막지 않는지, BarWindow.Show(그리기·GetHbitmap)의 예외가 Check·OnWinEvent 밖으로 나가지 않는지, 메뉴가 떠 있는 동안 그 창을 Dispose하는 경우(T4 검토에서 넘어온 것), 7.3, 7.4, 7.1 2, 확인 9·12·18.
-- [ ] **Step 9: 마무리** — 커밋 메시지 예:
+  - 결과(2026-12-17): 앱 열고 닫기(`scan (event)`), 자동 숨김, 탐색기 다시 시작(`rebuild (taskbar created)`), `--overlay` 세 가지 모두 정상(Nas 확인, 로그 일치). 앱이 고정돼 있어 A → B → E 전환은 화면으로 못 봤다(T2 테스트로 대신). 트레이 아이콘은 주 작업표시줄이 숨김(빈 자리 55px)이라 눈으로 못 봤고 로그에 주 작업표시줄만 다시 읽은 기록이 있다. 창을 다른 모니터로 옮기기는 이 PC가 기본값(모든 작업표시줄)이라 해당 없음. 배율 바꾸기와 모니터 분리·연결은 Nas 결정으로 미뤄 12.2 수동 테스트로 확인한다. 탐색기를 다시 시작하는 동안 error.log에 4줄(UIA 실패 시작 2, 기준선 None 2)이 바뀔 때 한 번씩 남았다.
+- [x] **Step 8: 검토** (공통). 검토 초점: UIA lock을 기다리는 시간도 다른 작업표시줄의 1초 제한에 들어가는 점(T3 검토에서 넘어온 것), 7.2.3 시점(300ms 묶음, 2초 점검의 싼 값, 같은 결과면 다시 그리지 않음), 7.2.1(1초 제한, 겹치지 않는 호출, 대체 경로 기록 1회, 자기 창 제외), UI 스레드를 막지 않는지, BarWindow.Show(그리기·GetHbitmap)의 예외가 Check·OnWinEvent 밖으로 나가지 않는지, 메뉴가 떠 있는 동안 그 창을 Dispose하는 경우(T4 검토에서 넘어온 것), 7.3, 7.4, 7.1 2, 확인 9·12·18.
+- [x] **Step 9: 마무리** — 커밋 메시지 예:
 
 ```
 feat: 작업표시줄 목록과 다시 계산하는 시점 추가(T5)
