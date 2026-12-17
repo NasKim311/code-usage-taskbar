@@ -4275,7 +4275,7 @@ feat: GUI 진입과 감시 추가(T6)
   - `FirstRun.ShouldAsk(bool configCreated, ConnectionState)`
   - `enum FlowProblem`
   - `SettingsFlow.PrepareConnect(Func<string> settingsPath, string exePath, Func<string, string> findGitBash)`, `PrepareDisconnect(Func<string>)`, `ProblemFor(SettingsOutcome)`, `ProblemForApply(Exception)`, `IsWarning(FlowProblem)`, `Apply(SettingsFlow, string backupsDir, bool connect)` → Exception
-  - `TaskDialogs.Confirm/Message/FirstRun`
+  - `TaskDialogs.Confirm/Message/FirstRun/BringToFront`
   - `Strings`의 메뉴·대화상자 필드, `Strings.Problem(FlowProblem, out string instruction, out string content)`
   - `GuiApp`의 `ShowAppMenu`·`OnStarted` 구현
 
@@ -4299,9 +4299,9 @@ feat: GUI 진입과 감시 추가(T6)
   - 예전 위치로 이미 연결돼 있으면(경로 불일치) 첫 실행 창을 띄우지 않는다(확인 16). 5.3의 "다시 연결 필요"로 안내된다.
   - "나중에" 안내는 창 본문에 미리 적는다(확인 11).
 - 대화상자는 TaskDialogIndirect로 띄운다. 단추 글자를 UI 언어로 쓰고, 주인 창을 마우스가 있는 모니터 가운데로 옮긴 뒤 그 창 기준으로 띄운다(`TDF_POSITION_RELATIVE_TO_WINDOW`).
-- 메뉴가 열린 동안이나 대화상자가 떠 있는 동안 온 우클릭·두 번째 실행은 무시한다(겹쳐 띄우지 않음).
+- 메뉴와 대화상자는 겹쳐 띄우지 않는다. 메뉴가 열린 동안 온 우클릭·두 번째 실행은 무시하고, 대화상자가 떠 있는 동안 오면 그 대화상자를 앞으로 가져온다(작업표시줄 단추가 없어 다른 창 뒤로 가면 찾기 어렵다, 6.5, T7 검토).
 
-- [ ] **Step 1: 테스트 작성 — `tests/AppMenuTests.cs`**
+- [x] **Step 1: 테스트 작성 — `tests/AppMenuTests.cs`**
 
 ```csharp
 using System;
@@ -4383,9 +4383,22 @@ namespace UsageBar.Tests
                 Assert.Null(seen, "settings env candidate skipped");
                 Assert.Equal(FlowProblem.GitBashMissing, SettingsFlow.PrepareConnect(at, Exe, GitMissing).Problem, "missing Git Bash is reported first");
                 Assert.Equal(FlowProblem.InvalidJson, SettingsFlow.PrepareDisconnect(at).Problem, "disconnect: JSON error");
+                string loose = "{'statusLine':{'type':'command','command':'x'}}";   // UTF-8이지만 엄격 JSON이 아님(5.1 2)
+                File.WriteAllText(path, loose);
+                string looseSeen = null;
+                SettingsFlow looseFlow = SettingsFlow.PrepareConnect(at, Exe, text =>
+                {
+                    looseSeen = text;
+                    return @"C:\Git\bin\bash.exe";
+                });
+                Assert.Equal(loose, looseSeen, "UTF-8 text goes to the Git Bash check (GitBash skips its env, C8)");
+                Assert.Equal(FlowProblem.InvalidJson, looseFlow.Problem, "loose JSON");
+                Assert.Equal(SettingsOutcome.RejectedInvalidJson, looseFlow.Plan.Outcome, "rejected by the strict check");
+                Assert.Equal(FlowProblem.InvalidJson, SettingsFlow.PrepareDisconnect(at).Problem, "disconnect: loose JSON");
                 using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
                 {
                     Assert.Equal(FlowProblem.Unreadable, SettingsFlow.PrepareConnect(at, Exe, GitFound).Problem, "locked file");
+                    Assert.Equal(FlowProblem.Unreadable, SettingsFlow.PrepareDisconnect(at).Problem, "disconnect: locked file");
                 }
                 Assert.Equal(FlowProblem.BadConfigDir, SettingsFlow.PrepareConnect(() => { throw new ArgumentException("bad"); }, Exe, GitFound).Problem, "bad CLAUDE_CONFIG_DIR");
             }
@@ -4403,6 +4416,10 @@ namespace UsageBar.Tests
                 SettingsFlow flow = SettingsFlow.PrepareDisconnect(at);
                 Assert.Equal(FlowProblem.None, flow.Problem, "ours");
                 Assert.Equal("node s.js", flow.Plan.NewCommand, "command after disconnecting");
+                File.WriteAllText(path, ClaudeSettings.PlanConnect(null, Exe).NewText);   // UsageBar만 실행하던 statusline
+                SettingsFlow alone = SettingsFlow.PrepareDisconnect(at);
+                Assert.Equal(FlowProblem.None, alone.Problem, "ours alone");
+                Assert.Null(alone.Plan.NewCommand, "statusLine is removed (RemoveStatusLine text in the dialog)");
                 File.WriteAllText(path, "{\"statusLine\":{\"type\":\"command\",\"command\":\"node mine.js\"}}");
                 Assert.Equal(FlowProblem.AlreadyDisconnected, SettingsFlow.PrepareDisconnect(at).Problem, "user's own statusline");
             }
@@ -4452,9 +4469,9 @@ namespace UsageBar.Tests
 }
 ```
 
-- [ ] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `MenuModel`, `SettingsFlow`, `FlowProblem` 등을 찾을 수 없다는 오류.
+- [x] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `MenuModel`, `SettingsFlow`, `FlowProblem` 등을 찾을 수 없다는 오류.
 
-- [ ] **Step 3: 구현 — `src/Native.cs` 끝에 추가** (T4와 같은 자리)
+- [x] **Step 3: 구현 — `src/Native.cs` 끝에 추가** (T4와 같은 자리)
 
 ```csharp
 
@@ -4527,7 +4544,7 @@ namespace UsageBar.Tests
         }
 ```
 
-- [ ] **Step 4: 구현 — `src/Localization.cs` 전체 교체** — 툴팁 문자열(C4)은 그대로이고, 메뉴·대화상자 문자열은 확인 6에서 정한 문구다.
+- [x] **Step 4: 구현 — `src/Localization.cs` 전체 교체** — 툴팁 문자열(C4)은 그대로이고, 메뉴·대화상자 문자열은 확인 6에서 정한 문구다.
 
 ```csharp
 using System.Globalization;
@@ -4802,7 +4819,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 5: 구현 — `src/AppMenu.cs`**
+- [x] **Step 5: 구현 — `src/AppMenu.cs`**
 
 ```csharp
 using System;
@@ -5001,6 +5018,22 @@ namespace UsageBar
     {
         private const int FirstButton = 100;
 
+        // 떠 있는 대화상자(한 번에 하나, UI 스레드에서만 쓴다). 작업표시줄 단추가 없어 다른 창 뒤로 가면 찾기 어려우므로
+        // 떠 있는 동안 온 우클릭·두 번째 실행은 이 창을 앞으로 가져온다(6.5, T7 검토).
+        private static IntPtr current;
+        private static readonly Native.TaskDialogCallback Callback = OnNotify;   // 정적 필드에 둬 GC가 거두지 않게 한다
+
+        public static void BringToFront()
+        {
+            if (current != IntPtr.Zero) Native.SetForegroundWindow(current);
+        }
+
+        private static int OnNotify(IntPtr hwnd, uint notification, IntPtr wParam, IntPtr lParam, IntPtr refData)
+        {
+            if (notification == Native.TDN_CREATED) current = hwnd;
+            return 0;   // S_OK: 단추·닫기는 기본 동작 그대로
+        }
+
         public static bool Confirm(OwnerWindow owner, Strings t, string instruction, string content, string okText)
         {
             bool unused;
@@ -5054,6 +5087,7 @@ namespace UsageBar
                 config.pButtons = array;
                 config.nDefaultButton = FirstButton;
                 config.pszVerificationText = verification;
+                config.pfCallback = Callback;
                 int pressed;
                 int radio;
                 bool isChecked;
@@ -5069,6 +5103,7 @@ namespace UsageBar
             }
             finally
             {
+                current = IntPtr.Zero;
                 for (int i = 0; i < written; i++) Marshal.DestroyStructure(IntPtr.Add(array, i * size), typeof(Native.TASKDIALOG_BUTTON));
                 Marshal.FreeHGlobal(array);
             }
@@ -5094,6 +5129,7 @@ namespace UsageBar
         {
             shown = true;
             if (!menuBusy) ShowMenuAsync();
+            else TaskDialogs.BringToFront();   // 6.5: 대화상자가 떠 있으면 앞으로 가져온다. 메뉴가 열린 동안이면 아무것도 하지 않는다
         }
 
         partial void OnStarted(bool configCreated)
@@ -5178,7 +5214,7 @@ namespace UsageBar
             content.Append(t.LabelFile).Append(":\n").Append(flow.SettingsPath);
             if (flow.Plan.OldCommand != null) content.Append("\n\n").Append(t.LabelCurrentCommand).Append(":\n").Append(flow.Plan.OldCommand);
             content.Append("\n\n").Append(t.LabelNewCommand).Append(":\n").Append(flow.Plan.NewCommand);
-            content.Append("\n\n").Append(t.BackupNote).Append(":\n").Append(AppPaths.BackupsDir);
+            if (flow.Text != null) content.Append("\n\n").Append(t.BackupNote).Append(":\n").Append(AppPaths.BackupsDir);   // 5.1 4: 파일이 없으면(새로 만듦) 백업하지 않는다
             if (!TaskDialogs.Confirm(owner, t, pathOnly ? t.ReconnectInstruction : t.ConnectInstruction, content.ToString(), pathOnly ? t.ButtonReconnect : t.ButtonConnect)) return;
             await ApplyAsync(flow, true);
         }
@@ -5332,6 +5368,10 @@ namespace UsageBar
                 File.Delete(AppPaths.UsagePath);
                 return null;
             }
+            catch (DirectoryNotFoundException)
+            {
+                return null;   // 데이터 폴더가 없으면 usage.json도 없다: 이미 초기화된 것과 같다
+            }
             catch (Exception ex)
             {
                 ErrorLog.Write("Menu.Reset", ex);
@@ -5366,9 +5406,9 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 6: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `132 run, 0 failed`.
+- [x] **Step 6: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `132 run, 0 failed`.
 
-- [ ] **Step 7: 대화상자 선언 확인** — `spikes/build.cmd`의 LoadCheck 줄 다음에 아래 줄을 넣고 `spikes/DialogCheck.cs`를 만든다. 실행하면 확인용 대화상자가 잠깐 떴다가 스스로 닫힌다: `(cd spikes && cmd //c .\\build.cmd) && spikes/bin/DialogCheck.exe; echo "exit=$?"` → `TASKDIALOGCONFIG size 160`, `TASKDIALOG_BUTTON size 12`, `button=101 verification=False hr=0x00000000`, `exit=0`(T0에서 같은 결과).
+- [x] **Step 7: 대화상자 선언 확인** — `spikes/build.cmd`의 LoadCheck 줄 다음에 아래 줄을 넣고 `spikes/DialogCheck.cs`를 만든다. 실행하면 확인용 대화상자가 잠깐 떴다가 스스로 닫힌다: `(cd spikes && cmd //c .\\build.cmd) && spikes/bin/DialogCheck.exe; echo "exit=$?"` → `TASKDIALOGCONFIG size 160`, `TASKDIALOG_BUTTON size 12`, `button=101 verification=False hr=0x00000000`, `exit=0`(T0에서 같은 결과).
 
 ```bat
 if exist DialogCheck.cs ( "%CSC%" %COMMON% %SRCREF% /target:exe /out:bin\DialogCheck.exe DialogCheck.cs @bin\src.rsp || exit /b 1 )
@@ -5442,7 +5482,7 @@ namespace UsageBarSpikes
 }
 ```
 
-- [ ] **Step 8: 실제 앱 확인 (Nas와)** — 실제 `~/.claude/settings.json`을 건드리지 않도록 임시 설정 폴더로 실행한다. 데이터 폴더(백업·config.json)는 `CLAUDE_CONFIG_DIR`과 상관없이 실제 `%LOCALAPPDATA%\UsageBar`를 쓰므로 먼저 두 가지를 확인한다.
+- [x] **Step 8: 실제 앱 확인 (Nas와)** — 실제 `~/.claude/settings.json`을 건드리지 않도록 임시 설정 폴더로 실행한다. 데이터 폴더(백업·config.json)는 `CLAUDE_CONFIG_DIR`과 상관없이 실제 `%LOCALAPPDATA%\UsageBar`를 쓰므로 먼저 두 가지를 확인한다.
   1. UsageBar가 떠 있지 않아야 한다: `tasklist //FI "IMAGENAME eq UsageBar.exe"` → "실행 중인 작업이 없습니다". 떠 있으면 메뉴 → 종료로 끝낸다. 떠 있는 채로 실행하면 두 번째 실행이 되어, 실제 settings.json을 대상으로 하는 기존 프로세스의 메뉴가 열린다.
   2. `%LOCALAPPDATA%\UsageBar\backups\settings.json.original`이 있는지 본다. 없으면 실습 중 처음 연결할 때 임시 settings.json 내용이 "처음 원본"으로 보관되므로(5.1 4), 실습이 끝나면 그 파일을 반드시 지운다(진짜 원본은 실제 settings.json을 처음 연결할 때 보관된다).
 
@@ -5463,14 +5503,30 @@ CLAUDE_CONFIG_DIR="$(cygpath -w "$T/claude")" dist/UsageBar.exe
   - 두 번째 실행으로 연 메뉴에서도 같은 동작을 한다. 메뉴가 열린 채로 한 번 더 실행해도 메뉴가 겹쳐 뜨지 않는다.
   - 보조 모니터의 미니 창에서 메뉴를 열었을 때 대화상자가 그 모니터에 뜬다.
   - 끝나면 임시 폴더를 지운다. 확인 2에서 original이 없었으면 실습이 만든 `backups\settings.json.original`을 지운다. 시각이 붙은 시험 백업도 정리할지 Nas에게 묻는다.
-- [ ] **Step 9: 검토** (공통). 검토 초점: 5.1·5.2 순서와 안내, C2·C7·C8·C9 검토에서 넘어온 처리, 확인 2~6·11, 대화상자를 겹쳐 띄우지 않는지, 파일·레지스트리 작업이 백그라운드인지, 문자열의 한/영 대응.
-- [ ] **Step 10: 마무리** — 커밋 메시지 예:
+  - 결과(2026-12-17): 임시 설정 폴더로 실행했다(실행 전 UsageBar 없음, backups 폴더 없음, HKCU Run 값 없음). 모두 정상(Nas 확인).
+    - 첫 실행 안내(확인란 기본 체크, [연결] [나중에]) → 체크를 끄고 나중에 → 자동 실행 값이 생기지 않았다.
+    - 메뉴가 6.5 순서였다. 표시 초기화는 확인 창 없이 `--`가 되고, 툴팁은 "우클릭 → statusline 연결"이 됐다.
+    - 연결: 확인 창이 메뉴를 연 보조 모니터에 떴고, 대상 경로·지금 명령·바뀔 명령·백업 폴더가 보였다. 성공 알림은 없었고, 툴팁이 연결됨 문구로, 메뉴가 연결 해제로 바뀌었다. 백업은 `settings.json.original`과 시각 백업이 생겼다.
+    - 해제: 원문과 바이트까지 같아졌고, 해제 직전 상태의 시각 백업이 하나 더 생겼다.
+    - `a && b`: 경고 안내 창에 명령이 보였고, 파일과 백업은 바뀌지 않았다.
+    - 자동 실행: 켜면 HKCU Run에 `"C:\project\code-usage-taskbar\dist\UsageBar.exe"`가 생기고, 끄면 지워졌다. StartupApproved는 건드리지 않았다.
+    - 설정 파일 열기, 데이터 폴더 열기, 정보가 동작했다. 1.5초 간격으로 두 번 더 실행하면 메뉴가 하나만 떴고, 그 메뉴의 정보도 동작했다.
+    - error.log에 새 줄이 없었다. 끝난 뒤 usage.json을 되돌렸고(sha1·수정 시각 같음), 시험이 만든 backups 폴더(original 포함)와 임시 폴더를 지웠다. config.json은 기본값이다.
+- [x] **Step 9: 검토** (공통). 검토 초점: 5.1·5.2 순서와 안내, C2·C7·C8·C9 검토에서 넘어온 처리, 확인 2~6·11, 대화상자를 겹쳐 띄우지 않는지, 파일·레지스트리 작업이 백그라운드인지, 문자열의 한/영 대응.
+  - 반영(Nas 결정 2026-12-17):
+    - 대화상자가 떠 있는 동안 온 우클릭·두 번째 실행은 그 대화상자를 앞으로 가져온다(TaskDialog 콜백 `TDN_CREATED`로 창을 기억, 설계서 6.5). 실제 앱에서 정보 창을 다른 창 뒤로 보낸 뒤 우클릭과 두 번째 실행 모두 앞으로 나오는 것을 Nas가 확인했다.
+    - 표시 초기화는 데이터 폴더가 없으면(`DirectoryNotFoundException`) 성공으로 본다.
+    - settings.json이 없으면(새로 만듦, 백업 없음, 5.1 4) 연결 확인 창에 백업 문구를 넣지 않는다.
+    - 테스트 assert 추가: 느슨한 JSON으로 연결·해제, 해제 쪽 잠김, UsageBar만 실행하던 statusline 해제(`NewCommand` null). 경로에 쓸 수 없는 글자는 `File.Exists`가 false로 넘겨 BadConfigDir이 되지 않으므로 넣지 않았다(실제 앱에서는 `ClaudeConfigDir`이 먼저 걸러 내고, 기존 assert가 다룬다).
+    - 설계서 3장 소스 표의 AppMenu·Localization 의존을 보완했다.
+    - 그대로 둔 것: 강제 상태 확인이 2초 확인과 겹치면 건너뛰는 일(수 ms 틈, 2초 안 자동 회복, 고치려면 T6 코드를 바꿔야 함).
+- [x] **Step 10: 마무리** — 커밋 메시지 예:
 
 ```
 feat: 우클릭 메뉴와 연결·해제 대화상자 추가(T7)
 
 - AppMenu: 6.5 메뉴, 연결·해제·다시 연결 흐름(읽기 → Git Bash → 계획 → 확인 → 백업·저장), 자동 실행, 열기, 표시 초기화, 정보
-- 첫 실행 안내(6.6, 자동 실행 확인란 기본 체크), TaskDialogIndirect 대화상자
+- 첫 실행 안내(6.6, 자동 실행 확인란 기본 체크), TaskDialogIndirect 대화상자(떠 있는 동안 우클릭·두 번째 실행은 그 창을 앞으로)
 - Localization: 메뉴·대화상자 한/영 문구, 테스트 7개, spikes/DialogCheck
 ```
 

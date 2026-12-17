@@ -1,0 +1,163 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+
+namespace UsageBar.Tests
+{
+    public static class AppMenuTests
+    {
+        private const string Exe = @"C:\Tools\UsageBar\UsageBar.exe";
+        private static readonly Func<string, string> GitFound = text => @"C:\Program Files\Git\bin\bash.exe";
+        private static readonly Func<string, string> GitMissing = text => null;
+
+        private static string Commands(List<MenuEntry> menu)
+        {
+            return string.Join(",", menu.Select(e => e.IsSeparator ? "-" : e.Command.ToString()));
+        }
+
+        [Test]
+        public static void MenuShowsOneConnectItemForEachState()   // 6.5
+        {
+            List<MenuEntry> menu = MenuModel.Build(ConnectionState.NotConnected, true, Strings.Ko);
+            Assert.Equal("Connect,-,AutoStart,OpenConfig,ResetDisplay,OpenDataFolder,-,About,Exit", Commands(menu), "items in 6.5 order");
+            Assert.Equal("statusline 연결", menu[0].Text, "connect text");
+            Assert.True(menu[2].Checked, "start with Windows is checked");
+            List<MenuEntry> connected = MenuModel.Build(ConnectionState.Connected, false, Strings.Ko);
+            Assert.Equal(MenuCommand.Disconnect, connected[0].Command, "connected → disconnect");
+            Assert.False(connected[2].Checked, "start with Windows unchecked");
+            Assert.Equal(MenuCommand.Reconnect, MenuModel.Build(ConnectionState.PathMismatch, false, Strings.Ko)[0].Command, "path mismatch → reconnect");
+            Assert.Equal("Exit", MenuModel.Build(ConnectionState.Connected, false, Strings.En).Last().Text, "english");
+        }
+
+        [Test]
+        public static void ConnectChecksSettingsThenGitBashThenThePlan()   // 5.1
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                Func<string> at = () => path;
+                SettingsFlow ok = SettingsFlow.PrepareConnect(at, Exe, GitFound);
+                Assert.Equal(FlowProblem.None, ok.Problem, "no file yet: connect");
+                Assert.Equal(SettingsOutcome.Connected, ok.Plan.Outcome, "plan");
+                Assert.Null(ok.Text, "nothing read");
+                Assert.Equal(FlowProblem.GitBashMissing, SettingsFlow.PrepareConnect(at, Exe, GitMissing).Problem, "no Git Bash");
+                Assert.Equal(FlowProblem.ExePath, SettingsFlow.PrepareConnect(at, @"C:\a$b\UsageBar.exe", GitFound).Problem, "$ in the exe path");
+
+                File.WriteAllText(path, "{\"statusLine\":{\"type\":\"command\",\"command\":\"a && b\"}}");
+                SettingsFlow compound = SettingsFlow.PrepareConnect(at, Exe, GitFound);
+                Assert.Equal(FlowProblem.Compound, compound.Problem, "compound command");
+                Assert.Equal("a && b", compound.Plan.OldCommand, "command shown to the user");
+                File.WriteAllText(path, "{\"statusLine\":{\"type\":\"other\"}}");
+                Assert.Equal(FlowProblem.Unsupported, SettingsFlow.PrepareConnect(at, Exe, GitFound).Problem, "not a command");
+                File.WriteAllText(path, ClaudeSettings.PlanConnect(null, Exe).NewText);
+                Assert.Equal(FlowProblem.AlreadyConnected, SettingsFlow.PrepareConnect(at, Exe, GitFound).Problem, "already connected");
+                SettingsFlow moved = SettingsFlow.PrepareConnect(at, @"D:\New\UsageBar.exe", GitFound);
+                Assert.Equal(FlowProblem.None, moved.Problem, "exe moved: path update");
+                Assert.Equal(SettingsOutcome.PathUpdated, moved.Plan.Outcome, "reconnect plan");
+            }
+        }
+
+        [Test]
+        public static void UnreadableSettingsStopBeforeAnyChange()   // 5.1 2, C7·C8 검토, 확인 2
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                Func<string> at = () => path;
+                File.WriteAllBytes(path, new byte[] { (byte)'{', 0xC7, 0xD1, (byte)'}' });   // UTF-8 아님(CP949)
+                string seen = "not called";
+                SettingsFlow invalid = SettingsFlow.PrepareConnect(at, Exe, text =>
+                {
+                    seen = text;
+                    return @"C:\Git\bin\bash.exe";
+                });
+                Assert.Equal(FlowProblem.InvalidJson, invalid.Problem, "JSON error after the Git Bash check");
+                Assert.Null(seen, "settings env candidate skipped");
+                Assert.Equal(FlowProblem.GitBashMissing, SettingsFlow.PrepareConnect(at, Exe, GitMissing).Problem, "missing Git Bash is reported first");
+                Assert.Equal(FlowProblem.InvalidJson, SettingsFlow.PrepareDisconnect(at).Problem, "disconnect: JSON error");
+                string loose = "{'statusLine':{'type':'command','command':'x'}}";   // UTF-8이지만 엄격 JSON이 아님(5.1 2)
+                File.WriteAllText(path, loose);
+                string looseSeen = null;
+                SettingsFlow looseFlow = SettingsFlow.PrepareConnect(at, Exe, text =>
+                {
+                    looseSeen = text;
+                    return @"C:\Git\bin\bash.exe";
+                });
+                Assert.Equal(loose, looseSeen, "UTF-8 text goes to the Git Bash check (GitBash skips its env, C8)");
+                Assert.Equal(FlowProblem.InvalidJson, looseFlow.Problem, "loose JSON");
+                Assert.Equal(SettingsOutcome.RejectedInvalidJson, looseFlow.Plan.Outcome, "rejected by the strict check");
+                Assert.Equal(FlowProblem.InvalidJson, SettingsFlow.PrepareDisconnect(at).Problem, "disconnect: loose JSON");
+                using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    Assert.Equal(FlowProblem.Unreadable, SettingsFlow.PrepareConnect(at, Exe, GitFound).Problem, "locked file");
+                    Assert.Equal(FlowProblem.Unreadable, SettingsFlow.PrepareDisconnect(at).Problem, "disconnect: locked file");
+                }
+                Assert.Equal(FlowProblem.BadConfigDir, SettingsFlow.PrepareConnect(() => { throw new ArgumentException("bad"); }, Exe, GitFound).Problem, "bad CLAUDE_CONFIG_DIR");
+            }
+        }
+
+        [Test]
+        public static void DisconnectRestoresOnlyOurForms()   // 5.2
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                Func<string> at = () => path;
+                Assert.Equal(FlowProblem.AlreadyDisconnected, SettingsFlow.PrepareDisconnect(at).Problem, "no file");
+                File.WriteAllText(path, "{\"statusLine\":{\"type\":\"command\",\"command\":\"{ \\\"C:/Tools/UsageBar/UsageBar.exe\\\" --tee || cat; } | node s.js\"}}");
+                SettingsFlow flow = SettingsFlow.PrepareDisconnect(at);
+                Assert.Equal(FlowProblem.None, flow.Problem, "ours");
+                Assert.Equal("node s.js", flow.Plan.NewCommand, "command after disconnecting");
+                File.WriteAllText(path, ClaudeSettings.PlanConnect(null, Exe).NewText);   // UsageBar만 실행하던 statusline
+                SettingsFlow alone = SettingsFlow.PrepareDisconnect(at);
+                Assert.Equal(FlowProblem.None, alone.Problem, "ours alone");
+                Assert.Null(alone.Plan.NewCommand, "statusLine is removed (RemoveStatusLine text in the dialog)");
+                File.WriteAllText(path, "{\"statusLine\":{\"type\":\"command\",\"command\":\"node mine.js\"}}");
+                Assert.Equal(FlowProblem.AlreadyDisconnected, SettingsFlow.PrepareDisconnect(at).Problem, "user's own statusline");
+            }
+        }
+
+        [Test]
+        public static void ApplyErrorsBecomeMessages()   // 5.1 4, C2 검토
+        {
+            Assert.Equal(FlowProblem.Changed, SettingsFlow.ProblemForApply(new SettingsChangedException()), "changed meanwhile");
+            Assert.Equal(FlowProblem.InvalidJson, SettingsFlow.ProblemForApply(new InvalidDataException()), "not UTF-8");
+            Assert.Equal(FlowProblem.SaveFailed, SettingsFlow.ProblemForApply(new IOException()), "io error (symbolic link etc.)");
+            Assert.Equal(FlowProblem.SaveFailed, SettingsFlow.ProblemForApply(new UnauthorizedAccessException()), "access denied");
+            Assert.False(SettingsFlow.IsWarning(FlowProblem.AlreadyConnected), "information");
+            Assert.True(SettingsFlow.IsWarning(FlowProblem.SaveFailed), "warning");
+        }
+
+        [Test]
+        public static void FirstRunAsksOnlyForANewConfigWithoutConnection()   // 6.6
+        {
+            Assert.True(FirstRun.ShouldAsk(true, ConnectionState.NotConnected), "first run");
+            Assert.False(FirstRun.ShouldAsk(false, ConnectionState.NotConnected), "config already existed");
+            Assert.False(FirstRun.ShouldAsk(true, ConnectionState.Connected), "already connected");
+            Assert.False(FirstRun.ShouldAsk(true, ConnectionState.PathMismatch), "connected from another path");
+        }
+
+        [Test]
+        public static void EveryStringIsFilledInBothLanguages()
+        {
+            foreach (Strings t in new[] { Strings.Ko, Strings.En })
+            {
+                foreach (FieldInfo field in typeof(Strings).GetFields(BindingFlags.Public | BindingFlags.Instance))
+                {
+                    if (field.FieldType != typeof(string)) continue;
+                    Assert.False(string.IsNullOrEmpty((string)field.GetValue(t)), field.Name + " is empty");
+                }
+                foreach (FlowProblem problem in Enum.GetValues(typeof(FlowProblem)))
+                {
+                    if (problem == FlowProblem.None) continue;
+                    string instruction;
+                    string content;
+                    t.Problem(problem, out instruction, out content);
+                    Assert.False(string.IsNullOrEmpty(instruction) || string.IsNullOrEmpty(content), problem + " message");
+                }
+            }
+        }
+    }
+}

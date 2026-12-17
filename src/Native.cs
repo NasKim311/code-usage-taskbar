@@ -446,5 +446,73 @@ namespace UsageBar
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool AllowSetForegroundWindow(uint processId);
+
+        // ── T7: 대화상자(TaskDialogIndirect, 공용 컨트롤 v6)와 모니터 작업 영역 ──
+
+        public const uint SWP_NOZORDER = 0x0004;
+        public const uint TDF_ALLOW_DIALOG_CANCELLATION = 0x0008;
+        public const uint TDF_VERIFICATION_FLAG_CHECKED = 0x0100;
+        public const uint TDF_POSITION_RELATIVE_TO_WINDOW = 0x1000;
+        public const uint TDF_SIZE_TO_CONTENT = 0x01000000;
+        public static readonly IntPtr TD_WARNING_ICON = new IntPtr(0xFFFF);       // MAKEINTRESOURCEW(-1)
+        public static readonly IntPtr TD_INFORMATION_ICON = new IntPtr(0xFFFD);   // MAKEINTRESOURCEW(-3)
+        public const uint TDN_CREATED = 0;
+        public const uint TDM_CLICK_BUTTON = 0x0466;         // WM_USER + 102
+        public const uint TDM_CLICK_VERIFICATION = 0x0471;   // WM_USER + 113
+
+        public delegate int TaskDialogCallback(IntPtr hwnd, uint notification, IntPtr wParam, IntPtr lParam, IntPtr refData);
+
+        // commctrl.h는 두 구조체를 1바이트 단위로 묶는다(pshpack1). x64에서 TASKDIALOGCONFIG는 160바이트다(T7 DialogCheck로 확인).
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 1)]
+        public struct TASKDIALOG_BUTTON
+        {
+            public int nButtonID;
+            [MarshalAs(UnmanagedType.LPWStr)] public string pszButtonText;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 1)]
+        public struct TASKDIALOGCONFIG
+        {
+            public uint cbSize;
+            public IntPtr hwndParent;
+            public IntPtr hInstance;
+            public uint dwFlags;
+            public uint dwCommonButtons;
+            [MarshalAs(UnmanagedType.LPWStr)] public string pszWindowTitle;
+            public IntPtr hMainIcon;
+            [MarshalAs(UnmanagedType.LPWStr)] public string pszMainInstruction;
+            [MarshalAs(UnmanagedType.LPWStr)] public string pszContent;
+            public uint cButtons;
+            public IntPtr pButtons;
+            public int nDefaultButton;
+            public uint cRadioButtons;
+            public IntPtr pRadioButtons;
+            public int nDefaultRadioButton;
+            [MarshalAs(UnmanagedType.LPWStr)] public string pszVerificationText;
+            [MarshalAs(UnmanagedType.LPWStr)] public string pszExpandedInformation;
+            [MarshalAs(UnmanagedType.LPWStr)] public string pszExpandedControlText;
+            [MarshalAs(UnmanagedType.LPWStr)] public string pszCollapsedControlText;
+            public IntPtr hFooterIcon;
+            [MarshalAs(UnmanagedType.LPWStr)] public string pszFooter;
+            public TaskDialogCallback pfCallback;
+            public IntPtr lpCallbackData;
+            public uint cxWidth;
+        }
+
+        [DllImport("comctl32.dll", CharSet = CharSet.Unicode)]
+        public static extern int TaskDialogIndirect(ref TASKDIALOGCONFIG config, out int button, out int radioButton, [MarshalAs(UnmanagedType.Bool)] out bool verificationChecked);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr MonitorFromPoint(POINT point, uint flags);
+
+        // 점이 있는 모니터의 작업 영역(작업표시줄을 뺀 사각형)
+        public static PxRect WorkAreaAt(POINT point)
+        {
+            var info = new MONITORINFO();
+            info.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+            IntPtr monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+            if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info)) return new PxRect();
+            return new PxRect(info.rcWork.Left, info.rcWork.Top, info.rcWork.Right, info.rcWork.Bottom);
+        }
     }
 }

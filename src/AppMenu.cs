@@ -1,0 +1,582 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading.Tasks;
+using Microsoft.Win32;
+
+namespace UsageBar
+{
+    public enum MenuCommand { None = 0, Connect, Disconnect, Reconnect, AutoStart, OpenConfig, ResetDisplay, OpenDataFolder, About, Exit }
+
+    public sealed class MenuEntry
+    {
+        public readonly MenuCommand Command;
+        public readonly string Text;
+        public readonly bool Checked;
+
+        public MenuEntry(MenuCommand command, string text, bool isChecked)
+        {
+            Command = command;
+            Text = text;
+            Checked = isChecked;
+        }
+
+        public bool IsSeparator
+        {
+            get { return Command == MenuCommand.None; }
+        }
+    }
+
+    // 6.5 메뉴(순수 로직). 연결 항목은 상태에 따라 하나만 보인다: 미연결 → 연결, 연결됨 → 연결 해제, 경로 불일치 → 다시 연결.
+    public static class MenuModel
+    {
+        public static List<MenuEntry> Build(ConnectionState state, bool autoStart, Strings t)
+        {
+            var menu = new List<MenuEntry>();
+            if (state == ConnectionState.Connected) menu.Add(new MenuEntry(MenuCommand.Disconnect, t.MenuDisconnect, false));
+            else if (state == ConnectionState.PathMismatch) menu.Add(new MenuEntry(MenuCommand.Reconnect, t.MenuReconnect, false));
+            else menu.Add(new MenuEntry(MenuCommand.Connect, t.MenuConnect, false));
+            menu.Add(Separator());
+            menu.Add(new MenuEntry(MenuCommand.AutoStart, t.MenuAutoStart, autoStart));
+            menu.Add(new MenuEntry(MenuCommand.OpenConfig, t.MenuOpenConfig, false));
+            menu.Add(new MenuEntry(MenuCommand.ResetDisplay, t.MenuResetDisplay, false));
+            menu.Add(new MenuEntry(MenuCommand.OpenDataFolder, t.MenuOpenDataFolder, false));
+            menu.Add(Separator());
+            menu.Add(new MenuEntry(MenuCommand.About, t.MenuAbout, false));
+            menu.Add(new MenuEntry(MenuCommand.Exit, t.MenuExit, false));
+            return menu;
+        }
+
+        private static MenuEntry Separator()
+        {
+            return new MenuEntry(MenuCommand.None, null, false);
+        }
+    }
+
+    public static class FirstRun
+    {
+        // 6.6: config.json을 새로 만들었고(처음 실행) statusline이 연결되지 않았으면 묻는다.
+        public static bool ShouldAsk(bool configCreated, ConnectionState state)
+        {
+            return configCreated && state == ConnectionState.NotConnected;
+        }
+    }
+
+    public enum FlowProblem { None, BadConfigDir, Unreadable, InvalidJson, GitBashMissing, Compound, Unsupported, ExePath, AlreadyConnected, AlreadyDisconnected, Changed, SaveFailed }
+
+    // 5.1·5.2 연결·해제 준비와 저장(백그라운드에서 부른다). 확인 창은 GuiApp이 띄운다.
+    public sealed class SettingsFlow
+    {
+        public FlowProblem Problem;
+        public string SettingsPath;
+        public string Text;          // 읽은 내용(파일이 없으면 null). 저장할 때 그 사이 바뀌었는지 비교한다(5.1 4)
+        public SettingsPlan Plan;
+
+        // 5.1: settings.json을 먼저 읽고(2), 그 내용으로 Git Bash를 확인한 뒤(1, C8 검토) 계획을 세운다.
+        // findGitBash: settings.json 내용(UTF-8이 아니면 null: env 후보만 건너뜀) → bash.exe 경로, 못 찾으면 null.
+        public static SettingsFlow PrepareConnect(Func<string> settingsPath, string exePath, Func<string, string> findGitBash)
+        {
+            var flow = new SettingsFlow();
+            if (!Read(flow, settingsPath)) return flow;
+            bool invalid = flow.Problem == FlowProblem.InvalidJson;
+            if (findGitBash(invalid ? null : flow.Text) == null)
+            {
+                flow.Problem = FlowProblem.GitBashMissing;
+                return flow;
+            }
+            if (invalid) return flow;   // Git Bash를 찾았으면 JSON 오류로 안내한다(C8 검토)
+            flow.Plan = ClaudeSettings.PlanConnect(flow.Text, exePath);
+            flow.Problem = ProblemFor(flow.Plan.Outcome);
+            return flow;
+        }
+
+        public static SettingsFlow PrepareDisconnect(Func<string> settingsPath)
+        {
+            var flow = new SettingsFlow();
+            if (!Read(flow, settingsPath) || flow.Problem != FlowProblem.None) return flow;
+            flow.Plan = ClaudeSettings.PlanDisconnect(flow.Text);
+            flow.Problem = ProblemFor(flow.Plan.Outcome);
+            return flow;
+        }
+
+        // 더 갈 수 없으면 false. UTF-8이 아니면 InvalidJson으로 두고 true(연결은 Git Bash 확인 뒤에 알린다).
+        private static bool Read(SettingsFlow flow, Func<string> settingsPath)
+        {
+            try
+            {
+                flow.SettingsPath = settingsPath();
+            }
+            catch (Exception)
+            {
+                flow.Problem = FlowProblem.BadConfigDir;   // 잘못된 CLAUDE_CONFIG_DIR(C2 검토)
+                return false;
+            }
+            try
+            {
+                flow.Text = ClaudeSettings.ReadOrNull(flow.SettingsPath);
+            }
+            catch (InvalidDataException)
+            {
+                flow.Problem = FlowProblem.InvalidJson;    // UTF-8이 아님(C7 검토)
+            }
+            catch (IOException)
+            {
+                flow.Problem = FlowProblem.Unreadable;     // 잠김(확인 2)
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                flow.Problem = FlowProblem.Unreadable;     // 권한(확인 2)
+                return false;
+            }
+            catch (Exception)
+            {
+                flow.Problem = FlowProblem.BadConfigDir;   // 경로에 쓸 수 없는 글자 등
+                return false;
+            }
+            return true;
+        }
+
+        public static FlowProblem ProblemFor(SettingsOutcome outcome)
+        {
+            switch (outcome)
+            {
+                case SettingsOutcome.Connected:
+                case SettingsOutcome.PathUpdated:
+                case SettingsOutcome.Disconnected:
+                    return FlowProblem.None;
+                case SettingsOutcome.AlreadyConnected: return FlowProblem.AlreadyConnected;
+                case SettingsOutcome.AlreadyDisconnected: return FlowProblem.AlreadyDisconnected;
+                case SettingsOutcome.RejectedCompound: return FlowProblem.Compound;
+                case SettingsOutcome.RejectedUnsupported: return FlowProblem.Unsupported;
+                case SettingsOutcome.RejectedExePath: return FlowProblem.ExePath;
+                default: return FlowProblem.InvalidJson;
+            }
+        }
+
+        // 저장 실패: 그 사이 바뀜, UTF-8 아님, 그 밖(잠김·권한·심볼릭 링크, C2 검토)은 저장 실패. 파일은 바뀌지 않았다.
+        public static FlowProblem ProblemForApply(Exception error)
+        {
+            if (error is SettingsChangedException) return FlowProblem.Changed;
+            if (error is InvalidDataException) return FlowProblem.InvalidJson;
+            return FlowProblem.SaveFailed;
+        }
+
+        public static bool IsWarning(FlowProblem problem)
+        {
+            return problem != FlowProblem.AlreadyConnected && problem != FlowProblem.AlreadyDisconnected;
+        }
+
+        // 백업(2장 4) 뒤 저장한다. 실패하면 예외를 돌려준다(종류만 기록, 2장 3).
+        public static Exception Apply(SettingsFlow flow, string backupsDir, bool connect)
+        {
+            try
+            {
+                ClaudeSettings.Apply(flow.SettingsPath, flow.Text, flow.Plan.NewText, backupsDir, connect, DateTime.Now);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write(connect ? "Connect.Apply" : "Disconnect.Apply", ex);
+                return ex;
+            }
+        }
+    }
+
+    // 대화상자(TaskDialogIndirect). 단추 글자를 UI 언어로 쓰려고 공용 단추 대신 직접 만든 단추를 쓴다.
+    // 주인 창을 마우스가 있는 모니터 가운데로 옮겨 그 모니터에 띄운다.
+    internal static class TaskDialogs
+    {
+        private const int FirstButton = 100;
+
+        // 떠 있는 대화상자(한 번에 하나, UI 스레드에서만 쓴다). 작업표시줄 단추가 없어 다른 창 뒤로 가면 찾기 어려우므로
+        // 떠 있는 동안 온 우클릭·두 번째 실행은 이 창을 앞으로 가져온다(6.5, T7 검토).
+        private static IntPtr current;
+        private static readonly Native.TaskDialogCallback Callback = OnNotify;   // 정적 필드에 둬 GC가 거두지 않게 한다
+
+        public static void BringToFront()
+        {
+            if (current != IntPtr.Zero) Native.SetForegroundWindow(current);
+        }
+
+        private static int OnNotify(IntPtr hwnd, uint notification, IntPtr wParam, IntPtr lParam, IntPtr refData)
+        {
+            if (notification == Native.TDN_CREATED) current = hwnd;
+            return 0;   // S_OK: 단추·닫기는 기본 동작 그대로
+        }
+
+        public static bool Confirm(OwnerWindow owner, Strings t, string instruction, string content, string okText)
+        {
+            bool unused;
+            return Show(owner, t.AppTitle, instruction, content, Native.TD_INFORMATION_ICON, new[] { okText, t.ButtonCancel }, null, false, out unused) == FirstButton;
+        }
+
+        public static void Message(OwnerWindow owner, Strings t, string instruction, string content, bool warning)
+        {
+            bool unused;
+            Show(owner, t.AppTitle, instruction, content, warning ? Native.TD_WARNING_ICON : Native.TD_INFORMATION_ICON, new[] { t.ButtonOk }, null, false, out unused);
+        }
+
+        // 6.6: [연결] [나중에] + "Windows 시작 시 자동 실행"(처음부터 체크). 닫기(Esc·X)는 나중에로 본다(확인 16).
+        // true: 연결, false: 나중에(체크 상태 적용), null: 창을 띄우지 못함(아무것도 바꾸지 않는다).
+        public static bool? FirstRun(OwnerWindow owner, Strings t, out bool autoStart)
+        {
+            int pressed = Show(owner, t.AppTitle, t.FirstRunInstruction, t.FirstRunContent, Native.TD_INFORMATION_ICON,
+                new[] { t.ButtonConnect, t.ButtonLater }, t.MenuAutoStart, true, out autoStart);
+            if (pressed == 0) return null;
+            return pressed == FirstButton;
+        }
+
+        // 누른 단추 번호(FirstButton부터). 취소·닫기는 IDCANCEL(2), 띄우지 못하면 0.
+        private static int Show(OwnerWindow owner, string title, string instruction, string content, IntPtr icon, string[] buttons, string verification, bool verificationChecked, out bool verified)
+        {
+            CenterOnCursorMonitor(owner);
+            Native.SetForegroundWindow(owner.Handle);
+            int size = Marshal.SizeOf(typeof(Native.TASKDIALOG_BUTTON));
+            IntPtr array = Marshal.AllocHGlobal(size * buttons.Length);
+            int written = 0;
+            try
+            {
+                for (int i = 0; i < buttons.Length; i++)
+                {
+                    var button = new Native.TASKDIALOG_BUTTON();
+                    button.nButtonID = FirstButton + i;
+                    button.pszButtonText = buttons[i];
+                    Marshal.StructureToPtr(button, IntPtr.Add(array, i * size), false);
+                    written++;
+                }
+                var config = new Native.TASKDIALOGCONFIG();
+                config.cbSize = (uint)Marshal.SizeOf(typeof(Native.TASKDIALOGCONFIG));
+                config.hwndParent = owner.Handle;
+                config.dwFlags = Native.TDF_ALLOW_DIALOG_CANCELLATION | Native.TDF_SIZE_TO_CONTENT | Native.TDF_POSITION_RELATIVE_TO_WINDOW
+                    | (verificationChecked ? Native.TDF_VERIFICATION_FLAG_CHECKED : 0);
+                config.pszWindowTitle = title;
+                config.hMainIcon = icon;
+                config.pszMainInstruction = instruction;
+                config.pszContent = content;
+                config.cButtons = (uint)buttons.Length;
+                config.pButtons = array;
+                config.nDefaultButton = FirstButton;
+                config.pszVerificationText = verification;
+                config.pfCallback = Callback;
+                int pressed;
+                int radio;
+                bool isChecked;
+                int hr = Native.TaskDialogIndirect(ref config, out pressed, out radio, out isChecked);
+                if (hr != 0)
+                {
+                    ErrorLog.Note("Dialog", "TaskDialogIndirect failed 0x" + hr.ToString("X8", CultureInfo.InvariantCulture));
+                    verified = false;
+                    return 0;
+                }
+                verified = isChecked;
+                return pressed;
+            }
+            finally
+            {
+                current = IntPtr.Zero;
+                for (int i = 0; i < written; i++) Marshal.DestroyStructure(IntPtr.Add(array, i * size), typeof(Native.TASKDIALOG_BUTTON));
+                Marshal.FreeHGlobal(array);
+            }
+        }
+
+        private static void CenterOnCursorMonitor(OwnerWindow owner)
+        {
+            Native.POINT cursor;
+            if (!Native.GetCursorPos(out cursor)) return;
+            PxRect work = Native.WorkAreaAt(cursor);
+            if (work.IsEmpty) return;
+            Native.SetWindowPos(owner.Handle, IntPtr.Zero, (work.Left + work.Right) / 2, (work.Top + work.Bottom) / 2, 0, 0,
+                Native.SWP_NOACTIVATE | Native.SWP_NOZORDER | Native.SWP_NOSIZE);
+        }
+    }
+
+    // 6.5 메뉴 동작과 6.6 첫 실행(T7). GuiApp(T6)의 partial 메서드를 구현한다. 대화상자는 한 번에 하나만 띄운다.
+    internal sealed partial class GuiApp
+    {
+        private bool menuBusy;
+
+        partial void ShowAppMenu(ref bool shown)
+        {
+            shown = true;
+            if (!menuBusy) ShowMenuAsync();
+            else TaskDialogs.BringToFront();   // 6.5: 대화상자가 떠 있으면 앞으로 가져온다. 메뉴가 열린 동안이면 아무것도 하지 않는다
+        }
+
+        partial void OnStarted(bool configCreated)
+        {
+            if (FirstRun.ShouldAsk(configCreated, connection)) Post(FirstRunAsync);   // 메시지 루프가 돈 뒤에 띄운다
+        }
+
+        private async void ShowMenuAsync()
+        {
+            menuBusy = true;   // 메뉴가 열린 동안 온 두 번째 실행 알림이 메뉴를 또 띄우지 않게 먼저 세운다
+            try
+            {
+                Strings t = Strings.For(lang);
+                var items = new List<PopupMenu.Item>();
+                foreach (MenuEntry entry in MenuModel.Build(connection, autoStart, t))
+                {
+                    items.Add(entry.IsSeparator ? PopupMenu.Item.Line() : new PopupMenu.Item((int)entry.Command, entry.Text, entry.Checked));
+                }
+                var command = (MenuCommand)PopupMenu.Show(owner, items);
+                if (command == MenuCommand.None || disposed) return;
+                await RunAsync(command);
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("Menu", ex);
+            }
+            finally
+            {
+                menuBusy = false;
+            }
+        }
+
+        private async Task RunAsync(MenuCommand command)
+        {
+            switch (command)
+            {
+                case MenuCommand.Connect:
+                case MenuCommand.Reconnect:
+                    await ConnectAsync();
+                    break;
+                case MenuCommand.Disconnect:
+                    await DisconnectAsync();
+                    break;
+                case MenuCommand.AutoStart:
+                    await SetAutoStartAsync(!autoStart);
+                    break;
+                case MenuCommand.OpenConfig:
+                    await OpenAsync(true);
+                    break;
+                case MenuCommand.OpenDataFolder:
+                    await OpenAsync(false);
+                    break;
+                case MenuCommand.ResetDisplay:
+                    await ResetDisplayAsync();
+                    break;
+                case MenuCommand.About:
+                    Strings t = Strings.For(lang);
+                    TaskDialogs.Message(owner, t, t.AppTitle, t.AboutContent, false);   // 버전·주소는 16장 6·7번 결정 뒤(확인 5)
+                    break;
+                case MenuCommand.Exit:
+                    Exit();
+                    break;
+            }
+        }
+
+        // 5.1: 읽기 → Git Bash 확인 → 계획 → 확인 창(대상 경로와 바뀔 명령) → 백업·저장.
+        // 성공하면 따로 알리지 않고 툴팁·메뉴 상태로 보인다(확인 4).
+        private async Task ConnectAsync()
+        {
+            Strings t = Strings.For(lang);
+            string exe = exePath;
+            SettingsFlow flow = await Task.Run(() => SettingsFlow.PrepareConnect(AppPaths.ClaudeSettingsPath, exe, FindGitBash));
+            if (disposed) return;
+            if (flow.Problem != FlowProblem.None)
+            {
+                ShowProblem(flow.Problem, flow.SettingsPath, flow.Plan == null ? null : flow.Plan.OldCommand);
+                await RefreshStateAsync(true);
+                return;
+            }
+            bool pathOnly = flow.Plan.Outcome == SettingsOutcome.PathUpdated;
+            var content = new StringBuilder();
+            content.Append(t.LabelFile).Append(":\n").Append(flow.SettingsPath);
+            if (flow.Plan.OldCommand != null) content.Append("\n\n").Append(t.LabelCurrentCommand).Append(":\n").Append(flow.Plan.OldCommand);
+            content.Append("\n\n").Append(t.LabelNewCommand).Append(":\n").Append(flow.Plan.NewCommand);
+            if (flow.Text != null) content.Append("\n\n").Append(t.BackupNote).Append(":\n").Append(AppPaths.BackupsDir);   // 5.1 4: 파일이 없으면(새로 만듦) 백업하지 않는다
+            if (!TaskDialogs.Confirm(owner, t, pathOnly ? t.ReconnectInstruction : t.ConnectInstruction, content.ToString(), pathOnly ? t.ButtonReconnect : t.ButtonConnect)) return;
+            await ApplyAsync(flow, true);
+        }
+
+        // 5.2: 확인 창에 대상 경로를 보이고, 백업한 뒤 접두사만 떼거나 statusLine을 지운다.
+        private async Task DisconnectAsync()
+        {
+            Strings t = Strings.For(lang);
+            SettingsFlow flow = await Task.Run(() => SettingsFlow.PrepareDisconnect(AppPaths.ClaudeSettingsPath));
+            if (disposed) return;
+            if (flow.Problem != FlowProblem.None)
+            {
+                ShowProblem(flow.Problem, flow.SettingsPath, null);
+                await RefreshStateAsync(true);
+                return;
+            }
+            var content = new StringBuilder();
+            content.Append(t.LabelFile).Append(":\n").Append(flow.SettingsPath).Append("\n\n");
+            if (flow.Plan.NewCommand == null) content.Append(t.RemoveStatusLine);
+            else content.Append(t.LabelRestoredCommand).Append(":\n").Append(flow.Plan.NewCommand);
+            content.Append("\n\n").Append(t.BackupNote).Append(":\n").Append(AppPaths.BackupsDir);
+            if (!TaskDialogs.Confirm(owner, t, t.DisconnectInstruction, content.ToString(), t.ButtonDisconnect)) return;
+            await ApplyAsync(flow, false);
+        }
+
+        private static string FindGitBash(string settingsText)
+        {
+            return GitBash.Find(GitBash.PathFromSettings(settingsText), Environment.GetEnvironmentVariable, GitBash.RegistryInstallPath, File.Exists);
+        }
+
+        private async Task ApplyAsync(SettingsFlow flow, bool connect)
+        {
+            string backups = AppPaths.BackupsDir;
+            Exception error = await Task.Run(() => SettingsFlow.Apply(flow, backups, connect));
+            if (disposed) return;
+            if (error != null) ShowProblem(SettingsFlow.ProblemForApply(error), flow.SettingsPath, null);
+            await RefreshStateAsync(true);
+        }
+
+        private void ShowProblem(FlowProblem problem, string settingsPath, string command)
+        {
+            Strings t = Strings.For(lang);
+            string instruction;
+            string content;
+            t.Problem(problem, out instruction, out content);
+            var text = new StringBuilder(content);
+            if (command != null && (problem == FlowProblem.Compound || problem == FlowProblem.Unsupported))
+                text.Append("\n\n").Append(t.LabelCurrentCommand).Append(":\n").Append(command);
+            if (settingsPath != null) text.Append("\n\n").Append(t.LabelFile).Append(":\n").Append(settingsPath);
+            TaskDialogs.Message(owner, t, instruction, text.ToString(), SettingsFlow.IsWarning(problem));
+        }
+
+        // 10장·6.5: 켜면 지금 exe 경로로 등록하고 작업 관리자의 '사용 안 함'도 되돌린다. 실패하면 알린다(C9 검토).
+        private async Task SetAutoStartAsync(bool enable)
+        {
+            string exe = exePath;
+            Exception error = await Task.Run(() => TrySetAutoStart(enable, exe));
+            if (disposed) return;
+            if (error != null)
+            {
+                Strings t = Strings.For(lang);
+                TaskDialogs.Message(owner, t, t.AutoStartFailedInstruction, t.AutoStartFailedContent, true);
+            }
+            await RefreshStateAsync(true);
+        }
+
+        private static Exception TrySetAutoStart(bool enable, string exe)
+        {
+            try
+            {
+                if (enable) AutoStart.Enable(Registry.CurrentUser, exe);
+                else AutoStart.Disable(Registry.CurrentUser);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("Menu.AutoStart", ex);
+                return ex;
+            }
+        }
+
+        // 6.5 설정 파일 열기(기본 편집기, 연결 프로그램이 없으면 메모장)·데이터 폴더 열기.
+        private async Task OpenAsync(bool configFile)
+        {
+            Exception error = await Task.Run(() => configFile ? OpenConfigFile() : OpenDataFolder());
+            if (disposed || error == null) return;
+            Strings t = Strings.For(lang);
+            TaskDialogs.Message(owner, t, t.OpenFailedInstruction, t.OpenFailedContent + "\n\n" + (configFile ? AppPaths.ConfigPath : AppPaths.DataDir), true);
+        }
+
+        private static Exception OpenConfigFile()
+        {
+            try
+            {
+                string path = AppPaths.ConfigPath;
+                if (!File.Exists(path)) AppConfig.LoadOrCreate(path);   // 없으면 기본값으로 만든다(9장)
+                try
+                {
+                    var start = new ProcessStartInfo(path);
+                    start.UseShellExecute = true;
+                    using (Process.Start(start)) { }
+                }
+                catch (Win32Exception)
+                {
+                    using (Process.Start("notepad.exe", "\"" + path + "\"")) { }   // 연결 프로그램이 없으면 메모장(6.5)
+                }
+                return null;
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("Menu.OpenConfig", ex);
+                return ex;
+            }
+        }
+
+        private static Exception OpenDataFolder()
+        {
+            try
+            {
+                Directory.CreateDirectory(AppPaths.DataDir);
+                using (Process.Start("explorer.exe", "\"" + AppPaths.DataDir + "\"")) { }
+                return null;
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("Menu.OpenDataFolder", ex);
+                return ex;
+            }
+        }
+
+        // 6.5 표시 초기화(계정 전환 뒤, 4.2): usage.json을 지우고 바로 "값 없음"으로 그린다. 확인 창 없이 실행한다(확인 3).
+        private async Task ResetDisplayAsync()
+        {
+            Exception error = await Task.Run(() => TryDeleteUsage());
+            if (disposed) return;
+            if (error != null)
+            {
+                Strings t = Strings.For(lang);
+                TaskDialogs.Message(owner, t, t.ResetFailedInstruction, t.ResetFailedContent, true);
+                return;
+            }
+            usageSignature = null;
+            snapshot = null;
+            Render();
+        }
+
+        private static Exception TryDeleteUsage()
+        {
+            try
+            {
+                File.Delete(AppPaths.UsagePath);
+                return null;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return null;   // 데이터 폴더가 없으면 usage.json도 없다: 이미 초기화된 것과 같다
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("Menu.Reset", ex);
+                return ex;
+            }
+        }
+
+        // 6.6 첫 실행 안내. 자동 실행 체크는 어느 단추를 눌러도 적용한다(10장).
+        private async void FirstRunAsync()
+        {
+            if (menuBusy || disposed) return;
+            menuBusy = true;
+            try
+            {
+                Strings t = Strings.For(lang);
+                bool startWithWindows;
+                bool? connect = TaskDialogs.FirstRun(owner, t, out startWithWindows);
+                if (!connect.HasValue) return;   // 띄우지 못했으면 자동 실행을 바꾸지 않는다
+                await SetAutoStartAsync(startWithWindows);
+                if (connect.Value && !disposed) await ConnectAsync();
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("FirstRun", ex);
+            }
+            finally
+            {
+                menuBusy = false;
+            }
+        }
+    }
+}
