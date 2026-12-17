@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Case 2: 보통 공간 (슬림 가로 스택형)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --win-blue: #60CDFF;
+      --win-green: #6CCB5F;
+      --text-primary: #FFFFFF;
+      --text-secondary: #C5C5C5;
+    }
+    html, body {
+      width: 440px;
+      font-family: 'Segoe UI Variable', 'Pretendard', 'Inter', sans-serif;
+      color: var(--text-primary);
+      background:
+        radial-gradient(circle at 75% 15%, rgba(0, 120, 212, 0.28), transparent 60%),
+        linear-gradient(155deg, #0D1624 0%, #121C2D 100%);
+      overflow: hidden;
+      user-select: none;
+    }
+    .stage {
+      width: 440px;
+      padding-top: 28px;
+    }
+    .win-taskbar {
+      width: 440px;
+      height: 48px;
+      background: rgba(26, 26, 26, 0.90);
+      backdrop-filter: blur(28px);
+      border-top: 1px solid rgba(255, 255, 255, 0.09);
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .taskbar-apps {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .tb-app {
+      width: 30px;
+      height: 30px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .tb-app.open {
+      background: rgba(255, 255, 255, 0.05);
+      position: relative;
+    }
+    .tb-app.open::after {
+      content: '';
+      position: absolute;
+      bottom: 2px;
+      width: 6px;
+      height: 2.5px;
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.45);
+    }
+    .tb-tray {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    /* Medium Space: Two Clear Labeled Mini-Rows (5h Session + Weekly) */
+    .tray-claude-btn {
+      height: 34px;
+      padding: 0 8px;
+      border-radius: 7px;
+      border: 1px solid rgba(96, 205, 255, 0.30);
+      background: rgba(96, 205, 255, 0.13);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      color: var(--text-primary);
+    }
+    .tray-claude-btn:hover {
+      background: rgba(96, 205, 255, 0.21);
+    }
+    .slim-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .slim-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      line-height: 1;
+      white-space: nowrap;
+    }
+    .slim-lbl {
+      width: 14px;
+      font-size: 9.5px;
+      font-weight: 600;
+      text-align: left;
+    }
+    .slim-lbl.session { color: var(--win-blue); }
+    .slim-lbl.week { color: var(--win-green); }
+    .slim-track {
+      width: 30px;
+      height: 3.5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .slim-fill-session {
+      width: 68%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #0078D4, #60CDFF);
+    }
+    .slim-fill-week {
+      width: 41%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #3A9634, #6CCB5F);
+    }
+    .slim-pct {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+    }
+    .slim-time {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      color: var(--win-blue);
+    }
+
+    .tray-std {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 0 4px;
+      color: var(--text-secondary);
+      font-size: 11px;
+    }
+    .tray-clock {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      line-height: 1.15;
+      font-size: 10.5px;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .tray-clock span:last-child {
+      color: var(--text-secondary);
+      font-size: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <div class="win-taskbar">
+      <div class="taskbar-apps">
+        <div class="tb-app" title="시작">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="#60CDFF">
+            <rect x="1" y="1" width="6.5" height="6.5" rx="0.8"/>
+            <rect x="8.5" y="1" width="6.5" height="6.5" rx="0.8"/>
+            <rect x="1" y="8.5" width="6.5" height="6.5" rx="0.8"/>
+            <rect x="8.5" y="8.5" width="6.5" height="6.5" rx="0.8"/>
+          </svg>
+        </div>
+        <div class="tb-app" title="검색">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+        </div>
+        <div class="tb-app open" title="파일 탐색기">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#E5C07B" stroke-width="2">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+          </svg>
+        </div>
+        <div class="tb-app open" title="VS Code">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#60CDFF" stroke-width="2">
+            <polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>
+          </svg>
+        </div>
+        <div class="tb-app open" title="터미널">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#C5C5C5" stroke-width="2">
+            <polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="tb-tray">
+        <div class="tray-std">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="18 15 12 9 6 15"/>
+          </svg>
+        </div>
+
+        <button class="tray-claude-btn" title="5시간 68% (1h 42m 남음) · 주간 41%">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#60CDFF" stroke-width="2.2">
+            <path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z"/>
+          </svg>
+          <div class="slim-rows">
+            <div class="slim-row">
+              <span class="slim-lbl session">5h</span>
+              <div class="slim-track"><div class="slim-fill-session"></div></div>
+              <span class="slim-pct">68%</span>
+              <span class="slim-time">1h42m</span>
+            </div>
+            <div class="slim-row">
+              <span class="slim-lbl week">7d</span>
+              <div class="slim-track"><div class="slim-fill-week"></div></div>
+              <span class="slim-pct">41%</span>
+            </div>
+          </div>
+        </button>
+
+        <div class="tray-std">
+          <span>한</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/>
+          </svg>
+          <div class="tray-clock">
+            <span>오전 6:52</span>
+            <span>2026-12-17</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

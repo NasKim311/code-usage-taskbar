@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>우클릭 메뉴 &amp; 툴팁 시안</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --mica-bg: rgba(38, 38, 38, 0.94);
+      --mica-border: rgba(255, 255, 255, 0.10);
+      --win-blue: #60CDFF;
+      --win-green: #6CCB5F;
+      --text-primary: #FFFFFF;
+      --text-secondary: #C5C5C5;
+      --text-muted: #8A8A8A;
+    }
+    html, body {
+      width: 440px;
+      font-family: 'Segoe UI Variable', 'Pretendard', 'Inter', sans-serif;
+      color: var(--text-primary);
+      background:
+        radial-gradient(circle at 75% 20%, rgba(0, 120, 212, 0.24), transparent 52%),
+        linear-gradient(155deg, #0D1624 0%, #121C2D 55%, #0B101B 100%);
+      overflow: hidden;
+      user-select: none;
+    }
+    .desktop-stage {
+      width: 440px; padding: 20px 18px 0 18px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .preview-row {
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
+    }
+
+    /* Windows 11 Hover Tooltip */
+    .win-tooltip {
+      flex: 1;
+      background: var(--mica-bg);
+      backdrop-filter: blur(24px);
+      border: 1px solid var(--mica-border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .tt-title { font-size: 11px; font-weight: 600; color: var(--text-secondary); margin-bottom: 2px; }
+    .tt-line {
+      display: flex; align-items: baseline; justify-content: space-between;
+      font-size: 11px; line-height: 1.35;
+    }
+    .tt-val { font-family: 'JetBrains Mono', monospace; font-size: 11px; font-variant-numeric: tabular-nums; }
+    .tt-foot {
+      margin-top: 2px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 10.5px; color: var(--text-muted);
+    }
+
+    /* Windows 11 Right-Click Context Menu */
+    .ctx-menu {
+      width: 186px;
+      background: var(--mica-bg);
+      backdrop-filter: blur(28px);
+      border: 1px solid var(--mica-border);
+      border-radius: 8px;
+      padding: 4px;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .ctx-item {
+      padding: 6px 10px; border-radius: 5px;
+      font-size: 11.5px; color: var(--text-primary);
+      display: flex; align-items: center; justify-content: space-between;
+      cursor: pointer;
+    }
+    .ctx-item:hover { background: rgba(255, 255, 255, 0.08); }
+    .ctx-item.muted { color: var(--text-secondary); }
+    .ctx-sep { height: 1px; background: rgba(255, 255, 255, 0.08); margin: 3px 6px; }
+    .ctx-check { color: var(--win-blue); font-size: 11px; }
+
+    /* Windows 11 Taskbar */
+    .win-taskbar {
+      width: 440px; height: 48px; margin-left: -18px; margin-right: -18px;
+      background: rgba(26, 26, 26, 0.90); backdrop-filter: blur(28px);
+      border-top: 1px solid rgba(255, 255, 255, 0.09);
+      padding: 0 12px; display: flex; align-items: center; justify-content: space-between;
+    }
+    .taskbar-apps { display: flex; align-items: center; gap: 4px; }
+    .tb-app { width: 32px; height: 32px; border-radius: 6px; display: flex; align-items: center; justify-content: center; }
+    .tb-tray { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .tray-claude-btn {
+      height: 34px; padding: 0 9px; border-radius: 7px;
+      border: 1px solid rgba(96, 205, 255, 0.35); background: rgba(96, 205, 255, 0.14);
+      display: flex; align-items: center; gap: 7px; color: var(--text-primary);
+    }
+    .h-pill-group { display: flex; align-items: center; gap: 8px; }
+    .h-pill-wrap { display: flex; flex-direction: column; gap: 3.5px; min-width: 82px; }
+    .h-pill-wrap.weekly { min-width: 52px; }
+    .h-pill-divider { width: 1px; height: 18px; background: rgba(255, 255, 255, 0.14); }
+    .h-pill-top { display: flex; align-items: baseline; justify-content: space-between; gap: 5px; line-height: 1; white-space: nowrap; }
+    .h-pill-session-lbl { font-size: 9.5px; color: var(--win-blue); font-weight: 600; }
+    .h-pill-pct { font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600; }
+    .h-pill-time { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; color: var(--text-secondary); }
+    .h-pill-week-lbl { font-size: 9.5px; color: var(--win-green); font-weight: 600; }
+    .h-pill-track { width: 100%; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+    .h-pill-fill { height: 100%; width: 68%; border-radius: 999px; background: linear-gradient(90deg, #0078D4, #60CDFF); }
+    .h-pill-fill.weekly { width: 41%; background: linear-gradient(90deg, #3A9634, #6CCB5F); }
+    .tray-std { display: flex; align-items: center; gap: 5px; padding: 0 4px; color: var(--text-secondary); font-size: 11px; }
+    .tray-clock { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; font-size: 10.5px; color: var(--text-primary); white-space: nowrap; }
+    .tray-clock span:last-child { color: var(--text-secondary); font-size: 10px; }
+  </style>
+</head>
+<body>
+  <div class="desktop-stage">
+    <div class="preview-row">
+      <!-- Hover Tooltip Preview -->
+      <div class="win-tooltip">
+        <div class="tt-title">마우스 오버 툴팁</div>
+        <div class="tt-line">
+          <span style="color:var(--win-blue);">5시간 한도</span>
+          <span class="tt-val">68% (1h20m)</span>
+        </div>
+        <div class="tt-line">
+          <span style="color:var(--text-muted);">초기화</span>
+          <span class="tt-val" style="color:var(--text-secondary);">오후 3:00</span>
+        </div>
+        <div class="tt-line" style="margin-top:2px;">
+          <span style="color:var(--win-green);">7일 한도</span>
+          <span class="tt-val">41% (3d4h)</span>
+        </div>
+        <div class="tt-line">
+          <span style="color:var(--text-muted);">초기화</span>
+          <span class="tt-val" style="color:var(--text-secondary);">12/18(금) 09:00</span>
+        </div>
+        <div class="tt-foot">마지막 갱신: 3분 전</div>
+      </div>
+
+      <!-- Right-Click Context Menu -->
+      <div class="ctx-menu">
+        <div class="ctx-item"><span>지금 새로고침</span></div>
+        <div class="ctx-item"><span>임계치 알림</span><span class="ctx-check">✓</span></div>
+        <div class="ctx-sep"></div>
+        <div class="ctx-item muted"><span>표시: 자동 축약</span><span class="ctx-check">●</span></div>
+        <div class="ctx-item muted"><span>표시: 항상 세로 막대</span></div>
+        <div class="ctx-sep"></div>
+        <div class="ctx-item"><span>설정...</span></div>
+        <div class="ctx-item"><span>종료</span></div>
+      </div>
+    </div>
+
+    <div class="win-taskbar">
+      <div class="taskbar-apps">
+        <div class="tb-app"><svg width="16" height="16" viewBox="0 0 16 16" fill="#60CDFF"><rect x="1" y="1" width="6.5" height="6.5" rx="0.8"/><rect x="8.5" y="1" width="6.5" height="6.5" rx="0.8"/><rect x="1" y="8.5" width="6.5" height="6.5" rx="0.8"/><rect x="8.5" y="8.5" width="6.5" height="6.5" rx="0.8"/></svg></div>
+        <div class="tb-app"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div>
+      </div>
+      <div class="tb-tray">
+        <div class="tray-std"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"/></svg></div>
+        <button class="tray-claude-btn">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#60CDFF" stroke-width="2.2"><path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z"/></svg>
+          <div class="h-pill-group">
+            <div class="h-pill-wrap">
+              <div class="h-pill-top"><span><span class="h-pill-session-lbl">5h</span> <span class="h-pill-pct">68%</span></span><span class="h-pill-time">1h20m</span></div>
+              <div class="h-pill-track"><div class="h-pill-fill"></div></div>
+            </div>
+            <div class="h-pill-divider"></div>
+            <div class="h-pill-wrap weekly">
+              <div class="h-pill-top"><span class="h-pill-week-lbl">7d</span><span class="h-pill-pct">41%</span></div>
+              <div class="h-pill-track"><div class="h-pill-fill weekly"></div></div>
+            </div>
+          </div>
+        </button>
+        <div class="tray-std"><span>한</span><div class="tray-clock"><span>오전 6:52</span><span>2026-12-17</span></div></div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
