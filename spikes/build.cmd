@@ -20,4 +20,5 @@ if exist TeeSpike.cs ( "%CSC%" %COMMON% /target:winexe /out:bin\TeeSpike.exe Tee
 if exist CaptureSpike.cs ( "%CSC%" %COMMON% /target:winexe /out:bin\CaptureSpike.exe CaptureSpike.cs || exit /b 1 )
 if exist RenderSheet.cs ( "%CSC%" %COMMON% %SRCREF% /target:exe /out:bin\RenderSheet.exe RenderSheet.cs @bin\src.rsp || exit /b 1 )
 if exist ScannerCheck.cs ( "%CSC%" %COMMON% %SRCREF% /target:exe /out:bin\ScannerCheck.exe ScannerCheck.cs SpikeNative.cs @bin\src.rsp || exit /b 1 )
+if exist BarCheck.cs ( "%CSC%" %COMMON% %SRCREF% /target:winexe /out:bin\BarCheck.exe BarCheck.cs SpikeNative.cs @bin\src.rsp || exit /b 1 )
 echo [spikes] ok
