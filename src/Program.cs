@@ -1,11 +1,16 @@
 using System;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace UsageBar
 {
     internal static class Program
     {
+        // 6.5: 프로세스는 하나(세션마다). 두 번째 실행은 실행 중인 쪽에 메뉴를 열게 하고 끝난다.
+        private const string MutexName = @"Local\UsageBar.SingleInstance.7d0c5e7a";
+
         [DllImport("kernel32.dll")]
         private static extern IntPtr GetCurrentProcess();
 
@@ -17,7 +22,47 @@ namespace UsageBar
         {
             string mode = args.Length > 0 ? args[0] : null;
             if (mode == "--tee" || mode == "--statusline") return BridgeMain(mode);
-            return 0;   // 작업표시줄 표시는 T6에서 채운다.
+            return GuiMain(args);
+        }
+
+        // 작업표시줄 표시(인자 없음). WinForms·Drawing·UIA는 이 메서드부터 불러온다.
+        // Main에 인라인되면 Main을 JIT할 때 그 어셈블리를 불러와 브리지도 느려지므로 막는다(4.3, C5 검토).
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int GuiMain(string[] args)
+        {
+            bool forceOverlay = Array.IndexOf(args, "--force-overlay") >= 0;   // 겹침 방식 수동 확인용(확인 7, T8)
+            bool created;
+            using (var mutex = new Mutex(true, MutexName, out created))
+            {
+                if (!created)
+                {
+                    GuiApp.NotifyRunningInstance();
+                    return 0;
+                }
+                InstallErrorHandlers();
+                try
+                {
+                    return GuiApp.Run(forceOverlay);
+                }
+                finally
+                {
+                    mutex.ReleaseMutex();
+                }
+            }
+        }
+
+        // 3장 전역 예외 처리. 예외 종류와 위치만 기록한다(2장 3).
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void InstallErrorHandlers()
+        {
+            System.Windows.Forms.Application.SetUnhandledExceptionMode(System.Windows.Forms.UnhandledExceptionMode.CatchException);
+            System.Windows.Forms.Application.ThreadException += (sender, e) => ErrorLog.Write("Gui.Thread", e.Exception);
+            AppDomain.CurrentDomain.UnhandledException += (sender, e) => ErrorLog.Write("Gui.Unhandled", e.ExceptionObject as Exception);
+            System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (sender, e) =>
+            {
+                ErrorLog.Write("Gui.Task", e.Exception);
+                e.SetObserved();
+            };
         }
 
         // 설계서 4.3: 이 메서드와 브리지 코드에서는 WinForms·Drawing·UIA 형식을 쓰지 않는다.
