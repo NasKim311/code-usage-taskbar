@@ -23,4 +23,5 @@ if exist ScannerCheck.cs ( "%CSC%" %COMMON% %SRCREF% /target:exe /out:bin\Scanne
 if exist BarCheck.cs ( "%CSC%" %COMMON% %SRCREF% /target:winexe /out:bin\BarCheck.exe BarCheck.cs SpikeNative.cs @bin\src.rsp || exit /b 1 )
 if exist HostCheck.cs ( "%CSC%" %COMMON% %SRCREF% /target:winexe /out:bin\HostCheck.exe HostCheck.cs SpikeNative.cs @bin\src.rsp || exit /b 1 )
 if exist LoadCheck.cs ( "%CSC%" %COMMON% /target:exe /out:bin\LoadCheck.exe LoadCheck.cs || exit /b 1 )
+if exist DialogCheck.cs ( "%CSC%" %COMMON% %SRCREF% /target:exe /out:bin\DialogCheck.exe DialogCheck.cs @bin\src.rsp || exit /b 1 )
 echo [spikes] ok

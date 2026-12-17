@@ -13,6 +13,7 @@
 - C7 검토 반영: 2026-12-16 — 판별할 수 없는 명령 문법·`$`/백틱이 든 exe 경로는 거부, UTF-8이 아니면 JSON 오류, 백업·저장 순서와 정리 규칙, 설계서에 없던 동작과 한계 기재(5.1·5.2)
 - C8 검토 반영: 2026-12-16 — Git Bash 후보는 완전한 경로만, PATH 후보는 두 경우만, 느슨한 JSON의 env는 건너뜀(5.1 1)
 - T5 확인·검토 반영: 2026-12-17 — 실행 중 배율 변경·모니터 연결·분리 화면 확인은 12.2 수동 테스트로 미룸(13장 5, Nas 결정), UIA 대기 시간도 작업표시줄당 1초에 포함(7.2.1), 가상 데스크톱 대응으로 앱 창 수 대신 목록 비교(7.2.3), 겹침 방식에서 제목 표시줄 있는 최대화 창은 전체 화면 아님(7.1 2)
+- T7 검토 반영: 2026-12-17 — 대화상자가 떠 있을 때 우클릭·두 번째 실행은 메뉴 대신 그 대화상자를 앞으로 가져옴(6.5, Nas 결정), 소스 표 의존 보완(3장)
 - T3 검토 반영: 2026-12-16 — 새로 만든 작업표시줄 창은 1초·3초 뒤에 다시 읽음(7.3), UIA 실측 범위와 조건(7.2.3)
 - T1 결정 반영: 2026-12-16 — B·E 고정 폭 94px·65px(6.1, 7.2.2, 16장 1번). 100%·125%·150%·175%에서 100% 값과 N/A가 잘리지 않는 폭에 1px 여유
 - T0 결정 반영: 2026-12-16 — 3단계 계획 확인 사항 18개를 추천안대로 결정: 소스 구성(3장, 14장), settings.json 읽기 실패·성공 알림(5.1, 5.2), 연결 상태 2초 확인(5.3), 미니 창 높이·글자색·숫자 굵기(6.1), 메뉴·대화상자 문구(6.4~6.6), 표시 초기화·정보 창(6.5), 첫 실행 세부(6.6), 겹침 방식 확인 인자(7.1), 보이는 요소 판정·UIA 호출(7.2.1, 7.2.2), 다시 계산하는 시점(7.2.3), config 감시(9장)
@@ -120,14 +121,14 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
 | `src/AppPaths.cs` | 경로 계산, 공유 모드 읽기·원자적 쓰기 도우미(`SharedFile`) | — |
 | `src/ErrorLog.cs` | error.log 기록(입력 원문 제외), 크기 초과 시 이름 바꾸기, 쓰기 실패 무시 | AppPaths |
 | `src/GuiApp.cs` | GUI 흐름: 시작, usage.json·config.json 감시, 1분 타이머, 연결·자동 실행 상태 확인, 테마 변경, 두 번째 실행 메뉴 | TaskbarHost, UsageData, AppConfig, ClaudeSettings, AutoStart |
-| `src/AppMenu.cs` | 우클릭 메뉴 동작(6.5), 연결·해제 흐름(5.1·5.2), 대화상자(TaskDialog), 첫 실행(6.6) | GuiApp, ClaudeSettings, AutoStart, Localization |
+| `src/AppMenu.cs` | 우클릭 메뉴 동작(6.5), 연결·해제 흐름(5.1·5.2), 대화상자(TaskDialog), 첫 실행(6.6) | GuiApp, ClaudeSettings, AutoStart, Localization, BarWindow(주인 창·팝업 메뉴), Win32(TaskDialog) |
 | `src/TaskbarHost.cs` | 작업표시줄 목록 관리(주·보조), 작업표시줄마다 미니 창 생성·제거, 자식 창 붙이기, 재연결, 다시 계산하는 시점 | Win32, TaskbarScanner, BarPlacement, BarWindow |
 | `src/TaskbarScanner.cs` | 작업표시줄 한 개의 버튼·알림 영역·시계 사각형 수집(UI Automation, 실패 시 Win32) | UIAutomationClient, Win32 |
 | `src/BarPlacement.cs` | 장애물 사각형·작업표시줄 높이 → 빈 자리·표시 단계 결정 (순수 로직) | — |
 | `src/BarPainter.cs` | 형태(A·B·E)·치수·색, 시안별 그리기 함수(System.Drawing) | UsageFormatter |
 | `src/BarWindow.cs` | 레이어드 창 하나(작업표시줄 하나당), 툴팁, 팝업 메뉴, 툴팁·메뉴의 주인 창 | BarPainter, Win32 |
 | `src/AutoStart.cs` | HKCU Run 등록/해제 | Registry |
-| `src/Localization.cs` | 한/영 문자열 표 | — |
+| `src/Localization.cs` | 한/영 문자열 표 | UsageFormatter(Lang), AppMenu(FlowProblem: 안내 문구 고르기) |
 | `src/Native.cs` | P/Invoke 선언 (브리지가 쓰는 `TerminateProcess`는 예외로 `Program.cs`에 둔다. 브리지 경로에서 작업표시줄용 선언을 불러오지 않게) | — |
 | `app.manifest` | Windows 10/11 supportedOS, PerMonitorV2 DPI 인식 | — |
 | `tests/Tests.cs` | assert 기반 테스트 러너 | src의 순수 로직 |
@@ -353,6 +354,8 @@ Last updated: 3 min ago
 - 종료
 
 메뉴를 여는 방법은 두 가지다: 미니 창 우클릭, 또는 실행 중에 `UsageBar.exe`를 한 번 더 실행(마우스 위치에 메뉴 표시). 트레이 아이콘이 없으므로, 모든 미니 창이 숨어 있을 때(자리 없음·전체 화면) 종료·해제하는 길이다.
+
+메뉴와 대화상자(연결·해제 확인, 안내, 정보, 첫 실행)는 한 번에 하나만 띄운다. 대화상자가 떠 있는 동안 미니 창을 우클릭하거나 `UsageBar.exe`를 한 번 더 실행하면 메뉴 대신 그 대화상자를 앞으로 가져온다(대화상자는 작업표시줄 단추가 없어 다른 창 뒤로 가면 찾기 어렵다). 메뉴가 열린 동안 온 요청은 무시한다. 2026-12-17 결정.
 
 ### 6.6 첫 실행
 
