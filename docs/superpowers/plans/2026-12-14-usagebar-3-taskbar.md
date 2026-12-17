@@ -3268,7 +3268,8 @@ feat: 작업표시줄 목록과 다시 계산하는 시점 추가(T5)
 - usage.json: 감시 이벤트를 200ms 모아서 읽고, 1분 타이머로도 읽는다(3장). 1분 타이머는 분 경계 직후에 맞춰 남은 시간 표시와 함께 바뀐다. 수정 시각·크기가 같으면 다시 해석하지 않는다.
   - 손상이면 직전 정상 값을 유지하고, 그 파일 내용마다 한 번만 기록한다(8장, C3 검토).
   - 없으면 값 없음으로 그린다(표시 초기화·삭제).
-- config.json(9장, 확인 1): 감시 이벤트를 300ms 모아서 읽는다. 손상이면 0.5초 뒤 한 번 더 읽는다.
+- config.json(9장, 확인 1): 감시 이벤트를 300ms 모아서 읽고, 1분 타이머로도 읽는다(감시가 놓친 변경·잠김 회복). 손상이면 0.5초 뒤 한 번 더 읽는다.
+  - 감시가 없거나 꺼졌으면(데이터 폴더 삭제 등) 1분 타이머가 다시 건다. 감시 실패는 한 번만 기록한다.
   - 그래도 손상이거나 읽지 못하면 직전 설정을 유지하고 한 번 기록한다. `.broken` 보관과 새로 만들기는 하지 않는다.
   - 파일이 없어졌으면 기본값을 쓰고, 파일은 만들지 않는다.
   - 바뀐 값은 바로 반영한다: 언어, 기준값, staleMinutes, offsetX.
@@ -3280,7 +3281,7 @@ feat: 작업표시줄 목록과 다시 계산하는 시점 추가(T5)
 - 전역 예외 처리(3장): UI 스레드·다른 스레드·Task 예외를 종류와 위치만 기록한다.
 - 메뉴는 T7 전까지 "종료"만 있는 임시 메뉴다.
 
-- [ ] **Step 1: 테스트 작성 — `tests/GuiAppTests.cs`**
+- [x] **Step 1: 테스트 작성 — `tests/GuiAppTests.cs`**
 
 ```csharp
 using System;
@@ -3333,6 +3334,10 @@ namespace UsageBar.Tests
                 Assert.Equal(ReadStatus.Corrupt, ConfigReader.Read(path, ok.Signature).Status, "empty file while an editor saves");
                 Assert.False(File.Exists(path + ".broken"), "no .broken from the watcher");
                 Assert.Equal("", File.ReadAllText(path), "file left as is");
+                using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    Assert.Equal(ReadStatus.Failed, ConfigReader.Read(path, null).Status, "locked file keeps the previous config");
+                }
             }
         }
 
@@ -3376,9 +3381,9 @@ namespace UsageBar.Tests
 }
 ```
 
-- [ ] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `ReadStatus`, `UsageReader` 등을 찾을 수 없다는 오류.
+- [x] **Step 2: 실패 확인** — `cmd //c .\\build.cmd` → `ReadStatus`, `UsageReader` 등을 찾을 수 없다는 오류.
 
-- [ ] **Step 3: 구현 — `src/Native.cs` 끝에 추가** (T4와 같은 자리)
+- [x] **Step 3: 구현 — `src/Native.cs` 끝에 추가** (T4와 같은 자리)
 
 ```csharp
 
@@ -3386,7 +3391,6 @@ namespace UsageBar.Tests
 
         public const int WM_SETTINGCHANGE = 0x001A;
         public const int WM_TIMECHANGE = 0x001E;
-        public const int WM_APP_SHOWMENU = 0x8001;   // WM_APP + 1: 두 번째 실행 → 실행 중인 쪽이 메뉴를 연다(6.5)
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "FindWindowW")]
         public static extern IntPtr FindWindow(string className, string title);
@@ -3399,7 +3403,7 @@ namespace UsageBar.Tests
         public static extern bool AllowSetForegroundWindow(uint processId);
 ```
 
-- [ ] **Step 4: 구현 — `src/GuiApp.cs`**
+- [x] **Step 4: 구현 — `src/GuiApp.cs`**
 
 ```csharp
 using System;
@@ -3658,8 +3662,12 @@ namespace UsageBar
         private bool configFailing;
         private bool settingsFailing;
         private bool autoStartFailing;
+        private bool watchFailing;
         private bool refreshing;
         private bool disposed;
+
+        // 6.5 두 번째 실행 알림. 고정 WM_APP 번호는 다른 프로그램의 방송과 겹칠 수 있어 이름으로 등록한다(실패하면 0).
+        private static readonly uint ShowMenuMessage = Native.RegisterWindowMessage("UsageBar.ShowMenu.7d0c5e7a");
 
         partial void ShowAppMenu(ref bool shown);       // T7: 6.5 메뉴
         partial void OnStarted(bool configCreated);      // T7: 6.6 첫 실행 안내(config.json을 새로 만들었는지)
@@ -3684,7 +3692,7 @@ namespace UsageBar
             uint processId;
             Native.GetWindowThreadProcessId(hwnd, out processId);
             Native.AllowSetForegroundWindow(processId);
-            Native.PostMessage(hwnd, (uint)Native.WM_APP_SHOWMENU, IntPtr.Zero, IntPtr.Zero);
+            if (ShowMenuMessage != 0) Native.PostMessage(hwnd, ShowMenuMessage, IntPtr.Zero, IntPtr.Zero);
         }
 
         private GuiApp(bool forceOverlay)
@@ -3736,8 +3744,7 @@ namespace UsageBar
             Native.InitCommonControls();
             host.Start();
             Render();
-            usageWatcher = Watch("usage.json", usageDelay);
-            configWatcher = Watch("config.json", configDelay);
+            EnsureWatchers();
             ScheduleMinute();
             stateTimer.Start();
             OnStarted(load.Created);
@@ -3774,9 +3781,26 @@ namespace UsageBar
             }
             catch (Exception ex)
             {
-                ErrorLog.Write("Gui.Watch", ex);   // 감시를 못 하면 1분 타이머가 대신 읽고, 그때 다시 감시를 건다
+                if (!watchFailing) ErrorLog.Write("Gui.Watch", ex);   // 실패가 시작될 때 한 번만 기록한다
+                watchFailing = true;
                 return null;
             }
+        }
+
+        // 감시가 없거나 Win32 오류로 꺼졌으면(데이터 폴더 삭제 등, .NET이 EnableRaisingEvents를 끈다) 다시 건다.
+        // 그동안 놓친 변경은 1분 타이머가 usage.json·config.json을 다시 읽어 메운다.
+        private void EnsureWatchers()
+        {
+            usageWatcher = Rewatch(usageWatcher, "usage.json", usageDelay);
+            configWatcher = Rewatch(configWatcher, "config.json", configDelay);
+            if (usageWatcher != null && configWatcher != null) watchFailing = false;
+        }
+
+        private FileSystemWatcher Rewatch(FileSystemWatcher current, string fileName, System.Windows.Forms.Timer delay)
+        {
+            if (current != null && current.EnableRaisingEvents) return current;
+            if (current != null) current.Dispose();
+            return Watch(fileName, delay);
         }
 
         private void Post(Action action)
@@ -3902,9 +3926,9 @@ namespace UsageBar
         {
             ScheduleMinute();
             Render();
+            EnsureWatchers();
             ReloadUsage();
-            if (usageWatcher == null) usageWatcher = Watch("usage.json", usageDelay);
-            if (configWatcher == null) configWatcher = Watch("config.json", configDelay);
+            ReloadConfig();   // 서명이 같으면 해석하지 않는다. 손상·잠김 기록은 서명·configFailing으로 한 번만
         }
 
         // settings.json 연결 상태(5.3)와 자동 실행 상태(6.5)를 백그라운드에서 읽는다. force면 바뀌지 않았어도 다시 읽는다.
@@ -3988,14 +4012,28 @@ namespace UsageBar
                     return false;
                 }
                 case Native.WM_TIMECHANGE:
-                    TimeZoneInfo.ClearCachedData();   // 6.4 로컬 시간대 변경
-                    Render();
+                    OnTimeChange();
                     return false;
-                case Native.WM_APP_SHOWMENU:
-                    ShowMenu();
-                    return true;
+            }
+            if (ShowMenuMessage != 0 && unchecked((uint)m.Msg) == ShowMenuMessage)
+            {
+                ShowMenu();
+                return true;
             }
             return false;
+        }
+
+        // 6.4 로컬 시간대 변경. 시간대 레지스트리는 백그라운드에서 다시 읽고(7.1 4), 시계가 바뀌었을 수 있으니 1분 타이머도 다시 맞춘다.
+        private async void OnTimeChange()
+        {
+            ScheduleMinute();
+            await Task.Run(() =>
+            {
+                TimeZoneInfo.ClearCachedData();
+                GC.KeepAlive(TimeZoneInfo.Local);
+            });
+            if (disposed) return;
+            Render();
         }
 
         private async void RefreshTheme()
@@ -4047,7 +4085,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 5: 구현 — `src/Program.cs` 전체 교체** — 브리지 부분(`BridgeMain`)은 그대로다.
+- [x] **Step 5: 구현 — `src/Program.cs` 전체 교체** — 브리지 부분(`BridgeMain`)은 그대로다.
 
 ```csharp
 using System;
@@ -4144,9 +4182,9 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 6: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `125 run, 0 failed`.
+- [x] **Step 6: 통과 확인** — `cmd //c .\\build.cmd && dist/tests.exe` → `125 run, 0 failed`.
 
-- [ ] **Step 7: 브리지가 불러오는 어셈블리 확인(C5 검토에서 넘어온 것)** — `spikes/build.cmd`의 HostCheck 줄 다음에 아래 줄을 넣고 `spikes/LoadCheck.cs`와 `spikes/no-limits-input.json`을 만든다.
+- [x] **Step 7: 브리지가 불러오는 어셈블리 확인(C5 검토에서 넘어온 것)** — `spikes/build.cmd`의 HostCheck 줄 다음에 아래 줄을 넣고 `spikes/LoadCheck.cs`와 `spikes/no-limits-input.json`을 만든다.
 
 ```bat
 if exist LoadCheck.cs ( "%CSC%" %COMMON% /target:exe /out:bin\LoadCheck.exe LoadCheck.cs || exit /b 1 )
@@ -4201,21 +4239,23 @@ stat -c '%y %s' "$(cygpath -u "$LOCALAPPDATA")/UsageBar/usage.json"
 - `load` 목록에 System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes, WindowsBase가 없다(T0: UsageBar, System.Web.Extensions, System.Web, System, System.Core, System.Configuration, System.Xml).
 - `begin` 뒤 `5h … · 7d …` 한 줄이 나오고 `exit=0`이며, `end (…)`는 나오지 않는다(스스로 종료).
 - usage.json의 수정 시각·크기가 그대로다. usage.json이 없던 PC라면 `available: false` 파일이 생긴다(4.2).
-- [ ] **Step 8: 실제 앱 확인 (Nas와)** — `dist/UsageBar.exe`를 실행한다. 처음 실행이면 `%LOCALAPPDATA%\UsageBar\config.json`이 기본값으로 생기므로 Nas에게 먼저 알린다. 확인:
+- [x] **Step 8: 실제 앱 확인 (Nas와)** — `dist/UsageBar.exe`를 실행한다. 처음 실행이면 `%LOCALAPPDATA%\UsageBar\config.json`이 기본값으로 생기므로 Nas에게 먼저 알린다. 확인:
   - 지금 usage.json의 값이 보인다. 툴팁 3줄(6.4)이 뜨고, 1분마다 남은 시간과 "N분 전"이 바뀐다.
   - config.json에서 `offsetX`를 30으로 저장하면 미니 창이 왼쪽으로 옮겨진다. `staleMinutes`를 1로 저장하면 1분 뒤 50% 불투명이 된다. 확인 뒤 원래대로 되돌린다.
   - config.json을 일부러 잘못된 JSON으로 저장하면 직전 설정이 유지되고 `config.json.broken`이 생기지 않는다(확인 1).
   - Windows 모드(다크·라이트)를 바꾸면 글자·막대 색이 바뀐다.
   - 실행 중에 `dist/UsageBar.exe`를 한 번 더 실행하면 마우스 위치에 메뉴(지금은 종료만)가 뜨고, 두 번째 프로세스는 바로 끝난다.
   - 우클릭 → 종료로 끝난다. error.log에 새 줄이 없는지 본다(있으면 내용을 보고한다).
-- [ ] **Step 9: 검토** (공통). 검토 초점: 4.3과 C5 검토(LoadCheck 결과, GuiMain 인라인 막음), 7.1 4(파일·레지스트리 백그라운드), 8장(손상 시 직전 값, 기록 1회), 9장 감시(확인 1), 5.3과 확인 2, 6.5 두 번째 실행, 전역 예외 처리, 종료 때 창·훅 정리.
-- [ ] **Step 10: 마무리** — 커밋 메시지 예:
+  - 결과(2026-12-17): 값·툴팁 3줄, `offsetX` 30, 두 번째 실행 메뉴(두 번째 프로세스 종료 코드 0), 우클릭 → 종료 모두 정상(Nas 확인). 데이터가 약 27시간 전 것이라 `staleMinutes`는 1 대신 30 ↔ 3000을 번갈아 저장해 50% 불투명 전환을 봤다. 잘못된 JSON은 직전 설정 유지, `.broken` 없음, 저장할 때마다 `[Gui.ConfigParse]` 한 줄(9장 "한 번 기록"과 맞음, 검토 동의). config.json은 기본값으로 되돌렸다. 다크·라이트 전환은 Nas 결정으로 T8로 넘겼다.
+- [x] **Step 9: 검토** (공통). 검토 초점: 4.3과 C5 검토(LoadCheck 결과, GuiMain 인라인 막음), 7.1 4(파일·레지스트리 백그라운드), 8장(손상 시 직전 값, 기록 1회), 9장 감시(확인 1), 5.3과 확인 2, 6.5 두 번째 실행, 전역 예외 처리, 종료 때 창·훅 정리.
+  - 반영(Nas 결정 2026-12-17): 1분 타이머가 config.json도 다시 읽고, 꺼진 감시(데이터 폴더 삭제 등 Win32 오류 뒤 `EnableRaisingEvents` false)를 다시 건다. 감시 실패 기록은 한 번. 두 번째 실행 알림은 고정 `WM_APP+1` 대신 등록 메시지. `WM_TIMECHANGE`에서 시간대를 백그라운드로 다시 읽고 1분 타이머를 다시 맞춘다. ConfigReader 잠김 테스트 추가. 그대로 둔 것: 다시 읽기 겹침(기록 중복 정도, 스스로 회복), `File.Replace` 도중 읽기(매우 드묾, 200ms 뒤 회복), UI 스레드의 ErrorLog 쓰기(T5와 같은 방식), 메시지 루프 밖 예외의 WER 창(기록은 남음).
+- [x] **Step 10: 마무리** — 커밋 메시지 예:
 
 ```
 feat: GUI 진입과 감시 추가(T6)
 
 - Program: GUI 분기(인라인 막음), 단일 실행, 두 번째 실행 → 실행 중인 쪽 메뉴, 전역 예외 처리
-- GuiApp: usage.json·config.json 감시와 1분 타이머, 2초 연결·자동 실행 상태 확인, 테마·지역 설정·시간대 변경
+- GuiApp: usage.json·config.json 감시와 1분 타이머, 2초 연결·자동 실행 상태 확인, 테마·시간대 변경
 - UsageReader·ConfigReader·SettingsStateReader(바뀌었을 때만 읽기, 손상·잠김 처리), 테스트 4개
 - spikes/LoadCheck: 브리지가 WinForms·Drawing·UIA를 불러오지 않음 확인
 ```
@@ -5450,7 +5490,8 @@ feat: 우클릭 메뉴와 연결·해제 대화상자 추가(T7)
 | Windows 11 23H2 | 이 PC. 아래 항목 전부 | |
 | Windows 10 22H2 | 장비가 있으면. 기준선 출처(error.log의 `baseline from …`)도 기록 | |
 | DPI 100%·150%, 실행 중 배율 변경 | 디스플레이 설정에서 배율 변경 → 크기·위치 | |
-| 라이트·다크 | Windows 모드 변경 | |
+| 라이트·다크 | Windows 모드 변경(T6 Step 8에서 넘어온 것) | |
+| 시간대 변경(6.4) | 설정 → 시간 및 언어에서 시간대 변경 → 툴팁 시각이 바로 바뀌는지(T6 검토에서 넘어온 것) | |
 | Windows 10 '작은 작업 표시줄 단추' | 장비가 있으면 → B | |
 | 듀얼 모니터(DPI 다름), 연결·분리, 주 모니터 변경, "모든 디스플레이에 작업 표시줄 표시" | 설정 변경 뒤 1~3초 안에 따라오는지 | |
 | 가운데·왼쪽 정렬, 앱이 많을 때 A → B → E → 숨김, 세로 작업표시줄 | 앱을 열고 닫으며, 세로는 Windows 10에서 | |

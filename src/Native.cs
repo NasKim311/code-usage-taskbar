@@ -431,5 +431,20 @@ namespace UsageBar
             int state;
             return SHQueryUserNotificationState(out state) == 0 ? state : 0;
         }
+
+        // ── T6: GUI 진입(두 번째 실행 알림, 방송 메시지) ──
+
+        public const int WM_SETTINGCHANGE = 0x001A;
+        public const int WM_TIMECHANGE = 0x001E;
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "FindWindowW")]
+        public static extern IntPtr FindWindow(string className, string title);
+
+        [DllImport("user32.dll")]
+        public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool AllowSetForegroundWindow(uint processId);
     }
 }
