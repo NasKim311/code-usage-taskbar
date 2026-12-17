@@ -1,0 +1,318 @@
+# 4단계: 배포
+
+> 전체 계획과 진행 규칙은 `2026-12-14-usagebar.md`. 3단계(T1~T7, T8은 실사용 중 확인으로 미룸)가 끝난 뒤 시작한다. 작업 항목마다 CLAUDE.md 3단계(구현 → reviewer → review-checker → Nas 보고)를 거친다.
+
+**목표:** GitHub 공개 저장소 `https://github.com/NasKim311/code-usage-taskbar`에서 누구나 `UsageBar.exe`를 받아 쓰거나 직접 빌드할 수 있게 한다(11.2). 첫 배포는 `v0.1.0`이다.
+
+**파일과 맡는 일:**
+
+| 파일 | 맡는 일 | 작업 항목 |
+|---|---|---|
+| `README.md`, `README.en.md` | 설치·연결·수동 설정·제거, 정책·개인정보, 알려진 한계, 비공식 고지(11.2, 11.3) | R1 |
+| `docs/images/preview.png` | README 예시 그림(RenderSheet 예시 값, 실제 화면 캡처 아님, 확인 9) | R1 |
+| `LICENSE` | MIT, `Copyright (c) 2026 NasKim311`(11.2) | R2 |
+| `src/AppInfo.cs`, `tests/AppInfoTests.cs` | 버전·저장소 주소 한 곳, exe 속성 값(확인 1) | R3 |
+| `src/Localization.cs`, `src/AppMenu.cs` | 정보 창에 버전·주소를 더한다(6.5, 확인 2) | R3 |
+| `assets/app.ico`, `spikes/IconMaker.cs` | 앱 아이콘과 그것을 그리는 도구(11.1, 확인 3) | R3 |
+| `.github/workflows/build.yml`, `.github/release-notes.md` | 빌드·테스트, 태그 푸시 때 Release(11.2, 확인 5~8) | R4 |
+
+**외부 공개 작업은 Nas가 한다:** `git push`, 태그 푸시, 커밋 작성자 다시 쓰기, Release 지우기, GitHub 설정 변경은 모두 Nas가 직접 한다. Claude Code는 명령을 준비하고 결과를 함께 확인한다. GitHub의 실행 결과를 `gh`로 읽는 것도 Nas가 허락한 때만 한다.
+
+**공통 명령 (Git Bash, 레포 루트):** 3단계와 같다. `cmd //c .\\build.cmd` → `[build] ok`, `dist/tests.exe` → `N run, 0 failed`. 확인 도구는 `(cd spikes && cmd //c .\\build.cmd)` → `[spikes] ok`. `CVT1108`·`CS1583`으로 실패하면 다시 실행한다.
+
+**표시:** `(확인 n)`은 이 계획을 쓰며 나온 n번째 사항(아래 "확인 사항")을 따른 부분이다.
+
+**계획 검증:** R0(2026-12-17)에 R3의 `src/AppInfo.cs`·`tests/AppInfoTests.cs`·정보 창 문구 변경을 레포 밖 임시 폴더에서 빌드·테스트했다. 빌드 성공, 135개 통과(새 테스트 3개 포함). 워크플로의 버전 추출 명령(`sed`)도 같은 파일에서 `0.1.0`을 돌려줬다. `actions/checkout`의 최신 태그는 `v7.0.1`(커밋 `3d3c42e5aac5ba805825da76410c181273ba90b1`)이었다.
+
+**작업 항목 공통 마지막 두 단계** (3단계 문서와 같다)
+- **검토:** reviewer → review-checker 순서로 부른다. Nas에게 보고하고 Nas가 정한 수정만 반영한다.
+- **마무리:** 이 문서의 단계와 전체 계획의 작업 항목을 체크하고 커밋 메시지를 준다(꼬리 줄 없음).
+
+## 확인 사항 (R0)
+
+16장 5~9번은 2026-12-17 Nas가 추천안대로 정해 설계서에 반영했다(6.5, 11.1, 11.2). 아래는 이 계획을 쓰며 새로 나온, 설계서에 없던 사항이다. 2026-12-17 Nas가 모두 추천안대로 정했고 설계서에 반영했다(반영한 장은 각 줄 끝).
+
+| 번호 | 사항 | 결정(추천안대로, 2026-12-17) |
+|---|---|---|
+| 1 | 버전을 적는 곳과 작업 항목 | `src/AppInfo.cs` 한 곳에 `Version`(`0.1.0`)과 `RepoUrl`을 두고, exe 속성(파일 버전 `0.1.0.0`, 제품 버전 `0.1.0`, 저작권 표기)도 이 값에서 만든다. 아이콘과 함께 exe에 들어가는 정보라 R3에서 한다(R3 이름을 "앱 아이콘·버전 정보"로). 3장 소스 표, 11.2 |
+| 2 | 정보 창의 저장소 주소 | 누르는 링크 없이 글자로만 보인다. 앱이 브라우저를 여는 일이 없게 해 2장의 "네트워크 통신 없음"과 헷갈리지 않게 한다. 대화상자는 Ctrl+C로 내용을 복사할 수 있다. 6.5 |
+| 3 | 아이콘 만드는 방법 | `spikes/IconMaker.cs`(GDI+)로 16·20·24·32·40·48·64·256px를 그려 `assets/app.ico` 하나로 저장한다. 도구도 커밋해 다시 만들 수 있게 한다. 11.1 |
+| 4 | 커밋 작성자 다시 쓰기 시점 | 전체 계획은 R5였지만 R4 첫 단계로 앞당긴다. R4 확인에는 푸시가 필요하므로 그 전에 바꿔야 강제 푸시가 한 번으로 끝난다. 그때까지는 푸시하지 않는다. 작성자 설정은 이 레포에만 한다(전역 설정을 바꾸지 않아 회사 작업에는 영향 없음). 11.2 |
+| 5 | GitHub Actions 구성 | main 푸시, PR, `v*` 태그 푸시 때 실행한다. 외부 action은 `actions/checkout` 하나만 쓰고 커밋 SHA로 고정한다. Release는 러너에 있는 `gh`로 만든다. 빌드 작업은 읽기 권한만, Release 작업만 쓰기 권한을 받는다. 11.2 |
+| 6 | 태그 검사 | 태그의 `주.부.수`가 `AppInfo.Version`과 다르면 Release를 만들지 않고 실패한다. `-`가 붙은 태그(예: `v0.1.0-rc.1`)는 시험 배포(Pre-release)로 만든다. 11.2 |
+| 7 | R4 시험 배포 | `v0.1.0-rc.1` 태그로 시험 배포를 만들어 받은 exe와 해시를 확인한 뒤 Release와 태그를 지운다. 정식 `v0.1.0`은 R5 마지막에 Nas가 푸시한다. 11.2 |
+| 8 | Release 설명 | 고정 문구 파일 `.github/release-notes.md`(한/영): README 안내, SmartScreen 경고 넘기는 법, `certutil`로 SHA256 확인하는 법. 11.2 |
+| 9 | README 그림 | 실제 화면 캡처 대신 RenderSheet로 그린 예시 값 그림 한 장(`docs/images/preview.png`). 개인 화면(열린 앱·알림 아이콘)이 드러나지 않는다. 11.2 |
+| 10 | 공개 저장소에 남길 폴더 | `spikes/`(확인 도구)와 `docs/superpowers/`(설계서·계획)를 그대로 남긴다. 계획 문서가 확인 도구를 가리키고, exe에는 들어가지 않는다. README 개발 부분에 한 줄로 알린다. 11.2 |
+
+---
+
+## R1. README
+
+**Files:**
+- Create: `README.md`(한국어), `README.en.md`(영어), `docs/images/preview.png`
+
+권장 노력: **high**(정책 설명이 들어가 3단계 검토를 거친다).
+
+- [ ] **Step 1: 예시 그림 만들기** — `spikes/bin/RenderSheet.exe`의 예시 값 그림에서 다크·라이트 A형 한 쌍을 잘라 `docs/images/preview.png`로 저장한다. 실제 사용량·화면 캡처를 쓰지 않는다(확인 9). Nas가 그림을 본다.
+- [ ] **Step 2: `README.md` 쓰기** — 아래 차례. 값은 설계서에서 그대로 가져오고 지어내지 않는다.
+  1. 한 줄 소개, 예시 그림, 비공식 고지("Anthropic과 관계없는 비공식 프로그램", 2장 5)
+  2. 보이는 것: 5시간·7일 사용률과 남은 시간, 색 단계(6.2, 6.3), 툴팁(6.4)
+  3. 요구 사항: Windows 10 22H2 / Windows 11 22H2 이상 x64(1장), 내장 .NET Framework 4.8, Claude Code 구독 로그인(API 키·Bedrock 등은 값이 없음), Git for Windows(statusline 실행 셸, 5.1)
+  4. 설치: Releases에서 `UsageBar.exe` 받기, `certutil -hashfile UsageBar.exe SHA256`으로 `SHA256SUMS.txt`와 비교, 권장 위치(3장)에 두기, SmartScreen "추가 정보 → 실행", 첫 실행 안내 창(6.6)
+  5. statusline 연결: 메뉴로 연결(5.1), 바뀌는 것(settings.json의 `statusLine.command`를 감싸는 형식), 백업 위치와 보관 규칙, 연결 해제(5.2), 경로 불일치와 다시 연결(5.3)
+  6. 수동 설정: 메뉴가 거부하는 경우(5.1의 거부 조건)와 직접 적는 명령 형식
+  7. 사용법: 우클릭 메뉴 항목(6.5), 메뉴를 여는 두 번째 방법(한 번 더 실행), 계정을 바꾼 뒤 "표시 초기화", config.json 항목(9장)
+  8. 정책·개인정보: 공식 `rate_limits`만 읽음, 네트워크 통신 없음, 저장하는 것(usage.json 항목, 4.2)과 위치, 오류 기록(error.log)
+  9. 알려진 한계(1장)
+  10. 문제 해결: settings.json 복구(최근 백업부터, 처음 상태는 `settings.json.original`), 미니 창이 안 보일 때(자리 없음·전체 화면, 7.2)
+  11. 제거(11.3): 연결 해제 → 자동 실행 해제 → 종료 → exe와 `%LOCALAPPDATA%\UsageBar` 삭제
+  12. 직접 빌드: `build.cmd`(PowerShell·SDK 불필요), `dist\tests.exe`, `spikes/`와 `docs/superpowers/`는 개발 기록(확인 10)
+  13. 라이선스(MIT), 상표 고지
+- [ ] **Step 3: `README.en.md` 쓰기** — 같은 차례와 내용의 영어판. 두 파일 맨 위에 서로 가는 링크를 둔다.
+- [ ] **Step 4: 대조** — 두 README의 모든 값(경로, 메뉴 이름, 명령, config 키와 기본값)을 설계서·`src/Localization.cs`와 대조한다. 메뉴·대화상자 이름은 실제 문자열과 같아야 한다.
+- [ ] **Step 5: 검토, 마무리** (공통)
+
+## R2. LICENSE
+
+**Files:**
+- Create: `LICENSE`
+
+권장 노력: **medium**(정해진 표준 문구).
+
+- [ ] **Step 1: `LICENSE` 쓰기** — 아래 전문 그대로(MIT 표준 문구, 저작권자는 11.2).
+
+```
+MIT License
+
+Copyright (c) 2026 NasKim311
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+- [ ] **Step 2: 검토, 마무리** (공통)
+
+## R3. 앱 아이콘·버전 정보
+
+**Files:**
+- Create: `src/AppInfo.cs`, `tests/AppInfoTests.cs`, `spikes/IconMaker.cs`, `assets/app.ico`
+- Modify: `src/Localization.cs`(정보 문구), `src/AppMenu.cs`(주석), `spikes/build.cmd`(IconMaker 한 줄)
+
+권장 노력: **medium**(코드는 작고, 아이콘은 Nas가 그림을 보고 정한다).
+
+- [ ] **Step 1: 실패하는 테스트 쓰기** — `tests/AppInfoTests.cs`
+
+```csharp
+using System.Reflection;
+using System.Text.RegularExpressions;
+
+namespace UsageBar.Tests
+{
+    public static class AppInfoTests
+    {
+        [Test]
+        public static void VersionIsSemVer()
+        {
+            Assert.True(Regex.IsMatch(AppInfo.Version, @"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$"), "주.부.수");
+        }
+
+        [Test]
+        public static void AssemblyVersionsMatch()
+        {
+            Assembly asm = typeof(AppInfo).Assembly;
+            Assert.Equal(AppInfo.Version + ".0", asm.GetName().Version.ToString(), "AssemblyVersion");
+            var file = (AssemblyFileVersionAttribute)asm.GetCustomAttributes(typeof(AssemblyFileVersionAttribute), false)[0];
+            Assert.Equal(AppInfo.Version + ".0", file.Version, "FileVersion");
+            var info = (AssemblyInformationalVersionAttribute)asm.GetCustomAttributes(typeof(AssemblyInformationalVersionAttribute), false)[0];
+            Assert.Equal(AppInfo.Version, info.InformationalVersion, "InformationalVersion");
+        }
+
+        [Test]
+        public static void AboutShowsVersionAndRepo()
+        {
+            foreach (Strings t in new[] { Strings.Ko, Strings.En })
+            {
+                Assert.True(t.AboutContent.Contains(AppInfo.Version), "version");
+                Assert.True(t.AboutContent.Contains(AppInfo.RepoUrl), "repo url");
+            }
+        }
+    }
+}
+```
+
+- [ ] **Step 2: 빌드 실패 확인** — `cmd //c .\\build.cmd` → `AppInfo`가 없어 `CS0103`으로 실패.
+- [ ] **Step 3: `src/AppInfo.cs` 쓰기** (확인 1)
+
+```csharp
+using System.Reflection;
+
+// exe 속성(자세히 탭)에 보이는 값. 버전은 아래 AppInfo.Version 한 곳에서 가져온다(11.2).
+[assembly: AssemblyTitle("UsageBar for Claude Code")]
+[assembly: AssemblyProduct("UsageBar for Claude Code")]
+[assembly: AssemblyDescription("UsageBar for Claude Code")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 NasKim311")]
+[assembly: AssemblyVersion(UsageBar.AppInfo.Version + ".0")]
+[assembly: AssemblyFileVersion(UsageBar.AppInfo.Version + ".0")]
+[assembly: AssemblyInformationalVersion(UsageBar.AppInfo.Version)]
+
+namespace UsageBar
+{
+    // 버전(SemVer 주.부.수)과 저장소 주소(11.2). 태그 v<Version>을 푸시하면 Release가 만들어지고,
+    // GitHub Actions가 태그와 이 값이 같은지 확인한다.
+    public static class AppInfo
+    {
+        public const string Version = "0.1.0";
+        public const string RepoUrl = "https://github.com/NasKim311/code-usage-taskbar";
+    }
+}
+```
+
+- [ ] **Step 4: 정보 문구 바꾸기** — `src/Localization.cs`의 두 `AboutContent`에서 첫 문단 뒤에 버전과 주소 줄을 넣는다(링크 없이 글자로만, 확인 2). `// ── 정보(6.5). …` 주석은 "버전·주소는 AppInfo(11.2)"로, `src/AppMenu.cs`의 `// 버전·주소는 16장 6·7번 결정 뒤(확인 5)` 주석은 지운다.
+
+```csharp
+AboutContent = "Claude Code 구독 사용량(5시간·7일 한도)을 작업표시줄에 표시하는 비공식 프로그램입니다. Anthropic과 관계없습니다.\n\n버전 " + AppInfo.Version + "\n" + AppInfo.RepoUrl + "\n\nexe를 지우거나 옮기기 전에 statusline 연결 해제와 자동 실행 해제를 하세요."
+```
+```csharp
+AboutContent = "An unofficial program that shows Claude Code subscription usage (5-hour and 7-day limits) on the taskbar. Not affiliated with Anthropic.\n\nVersion " + AppInfo.Version + "\n" + AppInfo.RepoUrl + "\n\nBefore deleting or moving the exe, disconnect the statusline and turn off Start with Windows."
+```
+
+- [ ] **Step 5: 통과 확인** — `cmd //c .\\build.cmd` → `[build] ok`, `dist/tests.exe` → `135 run, 0 failed`.
+- [ ] **Step 6: 아이콘 도구** — `spikes/IconMaker.cs`(확인 3). 어두운 둥근 사각형 바탕에 가로 막대 두 줄(위 5시간 파랑 `#58A6FF`, 아래 7일 호박 `#E3B341`, 빈 부분은 6.3 다크 막대 바탕)을 그린다. 16~32px는 막대와 테두리를 정수 픽셀에 맞춰 흐려지지 않게 한다. 256px는 PNG, 나머지는 32비트 BMP로 한 `.ico`에 담아 `assets/app.ico`로 저장하고, 미리보기(크기별 1배·4배, 다크·라이트 바탕)를 `spikes/bin/icon-preview.png`로 저장한다. 별·꽃 모양과 Claude 주황색은 쓰지 않는다(2장 5, 11.1).
+- [ ] **Step 7: Nas 확인** — 미리보기를 Nas가 보고 정한다. 고칠 점이 있으면 Step 6을 다시 한다.
+- [ ] **Step 8: exe 확인** — `cmd //c .\\build.cmd` → `[build] ok`(아이콘이 들어간 빌드. 구식 `csc.exe`가 PNG 항목을 거부하면 256px도 BMP로 바꾼다). Nas가 탐색기에서 `dist\UsageBar.exe`의 아이콘과 속성 → 자세히(파일 버전 0.1.0.0, 제품 버전 0.1.0, 저작권)를 보고, 실행해 정보 창에 버전·주소가 보이는지 본다.
+- [ ] **Step 9: 검토, 마무리** (공통)
+
+## R4. GitHub Actions
+
+**Files:**
+- Create: `.github/workflows/build.yml`, `.github/release-notes.md`
+
+권장 노력: **high**(커밋 기록 다시 쓰기와 첫 원격 실행이 있다).
+
+- [ ] **Step 1: 커밋 작성자 다시 쓰기 (Nas가 실행, 확인 4)** — 그 전에 푸시하지 않는다.
+  1. GitHub → Settings → Emails에서 "Keep my email addresses private"를 켜고, 거기 보이는 noreply 주소(`숫자+NasKim311@users.noreply.github.com` 형태)를 확인한다. "Block command line pushes that expose my email"도 켠다.
+  2. 레포 루트에서(Git Bash, `<noreply>`를 1의 주소로 바꿔서):
+
+```bash
+git config user.name "NasKim311"
+git config user.email "<noreply>"
+git branch backup/before-author-rewrite
+FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch --env-filter '
+export GIT_AUTHOR_NAME="NasKim311" GIT_AUTHOR_EMAIL="<noreply>"
+export GIT_COMMITTER_NAME="NasKim311" GIT_COMMITTER_EMAIL="<noreply>"
+' -- main
+git log --format='%an <%ae> | %cn <%ce>' main | sort -u
+```
+
+  3. 마지막 명령이 한 줄만(`NasKim311 <noreply> | NasKim311 <noreply>`) 보이면 `git push --force-with-lease origin main`. 이상하면 푸시하지 말고 `git reset --hard backup/before-author-rewrite`로 되돌린다.
+  4. 정리: `git update-ref -d refs/original/refs/heads/main`, `git branch -D backup/before-author-rewrite`(푸시한 결과를 GitHub에서 확인한 뒤).
+  - 알아둘 점: 예전 커밋은 GitHub에서 커밋 번호로 한동안 열릴 수 있고, 이미 받아 간 사람의 사본에는 남는다. 완전히 지우려면 GitHub 지원에 요청해야 한다. 다른 PC에 이 레포 사본이 있으면 새로 받아야 한다.
+- [ ] **Step 2: `.github/workflows/build.yml` 쓰기** (확인 5, 6)
+
+```yaml
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        shell: cmd
+        run: call build.cmd
+      - name: Test
+        shell: cmd
+        run: dist\tests.exe
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        shell: cmd
+        run: call build.cmd
+      - name: Test
+        shell: cmd
+        run: dist\tests.exe
+      - name: Check tag matches AppInfo.Version
+        shell: bash
+        run: |
+          ver="$(sed -n 's/.*const string Version = "\([0-9.]*\)".*/\1/p' src/AppInfo.cs)"
+          base="${GITHUB_REF_NAME#v}"
+          base="${base%%-*}"
+          if [ -z "$ver" ] || [ "$base" != "$ver" ]; then
+            echo "tag $GITHUB_REF_NAME does not match AppInfo.Version $ver"
+            exit 1
+          fi
+      - name: Checksums
+        shell: bash
+        run: cd dist && sha256sum UsageBar.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Create release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/UsageBar.exe dist/SHA256SUMS.txt \
+            --verify-tag --title "UsageBar $GITHUB_REF_NAME" --notes-file .github/release-notes.md $pre
+```
+
+  - 태그 이름은 `${{ }}`로 명령에 끼우지 않고 환경 변수 `GITHUB_REF_NAME`으로만 읽는다(이름에 든 글자가 명령으로 실행되지 않게).
+- [ ] **Step 3: `.github/release-notes.md` 쓰기** (확인 8) — 한국어 뒤에 영어. README 링크, "Windows의 PC 보호(SmartScreen) 창이 뜨면 추가 정보 → 실행", `certutil -hashfile UsageBar.exe SHA256` 결과가 `SHA256SUMS.txt`와 같은지 확인, 비공식 고지.
+- [ ] **Step 4: 로컬 확인** — `cmd //c .\\build.cmd`, `dist/tests.exe` 통과. 버전 추출 명령을 Git Bash에서 돌려 `0.1.0`이 나오는지, 태그 이름 `v0.1.0`·`v0.1.0-rc.1`은 통과하고 `v0.2.0`은 실패하는지 같은 셸 코드로 확인한다.
+- [ ] **Step 5: 원격 실행 (Nas가 푸시)** — Nas가 커밋하고 `git push`한다. GitHub의 Actions 탭에서 `build`가 초록색인지 본다(Nas가 허락하면 Claude가 `gh run list`로 읽는다). 러너에서만 실패하는 테스트가 있으면 멈추고 Nas에게 보고한다.
+- [ ] **Step 6: 시험 배포 (Nas가 태그 푸시, 확인 7)** — `git tag v0.1.0-rc.1 && git push origin v0.1.0-rc.1`. Releases에 Pre-release가 생기고 `UsageBar.exe`, `SHA256SUMS.txt`가 붙었는지 본다. 받은 exe의 `certutil` 해시가 `SHA256SUMS.txt`와 같은지 확인한다.
+- [ ] **Step 7: 시험 배포 지우기 (Nas가 실행)** — `gh release delete v0.1.0-rc.1 --cleanup-tag --yes`(또는 GitHub 화면에서 Release와 태그 삭제), 로컬 태그 `git tag -d v0.1.0-rc.1`.
+- [ ] **Step 8: 검토, 마무리** (공통)
+
+## R5. 배포 전 점검
+
+**Files:**
+- Modify: 점검에서 고칠 것이 나오면 그 파일(Nas 결정 뒤)
+
+권장 노력: **medium**(점검 위주).
+
+- [ ] **Step 1: 개인 정보 점검** — 추적되는 모든 파일에서 회사 메일·회사 이름·실명·PC 사용자 폴더 이름이 없는지 `git grep`으로 찾는다(찾을 낱말은 출력하지 않고 개수만 보고). `git log`의 작성자·커미터가 모두 `NasKim311`과 noreply 주소인지 본다.
+- [ ] **Step 2: 남길 폴더 점검** — `spikes/`·`docs/superpowers/`를 남기고(확인 10), `spikes/bin/`·`dist/`가 커밋되지 않았는지 본다.
+- [ ] **Step 3: 최종 빌드·테스트** — 로컬 `build.cmd`·`tests.exe` 통과, main의 Actions `build` 초록색.
+- [ ] **Step 4: 문서 점검** — README 두 개의 링크(Releases, LICENSE, 서로 가는 링크)와 버전 표기가 `AppInfo.Version`과 맞는지 본다.
+- [ ] **Step 5: 정식 배포 (Nas가 태그 푸시)** — `git tag v0.1.0 && git push origin v0.1.0`. Release(Pre-release 아님)가 생기면 Nas가 `UsageBar.exe`를 받아 해시를 확인하고, 한 번 실행해 SmartScreen 안내가 README와 맞는지, 정보 창 버전이 `0.1.0`인지 본다.
+- [ ] **Step 6: 검토, 마무리** (공통)
+
+## 4단계 끝
+
+R1~R5가 끝나면 v1 배포가 끝난다. T8(12.2 수동 테스트)은 Nas가 실사용하며 확인하고, 문제가 보이면 개선 작업으로 고친다(12.2).
