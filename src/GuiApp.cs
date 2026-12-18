@@ -501,7 +501,7 @@ namespace UsageBar
         {
             if (disposed) return;
             long now = UnixTime.Now();
-            BarModel model = BarModel.From(snapshot, now, config.Warn, config.Danger, config.StaleMinutes);
+            BarModel model = BarModel.From(snapshot, now, config.Danger, config.StaleMinutes);
             string tooltip = UsageFormatter.Tooltip(snapshot, connection, now, lang, CultureInfo.CurrentCulture, TimeZoneInfo.Local);
             host.SetState(new BarState(model, BarTheme.For(light), tooltip, config.OffsetX));
         }

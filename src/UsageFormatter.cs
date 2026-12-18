@@ -10,24 +10,30 @@ namespace UsageBar
 
     public enum WindowStatus { NoData, NotAvailable, Expired, Normal }
 
-    // 막대·글자 색 단계. None은 막대를 비운다. 실제 색 값은 그리기(T1)에서 6.3 표로 정한다.
-    public enum BarLevel { None, Normal, Warn, Danger, Muted }
+    // 6.3 한도의 단계. None은 값 없음·N/A, Muted는 추정값(초기화 시각 경과)이다. 둘 다 흐림 글자에 막대를 비운다(8장).
+    // 실제 색 값은 그리기(BarTheme)에서 6.3 표로 정한다.
+    public enum BarLevel { None, Normal, Danger, Limit, Muted }
 
-    // 미니 창 한 줄(B·E는 한 묶음)에 그릴 값. 설계서 8장 상태표를 옮긴 것이다.
+    // 미니 창의 한 한도(5h 또는 7d)에 그릴 값. 설계서 8장 상태표를 옮긴 것이다.
     public sealed class WindowView
     {
         public string Label;
         public WindowStatus Status;
         public string PercentText;
-        public string NumberText;
-        public string Remaining;
+        public string Remaining;   // 6.2 남은 시간. 값 없음·N/A면 null, 추정값이면 "—"
         public BarLevel Level;
         public double BarFraction;
-        public bool MutedText;
 
-        public string LineA
+        // 막대를 채우는가: 값이 있는 단계만(8장).
+        public bool HasFill
         {
-            get { return Remaining == null ? Label + " " + PercentText : Label + " " + PercentText + " · " + Remaining; }
+            get { return Level == BarLevel.Normal || Level == BarLevel.Danger || Level == BarLevel.Limit; }
+        }
+
+        // 라벨·사용률을 흐림 색으로 쓰는가: 값 없음·N/A·추정값(8장).
+        public bool Gray
+        {
+            get { return Level == BarLevel.None || Level == BarLevel.Muted; }
         }
     }
 
@@ -46,10 +52,11 @@ namespace UsageBar
             return (int)Math.Floor(used);
         }
 
-        public static BarLevel LevelFor(int percent, int warn, int danger)
+        // 6.3: 100이면 한도 도달, danger 이상이면 위험, 그 아래는 평소. warn은 색을 바꾸지 않는다(패널 칩에만 쓴다, 6.7).
+        public static BarLevel LevelFor(int percent, int danger)
         {
+            if (percent >= 100) return BarLevel.Limit;
             if (percent >= danger) return BarLevel.Danger;
-            if (percent >= warn) return BarLevel.Warn;
             return BarLevel.Normal;
         }
 
@@ -80,7 +87,7 @@ namespace UsageBar
                 && now - snapshot.UpdatedAt >= (long)staleMinutes * 60;
         }
 
-        public static WindowView View(string label, UsageSnapshot snapshot, LimitWindow window, long now, int warn, int danger)
+        public static WindowView View(string label, UsageSnapshot snapshot, LimitWindow window, long now, int danger)
         {
             var view = new WindowView();
             view.Label = label;
@@ -88,32 +95,27 @@ namespace UsageBar
             {
                 view.Status = WindowStatus.NotAvailable;
                 view.PercentText = "N/A";
-                view.NumberText = "--";
                 return view;
             }
             if (snapshot == null || window == null)
             {
                 view.Status = WindowStatus.NoData;
                 view.PercentText = "--";
-                view.NumberText = "--";
                 return view;
             }
             if (IsExpired(window, now))
             {
                 view.Status = WindowStatus.Expired;
                 view.PercentText = "0%";
-                view.NumberText = "0";
                 view.Remaining = "—";
                 view.Level = BarLevel.Muted;
-                view.MutedText = true;
                 return view;
             }
             int percent = DisplayPercent(window.UsedPercentage);
             view.Status = WindowStatus.Normal;
             view.PercentText = percent.ToString(CultureInfo.InvariantCulture) + "%";
-            view.NumberText = percent.ToString(CultureInfo.InvariantCulture);
             view.Remaining = Remaining(window.ResetsAt, now);
-            view.Level = LevelFor(percent, warn, danger);
+            view.Level = LevelFor(percent, danger);
             view.BarFraction = Math.Max(0, Math.Min(100, percent)) / 100.0;
             return view;
         }
@@ -121,8 +123,8 @@ namespace UsageBar
         // 8장 --statusline 출력. 글자만 쓰므로 단계 경계값은 결과에 영향이 없다.
         public static string StatusLineText(UsageSnapshot snapshot, long now)
         {
-            WindowView five = View("5h", snapshot, snapshot == null ? null : snapshot.FiveHour, now, 50, 80);
-            WindowView seven = View("7d", snapshot, snapshot == null ? null : snapshot.SevenDay, now, 50, 80);
+            WindowView five = View("5h", snapshot, snapshot == null ? null : snapshot.FiveHour, now, 80);
+            WindowView seven = View("7d", snapshot, snapshot == null ? null : snapshot.SevenDay, now, 80);
             return "5h " + five.PercentText + " · 7d " + seven.PercentText;
         }
 
