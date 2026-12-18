@@ -60,18 +60,28 @@
 
 권장 노력: **max**(그리기 전체를 새로 쓰고 상태 조합이 많다).
 
-- [ ] **Step 1: 실패하는 테스트** — `tests/BarPainterTests.cs`를 새 규칙으로 바꾼다.
+- [x] **Step 0: 정해지지 않은 값 (Nas 결정, 2026-12-18)** — 좁음의 세로 막대는 라벨·강조 색(라이트 시안 `3_2`), 두 한도가 모두 값 없음·N/A일 때만 회색 알약(추정값은 평소), 보통·좁음의 N/A는 사용률 글자보다 0.5px 작게, 한도 도달이면 다크의 5시간 남은 시간 `#FFD1D1`. 모두 추천안대로, 설계서 6.1·6.3에 반영.
+- [x] **Step 1: 실패하는 테스트** — `tests/BarPainterTests.cs`를 새 규칙으로 바꾼다.
   - 한도별 단계: 평소·위험·한도 도달·추정값, `danger` 경계, 79.6 → 79 평소
   - 알약 단계는 두 한도 중 더 나쁜 쪽을 따른다.
   - 형태별 폭 171/191, 122/140, 61
   - 알약 높이 규칙(40px 미만이면 −6px)
   - 상태별 글자(`--`, `N/A`, `0%`, `—`)
-- [ ] **Step 2: 구현**
+  - 결과: `UsageFormatterTests`(단계 경계, 상태별 값)와 `BarPlacementTests`(새 형태 이름·폭, 높이 30px)도 함께 바꿨다. 형태 이름이 바뀌어 컴파일이 깨지는 것을 먼저 확인했다.
+- [x] **Step 2: 구현**
   - `BarModel`에 한도별 단계와 알약 단계를 넣는다.
   - `BarPainter`에 넓음·보통·좁음 그리기, 그라데이션 막대, 자물쇠, 회색, 오래됨 50%를 넣는다.
   - 예전 A·B·E 코드와 테스트는 지운다.
-- [ ] **Step 3: RenderSheet** — 형태 3종 × 8장 상태 × 다크·라이트 × 100·125·150·175%를 한 장에 그린다. 시안 렌더와 나란히 비교해 Nas가 본다.
+  - 결과(2026-12-18): `BarLevel`은 None·Normal·Danger·Limit·Muted(예전 Warn 없앰), `UsageFormatter.View`·`LevelFor`는 `danger`만 받는다. `BarForm`은 Hidden·Narrow·Medium·Wide, `PillLevel`·`LimitColors` 추가, `BarSizes.Width(형태, 자물쇠)`·`PillHeight`·`MinTaskbarHeight`, `BarPainter.Paint(…, hover)`·`HorizontalOverflow`·`VerticalOverflow`. 글꼴은 `FontSet.Current`(D1).
+  - 형태 이름이 바뀌어 `BarPlacement`도 함께 고쳤다: 넓음 → 보통 → 좁음, 작업표시줄 30px 미만이면 숨김(7.2.2). 자물쇠로 늘어나는 폭과 그때 다시 배치하는 일은 D3에 남겼다(그 전까지 100%일 때 알약 왼쪽 20px가 잘릴 수 있다). 호버는 `Paint` 인자로만 넣고 연결은 D3에서 한다.
+  - 시안과 나란히 보니 값 없음·N/A의 5h 값이 시안(`3_1`·`4_n_a`)처럼 열 오른쪽 끝에 있어야 해서 맞췄다(테스트 `NoValueSitsAtTheColumnEnd`).
+  - 빌드 경고 없음, 테스트 150개 통과. 확인 도구 `spikes/BarCheck`는 `--form W|M|N`·`--five`·`--seven`·`--hover`로 바꿨다.
+- [x] **Step 3: RenderSheet** — 형태 3종 × 8장 상태 × 다크·라이트 × 100·125·150·175%를 한 장에 그린다. 시안 렌더와 나란히 비교해 Nas가 본다.
+  - `spikes/bin/RenderSheet.exe <출력> <시안 렌더 폴더>` → 배율마다 `render-100.png` 등, 작업표시줄 30px `render-30px.png`, 시안 비교 `compare.png`(시안 14곳, 2배), 넘침 측정 `fit.txt`.
+  - 시안과 다른 점: 라벨 5h·7d가 조금 가늘다(브라우저는 ClearType·광학 크기 조정, 다크 시안은 HTML 부산물로 Arial). 글자 맞춤(AntiAliasGridFit)을 시험했지만 차이가 거의 없어 AntiAlias를 유지했다. 숫자는 Consolas라 JetBrains Mono보다 좁다(D1 결정).
 - [ ] **Step 4: 글자 잘림 확인** — `100%`·`N/A`·`1h20m`이 열 안에 들어가는지 배율마다 잰다. 넘치면 멈추고 Nas에게 묻는다.
+  - 결과(2026-12-18, `fit.txt`): 넓음·좁음은 모든 배율·상태에서 들어간다. 보통은 5시간이 100%이고 남은 시간이 있을 때 두 줄 묶음(104px)을 1.7px(100%)~3.0px(175%) 넘는다(오른쪽 여백 8px 안, 알약 밖으로는 안 나감). 작업표시줄 30px(알약 24px)에서는 보통의 두 줄(23px)이 알약 안쪽(22px)을 1px 넘는다(글자 모양은 안에 들어감). → Nas에게 물음.
+  - 2026-12-18 여기서 세션을 마쳤다. 다음 세션은 `2026-12-18-d2-handoff.md`의 마지막 보고부터 이어간다.
 - [ ] **Step 5: 검토, 마무리**
 
 ## D3. 배치·호버·클릭
@@ -80,10 +90,10 @@
 
 - [ ] **Step 1: 실패하는 테스트** — `tests/BarPlacementTests.cs`
   - 새 폭으로 넓음 → 보통 → 좁음 → 숨김이 고르는지 본다.
-  - 높이 30px 미만이면 숨기는지 본다.
+  - 높이 30px 미만이면 숨기는지 본다(D2에서 새 형태 이름과 함께 먼저 넣음).
   - 자물쇠가 생겨 폭이 바뀌면 다시 고르는지 본다.
   - 12px 여유 규칙이 유지되는지 본다.
-- [ ] **Step 2: 구현** — `BarSizes`·`BarPlacement`의 새 값, 자물쇠 폭 변화 때 다시 배치, `BarWindow`의 호버 상태와 왼쪽 클릭 알림(패널은 D6에서 연결), 호버 색 전환(0.18초, D7의 시간 곡선을 쓰되 이 단계는 바로 바뀌게 두고 D7에서 바꿔도 됨).
+- [ ] **Step 2: 구현** — `BarSizes`·`BarPlacement`의 새 값(폭·높이 30px은 D2에서 넣음), 자물쇠 폭 변화 때 다시 배치(`PlacementInput`에 자물쇠, `BarSizes.Width(형태, 자물쇠)`), `BarWindow`의 호버 상태와 왼쪽 클릭 알림(패널은 D6에서 연결), 호버 색 전환(0.18초, D7의 시간 곡선을 쓰되 이 단계는 바로 바뀌게 두고 D7에서 바꿔도 됨).
 - [ ] **Step 3: 실제 작업표시줄 확인 (Nas와)** — 주·보조 작업표시줄, 앱이 많을 때 형태 단계, 호버.
 - [ ] **Step 4: 검토, 마무리**
 

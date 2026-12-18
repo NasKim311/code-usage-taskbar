@@ -11,7 +11,8 @@ namespace UsageBarSpikes
 {
     // T4: 실제 BarWindow로 작업표시줄마다 미니 창을 띄운다(예시 값 81%/59%, 시작할 때 한 번 읽은 자리).
     // 우클릭 → "종료". 10분 뒤(--seconds N이면 N초 뒤) 스스로 끝난다. 기록: bin\BarCheck.log
-    // 인자: --overlay(겹침 방식으로 띄움), --form A|B|E(형태를 강제하고 기준선에 맞춰 둔다), --seconds N
+    // 인자: --overlay(겹침 방식으로 띄움), --form W|M|N(넓음·보통·좁음을 강제하고 기준선에 맞춰 둔다), --seconds N,
+    //       --five P·--seven P(사용률, 기본 81.4·59), --hover(호버 배경으로 그림)
     internal static class BarCheck
     {
         private static StreamWriter log;
@@ -34,9 +35,10 @@ namespace UsageBarSpikes
             var snapshot = new UsageSnapshot();
             snapshot.UpdatedAt = now - 180;
             snapshot.Available = true;
-            snapshot.FiveHour = new LimitWindow(81.4, now + 4800);
-            snapshot.SevenDay = new LimitWindow(59, now + 3 * 86400 + 4 * 3600);
-            BarModel model = BarModel.From(snapshot, now, 50, 80, 30);
+            snapshot.FiveHour = new LimitWindow(Number(args, "--five", 81.4), now + 4800);
+            snapshot.SevenDay = new LimitWindow(Number(args, "--seven", 59), now + 3 * 86400 + 4 * 3600);
+            BarModel model = BarModel.From(snapshot, now, 80, 30);
+            bool hover = Array.IndexOf(args, "--hover") >= 0;
             BarTheme theme = BarTheme.For(IsLight());
             Lang lang = Localization.Resolve("auto", CultureInfo.CurrentUICulture);
             string tip = UsageFormatter.Tooltip(snapshot, ConnectionState.Connected, now, lang, CultureInfo.CurrentCulture, TimeZoneInfo.Local);
@@ -57,9 +59,9 @@ namespace UsageBarSpikes
                 Placement placement = BarPlacement.Compute(input);
                 if (forced != null && scan.BaselineX.HasValue)
                 {
-                    placement.Form = forced == "B" ? BarForm.B : forced == "E" ? BarForm.E : BarForm.A;
+                    placement.Form = forced == "M" ? BarForm.Medium : forced == "N" ? BarForm.Narrow : BarForm.Wide;
                     int right = scan.BaselineX.Value - BarSizes.Scaled(BarPlacement.Margin, scale);
-                    placement.Window = new PxRect(right - BarSizes.Scaled(BarSizes.Width(placement.Form), scale), rect.Top, right, rect.Bottom);
+                    placement.Window = new PxRect(right - BarSizes.Scaled(BarSizes.Width(placement.Form, model.Lock), scale), rect.Top, right, rect.Bottom);
                 }
                 log.WriteLine("taskbar primary=" + primary + " rect=" + rect + " scale=" + scale.ToString("0.00", CultureInfo.InvariantCulture)
                     + " attached=" + bar.Attached + " source=" + scan.Source + " baseline=" + scan.BaselineX + " obstacles=" + scan.Obstacles.Count
@@ -68,7 +70,7 @@ namespace UsageBarSpikes
                 {
                     BarForm form = placement.Form;
                     PxRect window = placement.Window;
-                    bar.Show(window, "check", () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height));
+                    bar.Show(window, "check", () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height, hover));
                 }
                 bar.SetTooltip(tip);
                 bar.RightClick += delegate
@@ -100,6 +102,13 @@ namespace UsageBarSpikes
                 object value = key == null ? null : key.GetValue("SystemUsesLightTheme");
                 return value is int && (int)value == 1;
             }
+        }
+
+        // "--five 100"처럼 이름 뒤의 숫자. 없으면 기본값.
+        private static double Number(string[] args, string name, double fallback)
+        {
+            int i = Array.IndexOf(args, name);
+            return i >= 0 && i + 1 < args.Length ? double.Parse(args[i + 1], CultureInfo.InvariantCulture) : fallback;
         }
     }
 }

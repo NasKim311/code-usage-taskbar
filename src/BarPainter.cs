@@ -7,41 +7,41 @@ using System.Globalization;
 
 namespace UsageBar
 {
-    // 설계서 6.1의 형태. 작은 것부터 둔다(Hidden < E < B < A). 7.2.2에서 큰 단계로 돌아갈지 판단할 때 이 순서를 쓴다.
-    public enum BarForm { Hidden, E, B, A }
+    // 설계서 6.1의 형태. 작은 것부터 둔다(Hidden < Narrow < Medium < Wide). 7.2.2에서 큰 단계로 돌아갈지 판단할 때 이 순서를 쓴다.
+    public enum BarForm { Hidden, Narrow, Medium, Wide }
+
+    // 6.3 알약 전체 색(배경·테두리). 두 한도 중 더 나쁜 단계를 따르고, 두 한도가 모두 값 없음·N/A일 때만 회색이다.
+    public enum PillLevel { Gray, Normal, Danger, Limit }
 
     // 6.1 치수(100% DPI 기준 px). 실제 크기는 Scaled로 DPI 배율을 곱한다.
     public static class BarSizes
     {
-        public const int WidthA = 104;
-        public const int HeightA = 40;
-        // B·E 폭(16장 1번, 2026-12-16 결정): 100%·125%·150%·175%에서 100% 값과 N/A가 잘리지 않는 폭(B 93, E 64) + 1px.
-        public const int WidthB = 94;
-        public const int HeightB = 13;
-        public const int WidthE = 65;
-        public const int HeightE = 26;
+        public const int WideWidth = 171;
+        public const int MediumWidth = 122;
+        public const int NarrowWidth = 61;
+        public const int WideLockExtra = 20;     // 자물쇠 13 + 간격 7
+        public const int MediumLockExtra = 18;   // 자물쇠 12 + 간격 6
+        public const int PillFullHeight = 34;
+        public const int LowTaskbarHeight = 40;  // 작업표시줄이 이보다 낮으면 알약 = 작업표시줄 − 6(결정 10)
+        public const int LowTaskbarInset = 6;
+        public const int MinTaskbarHeight = 30;  // 7.2.2: 작업표시줄이 이보다 낮으면 숨김
 
-        public static int Width(BarForm form)
+        public static int Width(BarForm form, bool locked)
         {
             switch (form)
             {
-                case BarForm.A: return WidthA;
-                case BarForm.B: return WidthB;
-                case BarForm.E: return WidthE;
+                case BarForm.Wide: return WideWidth + (locked ? WideLockExtra : 0);
+                case BarForm.Medium: return MediumWidth + (locked ? MediumLockExtra : 0);
+                case BarForm.Narrow: return NarrowWidth;   // 좁음에는 자물쇠가 없다(6.1)
                 default: return 0;
             }
         }
 
-        // 내용 높이. 작업표시줄 높이가 이보다 작으면 그 형태는 쓰지 않는다(6.1, 7.2.2).
-        public static int Height(BarForm form)
+        // 알약 높이(px). 작업표시줄 높이(px)가 40px × 배율보다 낮으면 작업표시줄 − 6px × 배율(6.1, 결정 10).
+        public static int PillHeight(int taskbarHeight, double scale)
         {
-            switch (form)
-            {
-                case BarForm.A: return HeightA;
-                case BarForm.B: return HeightB;
-                case BarForm.E: return HeightE;
-                default: return 0;
-            }
+            if (taskbarHeight >= Scaled(LowTaskbarHeight, scale)) return Scaled(PillFullHeight, scale);
+            return Math.Max(1, taskbarHeight - Scaled(LowTaskbarInset, scale));
         }
 
         // 100% 기준 px에 배율을 곱해 반올림한다(0.5는 올림).
@@ -51,29 +51,89 @@ namespace UsageBar
         }
     }
 
-    // 6.1 글자색과 6.3 색 표. 색 값은 설정이 아니라 상수다(9장).
+    // 6.3 한 한도의 막대 그라데이션(왼쪽 → 오른쪽)과 라벨·강조 색.
+    public sealed class LimitColors
+    {
+        public readonly Color BarStart;
+        public readonly Color BarEnd;
+        public readonly Color Accent;   // 라벨, 보통의 남은 시간, 좁음의 세로 막대(D2 결정), 자물쇠
+
+        public LimitColors(int barStart, int barEnd, int accent)
+        {
+            BarStart = BarTheme.Rgb(barStart);
+            BarEnd = BarTheme.Rgb(barEnd);
+            Accent = BarTheme.Rgb(accent);
+        }
+    }
+
+    // 6.3 색 표. 색 값은 설정이 아니라 상수다(9장).
     public sealed class BarTheme
     {
         public static readonly BarTheme Dark = new BarTheme(false);
         public static readonly BarTheme Light = new BarTheme(true);
 
+        // 호버·패널 열림: 평소(파랑)는 시안 값, 다른 단계는 배경 알파에 0.08을 더한다(6.3, 유추).
+        private const double HoverAdd = 0.08;
+
         public readonly bool IsLight;
-        public readonly Color Text;     // 기본 글자: 다크는 흰색, 라이트는 검정(시안 값 #1B1B1B)
-        public readonly Color Muted;    // 추정값(초기화 시각 경과) 회색
-        public readonly Color Track;    // 막대 바탕(빈 부분)
-        public readonly Color Normal;   // 50% 미만(경계는 config thresholds)
-        public readonly Color Warn;     // 50% 이상 80% 미만
-        public readonly Color Danger;   // 80% 이상
+        public readonly Color Text;          // 기본(사용률 숫자)
+        public readonly Color Secondary;     // 보조(넓음의 남은 시간)
+        public readonly Color Muted;         // 흐림(값 없음·N/A·추정값)
+        public readonly Color DangerText;    // 위험일 때 사용률 숫자
+        public readonly Color LimitText;     // 한도 도달일 때 사용률 숫자
+        public readonly Color LimitTime;     // 한도 도달일 때 넓음의 5시간 남은 시간(다크만 연한 빨강, D2 결정)
+        public readonly Color Track;         // 막대 바탕(빈 부분)
+        public readonly Color NarrowTrack;   // 좁음의 세로 막대 바탕
+        public readonly Color Divider;       // 넓음의 구분선
+        public readonly LimitColors Five;    // 5시간 평소(파랑)
+        public readonly LimitColors Seven;   // 7일 평소(초록)
+        public readonly LimitColors Danger;  // 위험(호박)
+        public readonly LimitColors Limit;   // 한도 도달(빨강)
+        private readonly Color[] pillBackground;   // PillLevel 순서: Gray, Normal, Danger, Limit
+        private readonly Color[] pillHover;
+        private readonly Color[] pillBorder;
 
         private BarTheme(bool light)
         {
             IsLight = light;
-            Text = light ? Rgb(0x1B1B1B) : Rgb(0xFFFFFF);
-            Muted = light ? Rgb(0x6E7781) : Rgb(0x8B949E);
-            Track = light ? Color.FromArgb(31, 0, 0, 0) : Color.FromArgb(46, 255, 255, 255);   // rgba(0,0,0,0.12), rgba(255,255,255,0.18)
-            Normal = light ? Rgb(0x0969DA) : Rgb(0x58A6FF);
-            Warn = light ? Rgb(0x9A6700) : Rgb(0xE3B341);
-            Danger = light ? Rgb(0xCF222E) : Rgb(0xFF6A69);
+            if (light)
+            {
+                Text = Rgb(0x1A1A1A);
+                Secondary = Rgb(0x5C5C5C);
+                Muted = Rgb(0x767676);
+                DangerText = Rgb(0x9D5D00);
+                LimitText = Rgb(0xC42B1C);
+                LimitTime = Secondary;
+                Track = Alpha(0.11, 0x000000);
+                NarrowTrack = Alpha(0.12, 0x000000);
+                Divider = Alpha(0.12, 0x000000);
+                Five = new LimitColors(0x0067C0, 0x2B88D8, 0x0067C0);
+                Seven = new LimitColors(0x107C10, 0x2D9C2D, 0x107C10);
+                Danger = new LimitColors(0xC77E00, 0xF2B705, 0x9D5D00);
+                Limit = new LimitColors(0xC42B1C, 0xE04B3D, 0xC42B1C);
+                pillBackground = new[] { Alpha(0.04, 0x000000), Alpha(0.09, 0x0067C0), Alpha(0.85, 0xFFF4CE), Alpha(0.90, 0xFDE7E9) };
+                pillHover = new[] { Alpha(0.04 + HoverAdd, 0x000000), Alpha(0.15, 0x0067C0), Alpha(0.85 + HoverAdd, 0xFFF4CE), Alpha(0.90 + HoverAdd, 0xFDE7E9) };
+                pillBorder = new[] { Alpha(0.12, 0x000000), Alpha(0.25, 0x0067C0), Alpha(0.35, 0x9D5D00), Alpha(0.35, 0xC42B1C) };
+            }
+            else
+            {
+                Text = Rgb(0xFFFFFF);
+                Secondary = Rgb(0xC5C5C5);
+                Muted = Rgb(0x8A8A8A);
+                DangerText = Rgb(0xFFE4A3);
+                LimitText = Rgb(0xFFD1D1);
+                LimitTime = Rgb(0xFFD1D1);
+                Track = Alpha(0.14, 0xFFFFFF);
+                NarrowTrack = Alpha(0.14, 0xFFFFFF);
+                Divider = Alpha(0.14, 0xFFFFFF);
+                Five = new LimitColors(0x0078D4, 0x60CDFF, 0x60CDFF);
+                Seven = new LimitColors(0x3A9634, 0x6CCB5F, 0x6CCB5F);
+                Danger = new LimitColors(0xD98A16, 0xF7B93E, 0xF7B93E);
+                Limit = new LimitColors(0xD9383A, 0xFF6B6B, 0xFF6B6B);
+                pillBackground = new[] { Alpha(0.06, 0xFFFFFF), Alpha(0.13, 0x60CDFF), Alpha(0.15, 0xF7B93E), Alpha(0.16, 0xFF6B6B) };
+                pillHover = new[] { Alpha(0.06 + HoverAdd, 0xFFFFFF), Alpha(0.21, 0x60CDFF), Alpha(0.15 + HoverAdd, 0xF7B93E), Alpha(0.16 + HoverAdd, 0xFF6B6B) };
+                pillBorder = new[] { Alpha(0.14, 0xFFFFFF), Alpha(0.30, 0x60CDFF), Alpha(0.45, 0xF7B93E), Alpha(0.48, 0xFF6B6B) };
+            }
         }
 
         public static BarTheme For(bool light)
@@ -81,22 +141,75 @@ namespace UsageBar
             return light ? Light : Dark;
         }
 
-        // 막대 채움·B 사용률 글자 색. None(값 없음)은 기본 글자색, Muted(추정값)는 회색.
-        public Color LevelColor(BarLevel level)
+        // 단계별 막대·강조 색. 값 없음·N/A·추정값은 막대를 채우지 않으므로 null이다(8장).
+        public LimitColors ColorsFor(bool fiveHour, BarLevel level)
         {
             switch (level)
             {
-                case BarLevel.Normal: return Normal;
-                case BarLevel.Warn: return Warn;
+                case BarLevel.Normal: return fiveHour ? Five : Seven;
                 case BarLevel.Danger: return Danger;
-                case BarLevel.Muted: return Muted;
-                default: return Text;
+                case BarLevel.Limit: return Limit;
+                default: return null;
             }
         }
 
-        private static Color Rgb(int rgb)
+        // 라벨 5h·7d: 한도 색, 위험은 호박, 한도 도달은 빨강, 값 없음·N/A·추정값은 흐림(8장).
+        public Color LabelColor(bool fiveHour, BarLevel level)
+        {
+            LimitColors colors = ColorsFor(fiveHour, level);
+            return colors == null ? Muted : colors.Accent;
+        }
+
+        // 사용률 숫자(6.3 글자색). `--`·`N/A`·추정값 `0%`는 흐림.
+        public Color PercentColor(BarLevel level)
+        {
+            switch (level)
+            {
+                case BarLevel.Normal: return Text;
+                case BarLevel.Danger: return DangerText;
+                case BarLevel.Limit: return LimitText;
+                default: return Muted;
+            }
+        }
+
+        // 넓음의 5시간 남은 시간: 보조 글자색, 한도 도달이면 LimitTime, 추정값의 `—`는 흐림(6.1, 8장).
+        public Color WideTimeColor(BarLevel level)
+        {
+            switch (level)
+            {
+                case BarLevel.Normal:
+                case BarLevel.Danger: return Secondary;
+                case BarLevel.Limit: return LimitTime;
+                default: return Muted;
+            }
+        }
+
+        // 보통의 5시간 남은 시간: 한도 색(6.1).
+        public Color MediumTimeColor(bool fiveHour, BarLevel level)
+        {
+            return LabelColor(fiveHour, level);
+        }
+
+        public Color PillBackground(PillLevel level, bool hover)
+        {
+            return (hover ? pillHover : pillBackground)[(int)level];
+        }
+
+        public Color PillBorder(PillLevel level)
+        {
+            return pillBorder[(int)level];
+        }
+
+        internal static Color Rgb(int rgb)
         {
             return Color.FromArgb(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+        }
+
+        // CSS rgba의 알파(0~1)를 0~255로 바꾼다(0.5는 올림).
+        private static Color Alpha(double alpha, int rgb)
+        {
+            int a = (int)Math.Round(alpha * 255, MidpointRounding.AwayFromZero);
+            return Color.FromArgb(a, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
         }
     }
 
@@ -107,13 +220,32 @@ namespace UsageBar
         public WindowView Seven;
         public bool Stale;   // 8장: 갱신 후 staleMinutes 경과(값이 있을 때만) → 전체 50% 불투명
 
-        public static BarModel From(UsageSnapshot snapshot, long now, int warn, int danger, int staleMinutes)
+        public static BarModel From(UsageSnapshot snapshot, long now, int danger, int staleMinutes)
         {
             var model = new BarModel();
-            model.Five = UsageFormatter.View("5h", snapshot, snapshot == null ? null : snapshot.FiveHour, now, warn, danger);
-            model.Seven = UsageFormatter.View("7d", snapshot, snapshot == null ? null : snapshot.SevenDay, now, warn, danger);
+            model.Five = UsageFormatter.View("5h", snapshot, snapshot == null ? null : snapshot.FiveHour, now, danger);
+            model.Seven = UsageFormatter.View("7d", snapshot, snapshot == null ? null : snapshot.SevenDay, now, danger);
             model.Stale = UsageFormatter.IsStale(snapshot, now, staleMinutes);
             return model;
+        }
+
+        // 6.3: 더 나쁜 단계(한도 도달 > 위험 > 평소). 두 한도가 모두 값 없음·N/A일 때만 회색이고,
+        // 추정값(초기화 시각 경과)은 데이터가 있는 상태로 보고 평소로 친다(D2 결정).
+        public PillLevel Pill
+        {
+            get
+            {
+                if (Five.Level == BarLevel.None && Seven.Level == BarLevel.None) return PillLevel.Gray;
+                if (Five.Level == BarLevel.Limit || Seven.Level == BarLevel.Limit) return PillLevel.Limit;
+                if (Five.Level == BarLevel.Danger || Seven.Level == BarLevel.Danger) return PillLevel.Danger;
+                return PillLevel.Normal;
+            }
+        }
+
+        // 6.1: 사용률 100%인 한도가 있으면 맨 왼쪽에 자물쇠를 두고 넓음·보통의 폭이 늘어난다.
+        public bool Lock
+        {
+            get { return Five.Level == BarLevel.Limit || Seven.Level == BarLevel.Limit; }
         }
 
         public string Key
@@ -123,23 +255,61 @@ namespace UsageBar
 
         private static string Part(WindowView view)
         {
-            return view.LineA + ";" + view.NumberText + ";" + view.Level + ";" + view.MutedText + ";"
+            return view.Status + ";" + view.PercentText + ";" + view.Remaining + ";" + view.Level + ";"
                 + view.BarFraction.ToString("R", CultureInfo.InvariantCulture);
         }
     }
 
-    // 6.1 그리기. 시안마다 함수 하나(14장). 32bpp ARGB 비트맵에 그려 BarWindow(T4)가 UpdateLayeredWindow로 올린다.
+    // 6.1 그리기. 32bpp ARGB 비트맵에 그려 BarWindow가 UpdateLayeredWindow로 올린다.
     // - 창 사각형 전체를 알파 1로 칠한다. 알파 0인 픽셀은 마우스 입력이 작업표시줄로 빠진다(6.1).
-    // - 글자는 AntiAlias(ClearType은 투명 배경에서 번진다). Segoe UI 숫자는 폭이 모두 같아(고정폭 숫자) 따로 맞추지 않는다(T0 실측).
+    // - 알약은 창 높이 안에서 세로 가운데에, 가로는 오른쪽에 맞춘다(창 오른쪽이 기준선 쪽이다, 7.2.2). 창 폭이 알약 폭과 같으면 꽉 찬다.
+    // - 사각형(알약·막대·구분선) 가장자리는 정수 픽셀에 맞춰 또렷하게 그리고, 글자는 소수 위치에 AntiAlias로 그린다(ClearType은 투명 배경에서 번진다).
     // - 오래됨이면 내용만 50% 불투명으로 겹치고 알파 1 배경은 그대로 둔다(8장).
     public static class BarPainter
     {
-        public const string FontName = "Segoe UI";
-        public const string SemiboldFontName = "Segoe UI Semibold";
-        public const int LabelAlpha = 191;   // B의 5h·7d 라벨 75% 불투명(6.1)
         public const int BackgroundAlpha = 1;
 
-        public static Bitmap Paint(BarForm form, BarModel model, BarTheme theme, double scale, int width, int height)
+        // 6.1 치수(100% 기준 px)
+        private const float Border = 1f;
+        private const float PillRadius = 7f;
+        private const float WidePadding = 9f;
+        private const float WideLock = 13f;
+        private const float WideLockGap = 7f;
+        private const float FiveColumn = 82f;
+        private const float SevenColumn = 52f;
+        private const float ColumnGap = 8f;        // 열과 구분선 사이
+        private const float DividerHeight = 18f;
+        private const float WideRow = 11f;         // 윗줄(글자 줄) 높이
+        private const float WideBarGap = 3.5f;
+        private const float WideBar = 4f;
+        private const float LabelGap = 3.7f;       // 5h 라벨과 사용률 사이 공백(시안 실측)
+        private const float MinGap = 5f;           // 윗줄 왼쪽 묶음과 오른쪽 글자 사이 최소 간격(시안 gap 5). 넘침 확인에만 쓴다
+        private const float MediumPadding = 8f;
+        private const float MediumLock = 12f;
+        private const float MediumLockGap = 6f;
+        private const float MediumLabel = 14f;     // 라벨 칸 폭(고정)
+        private const float MediumGap = 5f;
+        private const float MediumBarWidth = 30f;
+        private const float MediumBar = 3.5f;
+        private const float MediumRow = 10f;
+        private const float MediumRowGap = 3f;
+        private const float MediumBlock = 104f;    // 두 줄 묶음 폭(122 − 1 − 8 − 8 − 1)
+        private const float NarrowPadding = 8f;
+        private const float NarrowBarWidth = 4f;
+        private const float NarrowBarGap = 2.5f;
+        private const float NarrowBar = 16f;
+        private const float NarrowTextGap = 6f;
+
+        // 글자 크기(px). 굵기는 라벨·사용률 600, 남은 시간 500(11.1 FontSet 규칙으로 글꼴을 고른다).
+        private const float LabelSize = 9.5f;
+        private const float WidePercent = 11f;
+        private const float WideTime = 9.5f;
+        private const float MediumPercent = 10f;
+        private const float MediumTime = 9f;
+        private const float NarrowPercent = 11f;
+        private const float NotAvailableShrink = 0.5f;   // N/A는 사용률 글자보다 0.5px 작게(6.1, D2 결정)
+
+        public static Bitmap Paint(BarForm form, BarModel model, BarTheme theme, double scale, int width, int height, bool hover)
         {
             width = Math.Max(1, width);
             height = Math.Max(1, height);
@@ -157,9 +327,11 @@ namespace UsageBar
                     g.SmoothingMode = SmoothingMode.AntiAlias;
                     g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                     g.TextRenderingHint = TextRenderingHint.AntiAlias;
-                    if (form == BarForm.A) PaintA(g, model, theme, scale, width, height);
-                    else if (form == BarForm.B) PaintB(g, model, theme, scale, width, height);
-                    else PaintE(g, model, theme, scale, width, height);
+                    Rectangle pill = PillRect(form, model, scale, width, height);
+                    DrawPill(g, pill, model.Pill, theme, scale, hover);
+                    if (form == BarForm.Wide) PaintWide(g, model, theme, scale, pill);
+                    else if (form == BarForm.Medium) PaintMedium(g, model, theme, scale, pill);
+                    else PaintNarrow(g, model, theme, scale, pill);
                 }
                 using (Graphics g = Graphics.FromImage(bitmap))
                 using (var attributes = new ImageAttributes())
@@ -176,163 +348,313 @@ namespace UsageBar
             return bitmap;
         }
 
-        // 8장: 회색 글자는 추정값에만. 미연결·N/A·값 없음은 기본 글자색.
-        public static Color LineColor(WindowView view, BarTheme theme)
+        // 12.2·D2 확인용: 글자가 자기 칸을 넘는 폭(px, 배율 적용). 0 이하면 들어간다.
+        // 넓음은 열 폭(82·52), 보통은 라벨 칸 14와 두 줄 묶음 104, 좁음은 알약 안 여백 사이(43)를 칸으로 본다.
+        public static float HorizontalOverflow(BarForm form, BarModel model, double scale)
         {
-            return view.MutedText ? theme.Muted : theme.Text;
-        }
-
-        // B 사용률 글자: 정상은 단계 색, 추정값은 회색, 값 없음·N/A는 기본 글자색(8장).
-        public static Color PercentColorB(WindowView view, BarTheme theme)
-        {
-            if (view.MutedText) return theme.Muted;
-            return HasFill(view) ? theme.LevelColor(view.Level) : theme.Text;
-        }
-
-        // 막대를 채우는가: 정상 값만. 값 없음·N/A(None)와 추정값(Muted)은 막대를 비운다(8장).
-        public static bool HasFill(WindowView view)
-        {
-            return view.Level == BarLevel.Normal || view.Level == BarLevel.Warn || view.Level == BarLevel.Danger;
-        }
-
-        // 그림 없이 내용 폭만 잰다(T1 Step 5에서 16장 1번 값을 정할 때 쓴다).
-        public static float ContentWidthB(BarModel model, double scale)
-        {
+            if (form == BarForm.Hidden || model == null) return 0;
+            float s = (float)scale;
             using (var bitmap = new Bitmap(1, 1))
             using (Graphics g = Graphics.FromImage(bitmap))
-            using (Font font = NewFont(FontName, 11, scale))
             {
                 g.TextRenderingHint = TextRenderingHint.AntiAlias;
-                return WidthB(g, font, model, scale);
+                if (form == BarForm.Wide)
+                {
+                    using (var fonts = new TextFonts(WidePercent, WideTime, scale))
+                    {
+                        return Math.Max(WideNeed(g, model.Five, true, fonts, s) - FiveColumn * s, WideNeed(g, model.Seven, false, fonts, s) - SevenColumn * s);
+                    }
+                }
+                if (form == BarForm.Medium)
+                {
+                    using (var fonts = new TextFonts(MediumPercent, MediumTime, scale))
+                    {
+                        return Math.Max(MediumNeed(g, model.Five, true, fonts, s), MediumNeed(g, model.Seven, false, fonts, s));
+                    }
+                }
+                using (var fonts = new TextFonts(NarrowPercent, NarrowPercent, scale))
+                {
+                    float need = (NarrowBarWidth * 2 + NarrowBarGap + NarrowTextGap) * s + Measure(g, model.Five.PercentText, fonts.PercentFor(model.Five));
+                    return need - (BarSizes.NarrowWidth - 2 * (Border + NarrowPadding)) * s;
+                }
             }
         }
 
-        public static float ContentWidthE(BarModel model, double scale)
+        // 12.2·D2 확인용: 내용 높이가 알약 안쪽(테두리 제외)을 넘는 높이(px). 0 이하면 들어간다.
+        public static float VerticalOverflow(BarForm form, double scale, int taskbarHeight)
         {
-            using (var bitmap = new Bitmap(1, 1))
-            using (Graphics g = Graphics.FromImage(bitmap))
-            using (Font font = NewNumberFontE(scale))
+            float s = (float)scale;
+            float inner = BarSizes.PillHeight(taskbarHeight, scale) - 2 * Border * s;
+            float content;
+            if (form == BarForm.Wide) content = (WideRow + WideBarGap + WideBar) * s;
+            else if (form == BarForm.Medium) content = (MediumRow * 2 + MediumRowGap) * s;
+            else if (form == BarForm.Narrow) content = NarrowBar * s;
+            else return 0;
+            return content - inner;
+        }
+
+        private static Rectangle PillRect(BarForm form, BarModel model, double scale, int width, int height)
+        {
+            int w = BarSizes.Scaled(BarSizes.Width(form, model.Lock), scale);
+            int h = Math.Min(height, BarSizes.PillHeight(height, scale));
+            return new Rectangle(width - w, (height - h) / 2, w, h);
+        }
+
+        // 알약 배경을 칠하고 테두리를 안쪽으로 그린다(CSS처럼 배경이 테두리 아래까지 깔린다).
+        private static void DrawPill(Graphics g, Rectangle pill, PillLevel level, BarTheme theme, double scale, bool hover)
+        {
+            float radius = (float)(PillRadius * scale);
+            using (GraphicsPath path = Rounded(pill, radius))
+            using (var brush = new SolidBrush(theme.PillBackground(level, hover)))
             {
-                g.TextRenderingHint = TextRenderingHint.AntiAlias;
-                return WidthE(g, font, model, scale);
+                g.FillPath(brush, path);
             }
-        }
-
-        public static float TextWidth(string text, int px, double scale)
-        {
-            using (var bitmap = new Bitmap(1, 1))
-            using (Graphics g = Graphics.FromImage(bitmap))
-            using (Font font = NewFont(FontName, px, scale))
+            float line = Line(scale);
+            var edge = new RectangleF(pill.X + line / 2f, pill.Y + line / 2f, pill.Width - line, pill.Height - line);
+            using (GraphicsPath path = Rounded(edge, radius - line / 2f))
+            using (var pen = new Pen(theme.PillBorder(level), line))
             {
-                g.TextRenderingHint = TextRenderingHint.AntiAlias;
-                return Measure(g, text, font);
+                g.DrawPath(pen, path);
             }
         }
 
-        // A: 두 줄 + 3px 막대. 줄1 0–13, 막대1 15–18, 줄2 22–35, 막대2 37–40(100% 기준). 내용 높이 40을 세로 가운데.
-        // 폭은 창 폭(104 × 배율)을 꽉 채운다. 막대는 둥근 모서리 2px, 사용률만큼 왼쪽부터 채운다.
-        private static void PaintA(Graphics g, BarModel model, BarTheme theme, double scale, int width, int height)
+        // 넓음: [자물쇠 13 + 7] 5h 열 82 | 8 구분선 8 | 7d 열 52. 열은 윗줄 11 + 3.5 + 막대 4 = 18.5를 세로 가운데에.
+        private static void PaintWide(Graphics g, BarModel model, BarTheme theme, double scale, Rectangle pill)
         {
-            int top = (height - BarSizes.Scaled(BarSizes.HeightA, scale)) / 2;
-            using (Font font = NewFont(FontName, 11, scale))
+            float s = (float)scale;
+            float x = pill.X + (Border + WidePadding) * s;
+            float centerY = pill.Y + pill.Height / 2f;
+            if (model.Lock)
             {
-                LineA(g, model.Five, font, theme, scale, width, top, 0, 15);
-                LineA(g, model.Seven, font, theme, scale, width, top, 22, 37);
+                DrawLock(g, theme.Limit.Accent, x, centerY, WideLock * s);
+                x += (WideLock + WideLockGap) * s;
             }
-        }
-
-        private static void LineA(Graphics g, WindowView view, Font font, BarTheme theme, double scale, int width, int top, int lineY, int barY)
-        {
-            DrawText(g, view.LineA, font, LineColor(view, theme), 0, top + BarSizes.Scaled(lineY, scale), BarSizes.Scaled(13, scale));
-            var track = new RectangleF(0, top + BarSizes.Scaled(barY, scale), width, Math.Max(1, BarSizes.Scaled(3, scale)));
-            float radius = BarSizes.Scaled(2, scale);
-            FillRounded(g, theme.Track, track, radius);
-            if (!HasFill(view)) return;
-            float fill = (float)Math.Round(width * Math.Max(0, Math.Min(1, view.BarFraction)));
-            if (fill > 0) FillRounded(g, theme.LevelColor(view.Level), new RectangleF(track.X, track.Y, fill, track.Height), radius);
-        }
-
-        // B: 한 줄 `5h 81%  7d 59%`, 11px 보통 굵기. 라벨 75% 불투명, 사용률은 단계 색, 두 묶음 사이 8px.
-        // 내용 높이 13을 세로 가운데, 가로는 오른쪽 맞춤(창 오른쪽이 기준선 쪽이다, 7.2.2).
-        private static void PaintB(Graphics g, BarModel model, BarTheme theme, double scale, int width, int height)
-        {
-            int lineHeight = BarSizes.Scaled(BarSizes.HeightB, scale);
-            int top = (height - lineHeight) / 2;
-            using (Font font = NewFont(FontName, 11, scale))
+            float top = centerY - (WideRow + WideBarGap + WideBar) * s / 2f;
+            using (var fonts = new TextFonts(WidePercent, WideTime, scale))
             {
-                float x = width - WidthB(g, font, model, scale);
-                x = GroupB(g, model.Five, font, theme, x, top, lineHeight);
-                x += BarSizes.Scaled(8, scale);
-                GroupB(g, model.Seven, font, theme, x, top, lineHeight);
+                // 윗줄은 사용률 글자(11px)의 글자 칸을 줄 가운데에 두고, 라벨·남은 시간을 같은 기준선에 맞춘다(시안 align-items: baseline).
+                float baseline = top + (WideRow * s - Cell(fonts.Percent)) / 2f + Ascent(fonts.Percent);
+                WideColumn(g, model.Five, true, theme, fonts, x, FiveColumn * s, top, baseline, s);
+                float dividerX = x + (FiveColumn + ColumnGap) * s;
+                FillRect(g, theme.Divider, new Rectangle(Round(dividerX), Round(centerY - DividerHeight * s / 2f), (int)Line(scale), Math.Max(1, Round(DividerHeight * s))));
+                WideColumn(g, model.Seven, false, theme, fonts, dividerX + (Border + ColumnGap) * s, SevenColumn * s, top, baseline, s);
             }
         }
 
-        private static float GroupB(Graphics g, WindowView view, Font font, BarTheme theme, float x, int top, int lineHeight)
+        // 5h 열: 왼쪽 `5h 68%`, 오른쪽 끝 남은 시간. 7d 열: 왼쪽 `7d`, 오른쪽 끝 사용률. 아래 막대는 열 폭 전체.
+        // 남은 시간이 없는 5h(값 없음·N/A)는 7d처럼 값을 오른쪽 끝에 둔다(시안 3_1·4_n_a).
+        private static void WideColumn(Graphics g, WindowView view, bool five, BarTheme theme, TextFonts fonts, float x, float width, float top, float baseline, float s)
         {
-            string label = view.Label + " ";
-            Color labelColor = Color.FromArgb(LabelAlpha, LineColor(view, theme));
-            DrawText(g, label, font, labelColor, x, top, lineHeight);
-            x += Measure(g, label, font);
-            DrawText(g, view.PercentText, font, PercentColorB(view, theme), x, top, lineHeight);
-            return x + Measure(g, view.PercentText, font);
-        }
-
-        private static float WidthB(Graphics g, Font font, BarModel model, double scale)
-        {
-            return Measure(g, model.Five.Label + " ", font) + Measure(g, model.Five.PercentText, font)
-                + BarSizes.Scaled(8, scale)
-                + Measure(g, model.Seven.Label + " ", font) + Measure(g, model.Seven.PercentText, font);
-        }
-
-        // E: 세로 막대 5×26(둥근 모서리 3, 아래부터 채움) + 숫자(Segoe UI 12px 굵게). 막대와 숫자 사이 4, 두 묶음 사이 8.
-        // 내용 높이 26을 세로 가운데, 가로는 오른쪽 맞춤.
-        private static void PaintE(Graphics g, BarModel model, BarTheme theme, double scale, int width, int height)
-        {
-            int barHeight = BarSizes.Scaled(BarSizes.HeightE, scale);
-            int top = (height - barHeight) / 2;
-            using (Font font = NewNumberFontE(scale))
+            float labelWidth = DrawAtBaseline(g, view.Label, fonts.Label, theme.LabelColor(five, view.Level), x, baseline);
+            Font percentFont = fonts.PercentFor(view);
+            Color percentColor = theme.PercentColor(view.Level);
+            if (five && view.Remaining != null)
             {
-                float x = width - WidthE(g, font, model, scale);
-                x = GroupE(g, model.Five, font, theme, scale, x, top, barHeight);
-                x += BarSizes.Scaled(8, scale);
-                GroupE(g, model.Seven, font, theme, scale, x, top, barHeight);
+                DrawAtBaseline(g, view.PercentText, percentFont, percentColor, x + labelWidth + LabelGap * s, baseline);
+                float timeWidth = Measure(g, view.Remaining, fonts.Time);
+                DrawAtBaseline(g, view.Remaining, fonts.Time, theme.WideTimeColor(view.Level), x + width - timeWidth, baseline);
             }
-        }
-
-        private static float GroupE(Graphics g, WindowView view, Font font, BarTheme theme, double scale, float x, int top, int barHeight)
-        {
-            int barWidth = BarSizes.Scaled(5, scale);
-            float radius = BarSizes.Scaled(3, scale);
-            var track = new RectangleF((float)Math.Round(x), top, barWidth, barHeight);
-            FillRounded(g, theme.Track, track, radius);
-            if (HasFill(view))
+            else
             {
-                float fill = (float)Math.Round(barHeight * Math.Max(0, Math.Min(1, view.BarFraction)));
-                if (fill > 0) FillRounded(g, theme.LevelColor(view.Level), new RectangleF(track.X, track.Bottom - fill, barWidth, fill), radius);
+                float percentWidth = Measure(g, view.PercentText, percentFont);
+                DrawAtBaseline(g, view.PercentText, percentFont, percentColor, x + width - percentWidth, baseline);
             }
-            float textX = track.Right + BarSizes.Scaled(4, scale);
-            DrawText(g, view.NumberText, font, LineColor(view, theme), textX, top, barHeight);
-            return textX + Measure(g, view.NumberText, font);
+            DrawHorizontalBar(g, view, five, theme, BarRect(x, top + (WideRow + WideBarGap) * s, width, WideBar * s));
         }
 
-        private static float WidthE(Graphics g, Font font, BarModel model, double scale)
+        private static float WideNeed(Graphics g, WindowView view, bool five, TextFonts fonts, float s)
         {
-            float group = BarSizes.Scaled(5, scale) + BarSizes.Scaled(4, scale);
-            return group + Measure(g, model.Five.NumberText, font) + BarSizes.Scaled(8, scale) + group + Measure(g, model.Seven.NumberText, font);
+            float label = Measure(g, view.Label, fonts.Label);
+            float percent = Measure(g, view.PercentText, fonts.PercentFor(view));
+            if (five && view.Remaining != null) return label + LabelGap * s + percent + MinGap * s + Measure(g, view.Remaining, fonts.Time);
+            return label + MinGap * s + percent;
         }
 
-        private static Font NewFont(string name, int px, double scale)
+        // 보통: [자물쇠 12 + 6] 두 줄(줄 높이 10, 사이 3)을 세로 가운데에.
+        private static void PaintMedium(Graphics g, BarModel model, BarTheme theme, double scale, Rectangle pill)
         {
-            return new Font(name, (float)(px * scale), FontStyle.Regular, GraphicsUnit.Pixel);
+            float s = (float)scale;
+            float x = pill.X + (Border + MediumPadding) * s;
+            float centerY = pill.Y + pill.Height / 2f;
+            if (model.Lock)
+            {
+                DrawLock(g, theme.Limit.Accent, x, centerY, MediumLock * s);
+                x += (MediumLock + MediumLockGap) * s;
+            }
+            float top = centerY - (MediumRow * 2 + MediumRowGap) * s / 2f;
+            using (var fonts = new TextFonts(MediumPercent, MediumTime, scale))
+            {
+                PaintMediumRow(g, model.Five, true, theme, fonts, x, top, s);
+                PaintMediumRow(g, model.Seven, false, theme, fonts, x, top + (MediumRow + MediumRowGap) * s, s);
+            }
         }
 
-        // E 숫자: 6.1 "12px 굵게". 시안(font-weight 600)에 맞춰 Segoe UI Semibold, 없으면 Segoe UI 굵게.
-        private static Font NewNumberFontE(double scale)
+        // 한 줄: 라벨(칸 14) + 5 + 막대 30×3.5 + 5 + 사용률 + 5 + 남은 시간(5h 줄만). 줄 안에서 모두 세로 가운데(시안 align-items: center).
+        private static void PaintMediumRow(Graphics g, WindowView view, bool five, BarTheme theme, TextFonts fonts, float x, float top, float s)
         {
-            var font = new Font(SemiboldFontName, (float)(12 * scale), FontStyle.Regular, GraphicsUnit.Pixel);
-            if (font.Name == SemiboldFontName) return font;
-            font.Dispose();
-            return new Font(FontName, (float)(12 * scale), FontStyle.Bold, GraphicsUnit.Pixel);
+            float rowHeight = MediumRow * s;
+            DrawCentered(g, view.Label, fonts.Label, theme.LabelColor(five, view.Level), x, top, rowHeight);
+            float barX = x + (MediumLabel + MediumGap) * s;
+            DrawHorizontalBar(g, view, five, theme, BarRect(barX, top + (MediumRow - MediumBar) * s / 2f, MediumBarWidth * s, MediumBar * s));
+            float percentX = barX + (MediumBarWidth + MediumGap) * s;
+            float percentWidth = DrawCentered(g, view.PercentText, fonts.PercentFor(view), theme.PercentColor(view.Level), percentX, top, rowHeight);
+            if (five && view.Remaining != null)
+            {
+                DrawCentered(g, view.Remaining, fonts.Time, theme.MediumTimeColor(five, view.Level), percentX + percentWidth + MediumGap * s, top, rowHeight);
+            }
+        }
+
+        private static float MediumNeed(Graphics g, WindowView view, bool five, TextFonts fonts, float s)
+        {
+            float row = (MediumLabel + MediumGap + MediumBarWidth + MediumGap) * s + Measure(g, view.PercentText, fonts.PercentFor(view));
+            if (five && view.Remaining != null) row += MediumGap * s + Measure(g, view.Remaining, fonts.Time);
+            return Math.Max(Measure(g, view.Label, fonts.Label) - MediumLabel * s, row - MediumBlock * s);
+        }
+
+        // 좁음: 세로 막대 두 개(4×16, 사이 2.5, 아래부터 채움, 라벨·강조 색 단색) + 6 + 5h 사용률.
+        private static void PaintNarrow(Graphics g, BarModel model, BarTheme theme, double scale, Rectangle pill)
+        {
+            float s = (float)scale;
+            float x = pill.X + (Border + NarrowPadding) * s;
+            float top = pill.Y + pill.Height / 2f - NarrowBar * s / 2f;
+            DrawVerticalBar(g, model.Five, true, theme, BarRect(x, top, NarrowBarWidth * s, NarrowBar * s));
+            DrawVerticalBar(g, model.Seven, false, theme, BarRect(x + (NarrowBarWidth + NarrowBarGap) * s, top, NarrowBarWidth * s, NarrowBar * s));
+            using (var fonts = new TextFonts(NarrowPercent, NarrowPercent, scale))
+            {
+                float textX = x + (NarrowBarWidth * 2 + NarrowBarGap + NarrowTextGap) * s;
+                DrawCentered(g, model.Five.PercentText, fonts.PercentFor(model.Five), theme.PercentColor(model.Five.Level), textX, pill.Y, pill.Height);
+            }
+        }
+
+        // 가로 막대: 바탕을 끝이 둥근 막대로 칠하고, 사용률만큼 왼쪽부터 6.3 그라데이션으로 채운다(그라데이션은 채운 부분 폭에 걸친다).
+        private static void DrawHorizontalBar(Graphics g, WindowView view, bool five, BarTheme theme, Rectangle track)
+        {
+            FillPath(g, theme.Track, Rounded(track, Math.Min(track.Width, track.Height) / 2f));
+            if (!view.HasFill) return;
+            float fill = (float)(track.Width * view.BarFraction);
+            if (fill < 0.01f) return;
+            LimitColors colors = theme.ColorsFor(five, view.Level);
+            using (GraphicsPath path = HorizontalFill(track, fill))
+            using (var brush = new LinearGradientBrush(new PointF(track.X, 0), new PointF(track.X + fill, 0), colors.BarStart, colors.BarEnd))
+            {
+                brush.WrapMode = WrapMode.TileFlipX;
+                g.FillPath(brush, path);
+            }
+        }
+
+        // 세로 막대(좁음): 아래부터 사용률만큼 라벨·강조 색 단색으로 채운다(D2 결정).
+        private static void DrawVerticalBar(Graphics g, WindowView view, bool five, BarTheme theme, Rectangle track)
+        {
+            FillPath(g, theme.NarrowTrack, Rounded(track, Math.Min(track.Width, track.Height) / 2f));
+            if (!view.HasFill) return;
+            float fill = (float)(track.Height * view.BarFraction);
+            if (fill < 0.01f) return;
+            FillPath(g, theme.ColorsFor(five, view.Level).Accent, VerticalFill(track, fill));
+        }
+
+        // 채운 부분 모양: 시안은 끝이 둥근 막대(채움)를 끝이 둥근 바탕 안에 잘라 넣는다(overflow: hidden).
+        // 채움이 막대 두께보다 길면 끝이 둥근 막대 그대로이고, 짧으면 바탕의 둥근 끝 가운데 그 길이만큼을 쓴다.
+        private static GraphicsPath HorizontalFill(Rectangle track, float fill)
+        {
+            float r = track.Height / 2f;
+            var circle = new RectangleF(track.X, track.Y, track.Height, track.Height);
+            var path = new GraphicsPath();
+            if (fill >= track.Height)
+            {
+                path.Dispose();
+                return Rounded(new RectangleF(track.X, track.Y, fill, track.Height), r);
+            }
+            if (fill > r)
+            {
+                path.AddArc(circle, 90, 180);
+                path.AddLine(track.X + r, track.Y, track.X + fill, track.Y);
+                path.AddLine(track.X + fill, track.Bottom, track.X + r, track.Bottom);
+            }
+            else
+            {
+                float half = (float)(Math.Acos((r - fill) / r) * 180 / Math.PI);
+                path.AddArc(circle, 180 - half, 2 * half);
+            }
+            path.CloseFigure();
+            return path;
+        }
+
+        private static GraphicsPath VerticalFill(Rectangle track, float fill)
+        {
+            float r = track.Width / 2f;
+            var circle = new RectangleF(track.X, track.Bottom - track.Width, track.Width, track.Width);
+            var path = new GraphicsPath();
+            if (fill >= track.Width)
+            {
+                path.Dispose();
+                return Rounded(new RectangleF(track.X, track.Bottom - fill, track.Width, fill), r);
+            }
+            if (fill > r)
+            {
+                path.AddArc(circle, 0, 180);
+                path.AddLine(track.X, track.Bottom - r, track.X, track.Bottom - fill);
+                path.AddLine(track.Right, track.Bottom - fill, track.Right, track.Bottom - r);
+            }
+            else
+            {
+                float half = (float)(Math.Acos((r - fill) / r) * 180 / Math.PI);
+                path.AddArc(circle, 90 - half, 2 * half);
+            }
+            path.CloseFigure();
+            return path;
+        }
+
+        // 6.1 자물쇠: 시안 SVG(viewBox 24, 선 굵기 2.2)의 몸통 rect(3,11,18,11, rx 2)와 고리 path(M7 11 V7 a5 5 0 0 1 10 0 v4).
+        private static void DrawLock(Graphics g, Color color, float x, float centerY, float size)
+        {
+            float k = size / 24f;
+            float top = centerY - size / 2f;
+            using (var pen = new Pen(color, 2.2f * k))
+            {
+                using (GraphicsPath body = Rounded(new RectangleF(x + 3 * k, top + 11 * k, 18 * k, 11 * k), 2 * k))
+                {
+                    g.DrawPath(pen, body);
+                }
+                using (var shackle = new GraphicsPath())
+                {
+                    shackle.AddLine(x + 7 * k, top + 11 * k, x + 7 * k, top + 7 * k);
+                    shackle.AddArc(x + 7 * k, top + 2 * k, 10 * k, 10 * k, 180, 180);
+                    shackle.AddLine(x + 17 * k, top + 7 * k, x + 17 * k, top + 11 * k);
+                    g.DrawPath(pen, shackle);
+                }
+            }
+        }
+
+        // 막대 사각형: 가로 가장자리는 각각 반올림하고(이웃 열과 맞물리게), 세로는 위를 반올림한 뒤 두께를 반올림한다(줄마다 두께가 같게).
+        private static Rectangle BarRect(float x, float y, float width, float height)
+        {
+            int left = Round(x);
+            int top = Round(y);
+            return new Rectangle(left, top, Math.Max(1, Round(x + width) - left), Math.Max(1, Round(height)));
+        }
+
+        // 1px 선(테두리·구분선)은 배율을 곱해 내린다(최소 1px). 선이 번지지 않게 한다.
+        private static float Line(double scale)
+        {
+            return Math.Max(1, (int)Math.Floor(scale));
+        }
+
+        private static int Round(float value)
+        {
+            return (int)Math.Round(value, MidpointRounding.AwayFromZero);
+        }
+
+        // 글꼴 하나의 칸(ascent + descent)과 ascent(px).
+        private static float Cell(Font font)
+        {
+            FontFamily family = font.FontFamily;
+            return font.Size * (family.GetCellAscent(font.Style) + family.GetCellDescent(font.Style)) / family.GetEmHeight(font.Style);
+        }
+
+        private static float Ascent(Font font)
+        {
+            FontFamily family = font.FontFamily;
+            return font.Size * family.GetCellAscent(font.Style) / family.GetEmHeight(font.Style);
         }
 
         private static StringFormat Format()
@@ -351,41 +673,94 @@ namespace UsageBar
             }
         }
 
-        // 글자 칸(ascent + descent)을 줄 높이 안에서 세로 가운데에 둔다(시안의 CSS line-height와 같은 방식).
-        private static void DrawText(Graphics g, string text, Font font, Color color, float x, float lineTop, float lineHeight)
+        // 기준선에 맞춰 그린다(넓음의 윗줄). 그린 폭을 돌려준다.
+        private static float DrawAtBaseline(Graphics g, string text, Font font, Color color, float x, float baseline)
         {
-            if (string.IsNullOrEmpty(text)) return;
-            FontFamily family = font.FontFamily;
-            float em = family.GetEmHeight(font.Style);
-            float cell = font.Size * (family.GetCellAscent(font.Style) + family.GetCellDescent(font.Style)) / em;
+            return Draw(g, text, font, color, x, baseline - Ascent(font));
+        }
+
+        // 글자 칸(ascent + descent)을 줄 높이 안에서 세로 가운데에 둔다(시안의 CSS line-height·align-items: center와 같은 방식).
+        private static float DrawCentered(Graphics g, string text, Font font, Color color, float x, float lineTop, float lineHeight)
+        {
+            return Draw(g, text, font, color, x, lineTop + (lineHeight - Cell(font)) / 2f);
+        }
+
+        private static float Draw(Graphics g, string text, Font font, Color color, float x, float y)
+        {
+            if (string.IsNullOrEmpty(text)) return 0;
             using (var brush = new SolidBrush(color))
             using (StringFormat format = Format())
             {
-                g.DrawString(text, font, brush, x, lineTop + (lineHeight - cell) / 2f, format);
+                g.DrawString(text, font, brush, x, y, format);
+                return g.MeasureString(text, font, 10000, format).Width;
             }
         }
 
-        private static void FillRounded(Graphics g, Color color, RectangleF rect, float radius)
+        private static void FillRect(Graphics g, Color color, Rectangle rect)
         {
-            if (rect.Width <= 0 || rect.Height <= 0) return;
-            radius = Math.Min(radius, Math.Min(rect.Width, rect.Height) / 2f);
             using (var brush = new SolidBrush(color))
             {
-                if (radius <= 0)
-                {
-                    g.FillRectangle(brush, rect);
-                    return;
-                }
-                using (var path = new GraphicsPath())
-                {
-                    float d = radius * 2;
-                    path.AddArc(rect.X, rect.Y, d, d, 180, 90);
-                    path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
-                    path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
-                    path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
-                    path.CloseFigure();
-                    g.FillPath(brush, path);
-                }
+                g.FillRectangle(brush, rect);
+            }
+        }
+
+        // path를 칠하고 버린다.
+        private static void FillPath(Graphics g, Color color, GraphicsPath path)
+        {
+            using (path)
+            using (var brush = new SolidBrush(color))
+            {
+                g.FillPath(brush, path);
+            }
+        }
+
+        private static GraphicsPath Rounded(RectangleF rect, float radius)
+        {
+            var path = new GraphicsPath();
+            radius = Math.Min(radius, Math.Min(rect.Width, rect.Height) / 2f);
+            if (radius <= 0)
+            {
+                path.AddRectangle(rect);
+                return path;
+            }
+            float d = radius * 2;
+            path.AddArc(rect.X, rect.Y, d, d, 180, 90);
+            path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+            path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+            path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        // 한 형태에 쓰는 글꼴들(11.1). 라벨은 Segoe UI Variable 600, 사용률은 Consolas 600, 남은 시간은 Consolas 500.
+        private sealed class TextFonts : IDisposable
+        {
+            public readonly Font Label;
+            public readonly Font Percent;
+            public readonly Font NotAvailable;
+            public readonly Font Time;
+
+            public TextFonts(float percentSize, float timeSize, double scale)
+            {
+                FontSet set = FontSet.Current;
+                float s = (float)scale;
+                Label = set.Create(FontRole.Latin, LabelSize * s, 600);
+                Percent = set.Create(FontRole.Mono, percentSize * s, 600);
+                NotAvailable = set.Create(FontRole.Mono, (percentSize - NotAvailableShrink) * s, 600);
+                Time = set.Create(FontRole.Mono, timeSize * s, 500);
+            }
+
+            public Font PercentFor(WindowView view)
+            {
+                return view.Status == WindowStatus.NotAvailable ? NotAvailable : Percent;
+            }
+
+            public void Dispose()
+            {
+                Label.Dispose();
+                Percent.Dispose();
+                NotAvailable.Dispose();
+                Time.Dispose();
             }
         }
     }

@@ -32,12 +32,16 @@ namespace UsageBar.Tests
         }
 
         [Test]
-        public static void LevelBoundaries()
+        public static void LevelBoundaries()   // 6.3: 평소 < danger ≤ 위험 < 100 = 한도 도달. warn은 색을 바꾸지 않는다
         {
-            Assert.Equal(BarLevel.Normal, UsageFormatter.LevelFor(UsageFormatter.DisplayPercent(49.9), 50, 80), "49.9");
-            Assert.Equal(BarLevel.Warn, UsageFormatter.LevelFor(50, 50, 80), "50");
-            Assert.Equal(BarLevel.Warn, UsageFormatter.LevelFor(UsageFormatter.DisplayPercent(79.9), 50, 80), "79.9");
-            Assert.Equal(BarLevel.Danger, UsageFormatter.LevelFor(80, 50, 80), "80");
+            Assert.Equal(BarLevel.Normal, UsageFormatter.LevelFor(UsageFormatter.DisplayPercent(49.9), 80), "49.9");
+            Assert.Equal(BarLevel.Normal, UsageFormatter.LevelFor(50, 80), "50 stays normal (warn does not recolor)");
+            Assert.Equal(BarLevel.Normal, UsageFormatter.LevelFor(UsageFormatter.DisplayPercent(79.6), 80), "79.6 -> 79 normal");
+            Assert.Equal(BarLevel.Danger, UsageFormatter.LevelFor(80, 80), "80");
+            Assert.Equal(BarLevel.Danger, UsageFormatter.LevelFor(UsageFormatter.DisplayPercent(99.9), 80), "99.9 -> 99 danger");
+            Assert.Equal(BarLevel.Limit, UsageFormatter.LevelFor(100, 80), "100");
+            Assert.Equal(BarLevel.Normal, UsageFormatter.LevelFor(99, 100), "danger 100: 99 normal");
+            Assert.Equal(BarLevel.Limit, UsageFormatter.LevelFor(100, 100), "danger 100: 100 is the limit");
         }
 
         [Test]
@@ -74,43 +78,47 @@ namespace UsageBar.Tests
         }
 
         [Test]
-        public static void ViewsFollowStateTable()
+        public static void ViewsFollowStateTable()   // 8장
         {
             UsageSnapshot s = Snapshot(81.4, 4800, 59, 3 * 86400 + 4 * 3600);
-            WindowView five = UsageFormatter.View("5h", s, s.FiveHour, Now, 50, 80);
-            Assert.Equal("5h 81% · 1h20m", five.LineA, "normal");
+            WindowView five = UsageFormatter.View("5h", s, s.FiveHour, Now, 80);
+            Assert.Equal("5h", five.Label, "label");
+            Assert.Equal("81%", five.PercentText, "normal percent");
+            Assert.Equal("1h20m", five.Remaining, "normal remaining");
             Assert.Equal(BarLevel.Danger, five.Level, "danger");
             Assert.Equal(0.81, five.BarFraction, "bar");
-            Assert.Equal("81", five.NumberText, "E number");
-            Assert.False(five.MutedText, "normal text color");
+            Assert.True(five.HasFill, "normal value fills the bar");
+            Assert.False(five.Gray, "normal text is not gray");
 
-            WindowView noData = UsageFormatter.View("5h", null, null, Now, 50, 80);
-            Assert.Equal("5h --", noData.LineA, "no data");
-            Assert.Equal("--", noData.NumberText, "no data on E");
-            Assert.Equal(BarLevel.None, noData.Level, "no data bar empty");
+            WindowView noData = UsageFormatter.View("5h", null, null, Now, 80);
+            Assert.Equal("--", noData.PercentText, "no data");
+            Assert.Null(noData.Remaining, "no data has no remaining time");
+            Assert.Equal(BarLevel.None, noData.Level, "no data level");
             Assert.Equal(0.0, noData.BarFraction, "no data bar fraction");
-            Assert.False(noData.MutedText, "no data text default color");
+            Assert.False(noData.HasFill, "no data bar empty");
+            Assert.True(noData.Gray, "no data text gray (8장 흐림 색)");
             var na = new UsageSnapshot();
-            WindowView naView = UsageFormatter.View("5h", na, null, Now, 50, 80);
-            Assert.Equal("5h N/A", naView.LineA, "N/A");
-            Assert.Equal("--", naView.NumberText, "N/A on E");
-            Assert.Equal(BarLevel.None, naView.Level, "N/A bar empty");
-            Assert.Equal(0.0, naView.BarFraction, "N/A bar fraction");
-            Assert.False(naView.MutedText, "N/A text default color");
+            WindowView naView = UsageFormatter.View("5h", na, null, Now, 80);
+            Assert.Equal("N/A", naView.PercentText, "N/A");
+            Assert.Equal(WindowStatus.NotAvailable, naView.Status, "N/A status");
+            Assert.Null(naView.Remaining, "N/A has no remaining time");
+            Assert.Equal(BarLevel.None, naView.Level, "N/A level");
+            Assert.False(naView.HasFill, "N/A bar empty");
+            Assert.True(naView.Gray, "N/A text gray");
 
             s.FiveHour = new LimitWindow(81.4, Now - 1);
-            WindowView expired = UsageFormatter.View("5h", s, s.FiveHour, Now, 50, 80);
-            Assert.Equal("5h 0% · —", expired.LineA, "expired");
-            Assert.Equal("0", expired.NumberText, "expired on E");
-            Assert.True(expired.MutedText, "expired text gray");
-            Assert.Equal(0.0, expired.BarFraction, "expired bar empty");
+            WindowView expired = UsageFormatter.View("5h", s, s.FiveHour, Now, 80);
+            Assert.Equal("0%", expired.PercentText, "expired percent");
+            Assert.Equal("—", expired.Remaining, "expired remaining dash");
             Assert.Equal(BarLevel.Muted, expired.Level, "expired level gray");
+            Assert.Equal(0.0, expired.BarFraction, "expired bar empty");
+            Assert.False(expired.HasFill, "expired bar empty");
+            Assert.True(expired.Gray, "expired text gray");
 
             s.SevenDay = null;
-            WindowView oneNull = UsageFormatter.View("7d", s, s.SevenDay, Now, 50, 80);
-            Assert.Equal("7d --", oneNull.LineA, "one window null");
-            Assert.Equal("--", oneNull.NumberText, "one window null on E");
-            Assert.Equal(BarLevel.None, oneNull.Level, "one window null bar empty");
+            WindowView oneNull = UsageFormatter.View("7d", s, s.SevenDay, Now, 80);
+            Assert.Equal("--", oneNull.PercentText, "one window null");
+            Assert.Equal(BarLevel.None, oneNull.Level, "one window null level");
             Assert.Equal(0.0, oneNull.BarFraction, "one window null bar fraction");
         }
 
@@ -118,10 +126,11 @@ namespace UsageBar.Tests
         public static void Over100IsClampedInBarAndText()
         {
             UsageSnapshot s = Snapshot(103.2, 3600, 0, 3600);
-            WindowView v = UsageFormatter.View("5h", s, s.FiveHour, Now, 50, 80);
+            WindowView v = UsageFormatter.View("5h", s, s.FiveHour, Now, 80);
             Assert.Equal(1.0, v.BarFraction, "bar clamped");
-            Assert.Equal("5h 100% · 1h00m", v.LineA, "text clamped to 100");
-            Assert.Equal(BarLevel.Danger, v.Level, "level from clamped value");
+            Assert.Equal("100%", v.PercentText, "text clamped to 100");
+            Assert.Equal("1h00m", v.Remaining, "remaining");
+            Assert.Equal(BarLevel.Limit, v.Level, "limit level from clamped value");
         }
 
         [Test]

@@ -6,6 +6,9 @@ namespace UsageBar.Tests
         private static readonly PxRect Taskbar = new PxRect(0, 1032, 1920, 1080);
         private const int Baseline = 1650;
         private const int Right = Baseline - 6;   // 창 오른쪽 끝(여백 6)
+        private const int Wide = 171;             // 6.1 폭(자물쇠 없음)
+        private const int Medium = 122;
+        private const int Narrow = 61;
 
         private static PxRect Button(int left, int right)
         {
@@ -36,12 +39,12 @@ namespace UsageBar.Tests
         }
 
         [Test]
-        public static void CenterAlignedAppsLeaveRoomForA()
+        public static void CenterAlignedAppsLeaveRoomForWide()
         {
             // Windows 11 가운데 정렬: 시작·검색·작업 보기와 앱 버튼이 가운데에 있고 오른쪽이 비어 있다.
             Placement p = BarPlacement.Compute(Input(Button(744, 792), Button(792, 840), Button(840, 888), Button(888, 1176)));
-            Assert.Equal(BarForm.A, p.Form, "A");
-            Assert.Equal(new PxRect(Right - 104, 1032, Right, 1080), p.Window, "right edge at the baseline, full taskbar height");
+            Assert.Equal(BarForm.Wide, p.Form, "wide");
+            Assert.Equal(new PxRect(Right - Wide, 1032, Right, 1080), p.Window, "right edge at the baseline, full taskbar height");
 
             // 보조 모니터가 주 모니터 왼쪽에 있으면 화면 좌표가 음수다(7.4).
             var left = new PlacementInput();
@@ -51,8 +54,8 @@ namespace UsageBar.Tests
             left.Obstacles.Add(new PxRect(-1176, 1032, -888, 1080));
             left.Obstacles.Add(new PxRect(-200, 1032, -100, 1080));   // 기준선 오른쪽(알림 영역)
             Placement q = BarPlacement.Compute(left);
-            Assert.Equal(BarForm.A, q.Form, "negative coordinates: A");
-            Assert.Equal(new PxRect(-380, 1032, -276, 1080), q.Window, "negative coordinates: window");
+            Assert.Equal(BarForm.Wide, q.Form, "negative coordinates: wide");
+            Assert.Equal(new PxRect(-276 - Wide, 1032, -276, 1080), q.Window, "negative coordinates: window");
             Assert.Equal(606, q.FreeWidth, "negative coordinates: free width");
         }
 
@@ -60,36 +63,36 @@ namespace UsageBar.Tests
         public static void LeftAlignedAppsNearTheTray()
         {
             Placement p = BarPlacement.Compute(Input(Button(0, 48), Button(48, 1500)));
-            Assert.Equal(BarForm.A, p.Form, "A");
             Assert.Equal(1644 - 1506, p.FreeWidth, "free width between the last app button and the tray");
+            Assert.Equal(BarForm.Medium, p.Form, "138px fits medium (122) but not wide (171)");
         }
 
         [Test]
         public static void FreeWidthBoundaries()   // 12.1: 폭과 같을 때 / 1px 모자랄 때
         {
-            Assert.Equal(BarForm.A, FormFor(BarSizes.WidthA, null), "A exactly");
-            Assert.Equal(BarForm.B, FormFor(BarSizes.WidthA - 1, null), "1px short of A");
-            Assert.Equal(BarForm.B, FormFor(BarSizes.WidthB, null), "B exactly");
-            Assert.Equal(BarForm.E, FormFor(BarSizes.WidthB - 1, null), "1px short of B");
-            Assert.Equal(BarForm.E, FormFor(BarSizes.WidthE, null), "E exactly");
-            Assert.Equal(BarForm.Hidden, FormFor(BarSizes.WidthE - 1, null), "1px short of E");
+            Assert.Equal(BarForm.Wide, FormFor(Wide, null), "wide exactly");
+            Assert.Equal(BarForm.Medium, FormFor(Wide - 1, null), "1px short of wide");
+            Assert.Equal(BarForm.Medium, FormFor(Medium, null), "medium exactly");
+            Assert.Equal(BarForm.Narrow, FormFor(Medium - 1, null), "1px short of medium");
+            Assert.Equal(BarForm.Narrow, FormFor(Narrow, null), "narrow exactly");
+            Assert.Equal(BarForm.Hidden, FormFor(Narrow - 1, null), "1px short of narrow");
         }
 
         [Test]
-        public static void TaskbarHeightLimitsTheForm()   // 12.1: 40px → A, 30px → B
+        public static void TaskbarHeightLimitsTheForm()   // 7.2.2: 세 형태 모두 작업표시줄 30px 이상
         {
-            foreach (int height in new[] { 40, 30, 25, 12 })
+            foreach (int height in new[] { 48, 40, 30, 29, 12 })
             {
                 PlacementInput input = Input(Button(0, 1000));
                 input.Taskbar = new PxRect(0, 1080 - height, 1920, 1080);
-                BarForm expected = height >= 40 ? BarForm.A : height >= 13 ? BarForm.B : BarForm.Hidden;
+                BarForm expected = height >= 30 ? BarForm.Wide : BarForm.Hidden;
                 Assert.Equal(expected, BarPlacement.Compute(input).Form, height + "px taskbar");
             }
-            PlacementInput narrow = WithFree(BarSizes.WidthE, null);
-            narrow.Taskbar = new PxRect(0, 1054, 1920, 1080);   // 26px: E가 들어간다
-            Assert.Equal(BarForm.E, BarPlacement.Compute(narrow).Form, "26px fits E");
-            narrow.Taskbar = new PxRect(0, 1055, 1920, 1080);   // 25px: E 내용 높이 26보다 낮다
-            Assert.Equal(BarForm.Hidden, BarPlacement.Compute(narrow).Form, "25px is too low for E");
+            PlacementInput narrow = WithFree(Narrow, null);
+            narrow.Taskbar = new PxRect(0, 1050, 1920, 1080);   // 30px
+            Assert.Equal(BarForm.Narrow, BarPlacement.Compute(narrow).Form, "30px fits narrow");
+            narrow.Taskbar = new PxRect(0, 1051, 1920, 1080);   // 29px
+            Assert.Equal(BarForm.Hidden, BarPlacement.Compute(narrow).Form, "29px hides every form");
         }
 
         [Test]
@@ -112,13 +115,13 @@ namespace UsageBar.Tests
         [Test]
         public static void ReturningToABiggerFormNeedsSlack()   // 7.2.2 깜빡임 방지(12px)
         {
-            Assert.Equal(BarForm.B, FormFor(BarSizes.WidthA, BarForm.B), "from B, exactly A width is not enough");
-            Assert.Equal(BarForm.B, FormFor(BarSizes.WidthA + 11, BarForm.B), "11px slack is not enough");
-            Assert.Equal(BarForm.A, FormFor(BarSizes.WidthA + 12, BarForm.B), "12px slack");
-            Assert.Equal(BarForm.A, FormFor(BarSizes.WidthA, BarForm.A), "staying A needs no slack");
-            Assert.Equal(BarForm.B, FormFor(BarSizes.WidthA - 1, BarForm.A), "shrinking needs no slack");
-            Assert.Equal(BarForm.Hidden, FormFor(BarSizes.WidthE, BarForm.Hidden), "from hidden, E width is not enough");
-            Assert.Equal(BarForm.E, FormFor(BarSizes.WidthE + 12, BarForm.Hidden), "from hidden with slack");
+            Assert.Equal(BarForm.Medium, FormFor(Wide, BarForm.Medium), "from medium, exactly the wide width is not enough");
+            Assert.Equal(BarForm.Medium, FormFor(Wide + 11, BarForm.Medium), "11px slack is not enough");
+            Assert.Equal(BarForm.Wide, FormFor(Wide + 12, BarForm.Medium), "12px slack");
+            Assert.Equal(BarForm.Wide, FormFor(Wide, BarForm.Wide), "staying wide needs no slack");
+            Assert.Equal(BarForm.Medium, FormFor(Wide - 1, BarForm.Wide), "shrinking needs no slack");
+            Assert.Equal(BarForm.Hidden, FormFor(Narrow, BarForm.Hidden), "from hidden, the narrow width is not enough");
+            Assert.Equal(BarForm.Narrow, FormFor(Narrow + 12, BarForm.Hidden), "from hidden with slack");
         }
 
         [Test]
@@ -137,7 +140,7 @@ namespace UsageBar.Tests
             // offsetX 틈(창 오른쪽+여백 ~ 기준선) 안에서 시작하는 요소는 창과 겹치지 않으므로 빈 자리를 줄이지 않는다.
             PlacementInput gap = Input(Button(0, 1000), Button(1630, 1648));
             gap.OffsetX = 20;
-            Assert.Equal(BarForm.A, BarPlacement.Compute(gap).Form, "element inside the offset gap");
+            Assert.Equal(BarForm.Wide, BarPlacement.Compute(gap).Form, "element inside the offset gap");
             // 창 오른쪽 끝에 걸친 장애물이 있으면 빈 자리가 없다.
             Assert.Equal(BarForm.Hidden, BarPlacement.Compute(Input(Button(0, 1000), Button(1600, 1660))).Form, "element across the window's right edge");
         }
@@ -146,42 +149,43 @@ namespace UsageBar.Tests
         public static void NoObstaclesWhenUiaFailed()   // 7.2.1 2: Win32 기준선만 있고 겹침 판정은 생략
         {
             Placement p = BarPlacement.Compute(Input());
-            Assert.Equal(BarForm.A, p.Form, "A");
+            Assert.Equal(BarForm.Wide, p.Form, "wide");
             Assert.Equal(1644 - 6, p.FreeWidth, "free up to the taskbar's left edge");
         }
 
         [Test]
         public static void Dpi150ScalesEverything()   // 12.1: DPI 150%
         {
+            int wide150 = BarSizes.Scaled(Wide, 1.5);   // 256.5 → 257
             var input = new PlacementInput();
             input.Taskbar = new PxRect(0, 2088, 2880, 2160);   // 72px
             input.Scale = 1.5;
             input.BaselineX = 2475;
             input.Obstacles.Add(new PxRect(0, 2088, 2000, 2160));
             Placement p = BarPlacement.Compute(input);
-            Assert.Equal(BarForm.A, p.Form, "A");
+            Assert.Equal(BarForm.Wide, p.Form, "wide");
             Assert.Equal(2475 - 9, p.Window.Right, "margin 9");
-            Assert.Equal(156, p.Window.Width, "width 156");
+            Assert.Equal(257, p.Window.Width, "width 171 x 1.5 = 256.5 -> 257");
             Assert.Equal(2466 - 2009, p.FreeWidth, "free width");
-            input.Obstacles[0] = new PxRect(0, 2088, 2466 - 9 - BarSizes.Scaled(BarSizes.WidthA, 1.5), 2160);
-            Assert.Equal(BarForm.A, BarPlacement.Compute(input).Form, "A exactly at 150%");
-            input.Obstacles[0] = new PxRect(0, 2088, 2466 - 9 - BarSizes.Scaled(BarSizes.WidthA, 1.5) + 1, 2160);
-            Assert.Equal(BarForm.B, BarPlacement.Compute(input).Form, "1px short of A at 150%");
+            input.Obstacles[0] = new PxRect(0, 2088, 2466 - 9 - wide150, 2160);
+            Assert.Equal(BarForm.Wide, BarPlacement.Compute(input).Form, "wide exactly at 150%");
+            input.Obstacles[0] = new PxRect(0, 2088, 2466 - 9 - wide150 + 1, 2160);
+            Assert.Equal(BarForm.Medium, BarPlacement.Compute(input).Form, "1px short of wide at 150%");
 
-            // 높이 기준도 배율을 곱한다: A 내용 높이 40 × 1.5 = 60
+            // 높이 기준도 배율을 곱한다: 30 × 1.5 = 45
             input.Obstacles[0] = new PxRect(0, 2088, 2000, 2160);
-            input.Taskbar = new PxRect(0, 2101, 2880, 2160);   // 59px
-            Assert.Equal(BarForm.B, BarPlacement.Compute(input).Form, "59px is too low for A at 150%");
-            input.Taskbar = new PxRect(0, 2100, 2880, 2160);   // 60px
-            Assert.Equal(BarForm.A, BarPlacement.Compute(input).Form, "60px fits A at 150%");
+            input.Taskbar = new PxRect(0, 2116, 2880, 2160);   // 44px
+            Assert.Equal(BarForm.Hidden, BarPlacement.Compute(input).Form, "44px is too low at 150%");
+            input.Taskbar = new PxRect(0, 2115, 2880, 2160);   // 45px
+            Assert.Equal(BarForm.Wide, BarPlacement.Compute(input).Form, "45px fits at 150%");
             input.Taskbar = new PxRect(0, 2088, 2880, 2160);
 
             // 돌아갈 때 여유도 배율을 곱한다: 12 × 1.5 = 18
-            input.Previous = BarForm.B;
-            input.Obstacles[0] = new PxRect(0, 2088, 2466 - 9 - 156 - 17, 2160);
-            Assert.Equal(BarForm.B, BarPlacement.Compute(input).Form, "17px slack is not enough at 150%");
-            input.Obstacles[0] = new PxRect(0, 2088, 2466 - 9 - 156 - 18, 2160);
-            Assert.Equal(BarForm.A, BarPlacement.Compute(input).Form, "18px slack at 150%");
+            input.Previous = BarForm.Medium;
+            input.Obstacles[0] = new PxRect(0, 2088, 2466 - 9 - wide150 - 17, 2160);
+            Assert.Equal(BarForm.Medium, BarPlacement.Compute(input).Form, "17px slack is not enough at 150%");
+            input.Obstacles[0] = new PxRect(0, 2088, 2466 - 9 - wide150 - 18, 2160);
+            Assert.Equal(BarForm.Wide, BarPlacement.Compute(input).Form, "18px slack at 150%");
             input.Previous = null;
 
             // offsetX도 배율을 곱한다: 20 × 1.5 = 30

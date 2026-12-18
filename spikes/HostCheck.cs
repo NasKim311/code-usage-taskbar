@@ -65,7 +65,7 @@ namespace UsageBarSpikes
             snapshot.SevenDay = new LimitWindow(59, now + 3 * 86400 + 4 * 3600);
             string tooltip = UsageFormatter.Tooltip(snapshot, ConnectionState.Connected, now,
                 Localization.Resolve("auto", CultureInfo.CurrentUICulture), CultureInfo.CurrentCulture, TimeZoneInfo.Local);
-            return new BarState(BarModel.From(snapshot, now, 50, 80, 30), BarTheme.For(IsLight()), tooltip, 0);
+            return new BarState(BarModel.From(snapshot, now, 80, 30), BarTheme.For(IsLight()), tooltip, 0);
         }
 
         private static bool IsLight()

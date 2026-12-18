@@ -417,7 +417,8 @@ namespace UsageBar
             int i = slot.Primary ? 0 : 1;
             try
             {
-                slot.Window.Show(window, key, () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height));
+                // 호버(6.3)는 아직 넘기지 않는다(D3에서 마우스 올림을 연결한다).
+                slot.Window.Show(window, key, () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height, false));
                 slot.Window.SetTooltip(state.Tooltip);
                 paintFailing[i] = false;
             }
