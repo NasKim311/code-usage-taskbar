@@ -10,8 +10,7 @@
 
 | 파일 | 맡는 일 | 작업 항목 |
 |---|---|---|
-| `assets/fonts/*.ttf`, `assets/fonts/OFL-*.txt` | JetBrains Mono 500·600, Pretendard 400·500·600과 라이선스 | D1 |
-| `src/Fonts.cs` | exe 안 글꼴 불러오기, 대체 글꼴, 글자 묶음 나눠 그리기 도우미 | D1 |
+| `src/Fonts.cs` | 역할·굵기별 Windows 기본 글꼴 고르기, 글자 묶음 나눠 그리기 도우미 | D1 |
 | `src/BarPainter.cs` | 미니 창 3종 그리기, 6.3 색, 8장 상태 | D2 |
 | `src/BarPlacement.cs`, `src/TaskbarHost.cs`, `src/BarWindow.cs` | 새 폭·높이 규칙, 자물쇠 폭 변화, 호버·왼쪽 클릭 | D3 |
 | `src/PopupWindow.cs` | 툴팁·메뉴·패널이 함께 쓰는 위쪽 창(직접 그리는 레이어드 창, 그림자 포함), 위치 잡기, 바깥 클릭 닫기 | D4 |
@@ -42,26 +41,20 @@
 - [x] **Step 2:** 16장 10번(패널·툴팁·메뉴 배경 그리는 방식)을 Nas가 정한다. → 2026-12-17 (가) 직접 그리기(레이어드 창, 배경 흐림 없음, 설계서 6장 결정 9).
 - [x] **Step 3:** 이 계획을 Nas가 확인한다(2026-12-17). 마무리.
 
-## D1. 글꼴 넣기
+## D1. 글꼴
 
-권장 노력: **high**(새 빌드 리소스, 브리지 경로 영향 확인).
+권장 노력: **high**(새 빌드 리소스, 브리지 경로 영향 확인). 2026-12-18 기본 글꼴로 바꾼 뒤의 다시 구현은 medium.
 
-- [ ] **Step 1: 받기 (Nas 확인 뒤)** — 공식 배포처에서 받는다.
-  - JetBrains Mono: GitHub `JetBrains/JetBrainsMono` 릴리스의 `fonts/ttf/JetBrainsMono-Medium.ttf`, `JetBrainsMono-SemiBold.ttf`, `OFL.txt`
-  - Pretendard: GitHub `orioncactus/pretendard` 릴리스의 정적 TTF Regular·Medium·SemiBold, `LICENSE`
-  - 파일 크기와 SHA-256을 기록한다.
-  - 한글 글꼴이 커서 exe가 수 MB 커진다. 실제 크기를 Nas에게 알린다.
-- [ ] **Step 2: 실패하는 테스트** — `tests/FontsTests.cs`
-  - 리소스에서 다섯 글꼴을 불러 패밀리 이름과 굵기를 확인한다.
-  - 리소스가 없으면 대체 글꼴(Consolas, 맑은 고딕)을 돌려주고 한 번만 기록하는지 확인한다.
-  - 한글·숫자가 섞인 글자를 묶음으로 나누는 규칙을 확인한다.
-- [ ] **Step 3: `build.cmd`** — `/resource:assets\fonts\…`로 `UsageBar.exe`와 `tests.exe`에 넣는다.
-- [ ] **Step 4: `src/Fonts.cs` 구현** — `PrivateFontCollection.AddMemoryFont`로 불러온다. 메모리 수명은 프로세스 끝까지다. GUI를 시작할 때만 부른다.
-- [ ] **Step 5: 확인**
-  - 빌드·테스트가 통과하는지 본다.
-  - `spikes/LoadCheck`로 브리지 경로가 글꼴·Drawing을 불러오지 않는지 본다(4.3).
-  - exe 크기를 기록한다.
-- [ ] **Step 6: 검토, 마무리**
+- [x] **Step 1~5 (첫 구현, 2026-12-17): 웹 글꼴 넣기** — JetBrains Mono v2.304(Medium·SemiBold)와 Pretendard v1.3.9(Regular·Medium·SemiBold) TTF를 받아 `/resource`로 exe에 넣고 `PrivateFontCollection.AddMemoryFont`로 불렀다.
+  - 측정: exe 123,392 → 8,777,728바이트. 브리지 반복 중앙값 차이 3~6ms. 상주 메모리는 고친 방식으로도 약 +9MB.
+  - 발견: 테스트에서 그리기 테스트(BarPainterTests) 뒤에 넣으면 GDI+가 예외 없이 글꼴을 빠뜨리는 일이 있어 다시 넣기가 필요했다.
+  - 검토(reviewer, review-checker, 검증 에이전트): 메모리 두 벌, 역할 안 글꼴 섞임, 로그 교체 때 테스트 실패 가능, OFL 배포 조건 등 9개.
+- [x] **Step 6: Nas 결정(2026-12-18)** — 세 안(전부 기본, 숫자만 넣기, 전부 넣기)을 같은 GDI+ 그리기로 그린 비교 그림을 보고, 차이가 크지 않아 **전부 Windows 기본 글꼴**로 정했다(설계서 6장 결정 8·12, 11.1).
+  - `assets/fonts/`와 `build.cmd`의 `/resource` 줄, `GuiApp.Run`의 글꼴 불러오기를 되돌렸다. 위 검토 지적은 글꼴을 넣지 않으면서 모두 없어졌다.
+- [x] **Step 7: 다시 구현** — `src/Fonts.cs`(`FontSet`): 숫자 Consolas, 한글 맑은 고딕, 라벨 Segoe UI Variable(없으면 Segoe UI). Consolas·맑은 고딕은 600 이상 Bold. 한글 묶음 나누기(`SplitRuns`). `FontSet.Current`는 처음 쓸 때 만든다.
+  - 테스트 `tests/FontsTests.cs` 9개: 역할별 이름, 굵게 규칙, 픽셀 단위 글꼴 만들기, 실제 라벨 글꼴, 없는 이름 판단, 없는 글꼴이면 숫자 고정폭 대체, Windows 11/10 라벨 글꼴, 한글 묶음 나누기.
+  - 결과(2026-12-18): 빌드 경고 없음, 141개 통과(3번 연속, 검토 반영 뒤). exe 125,440바이트. LoadCheck 목록은 T0와 같고 종료 코드 0.
+- [x] **Step 8: 검토, 마무리** — reviewer 낮음 4건, review-checker 판단 뒤 Nas 결정(2026-12-18): 없는 글꼴이면 숫자는 `GenericMonospace`(Courier New)로 대체하고 기록하지 않음(11.1), 테스트 3개 추가(실제 라벨 글꼴, 없는 이름, 고정폭 대체), 12.2 폭 확인 줄 바로잡음. 실험으로 GDI+가 글꼴에 없는 한글을 다른 한국어 글꼴로 대신 그리는 것을 확인했다. 맑은 고딕이 아닐 수 있으므로 D2에서 한글 묶음을 꼭 나눠 그린다.
 
 ## D2. 미니 창 그리기
 
@@ -143,9 +136,9 @@
 - [ ] **Step 1:** 영어 문구를 점검한다(`language: en`으로 화면 확인).
 - [ ] **Step 2:** 설계서 3장 소스 표, 12장 테스트 목록, 이 문서를 실제 파일에 맞춘다.
 - [ ] **Step 3:** 예전 시안 `mockup/index.html`을 남길지 Nas에게 묻는다.
-- [ ] **Step 4:** 4단계 R1(README)로 돌아간다. 다음을 새 디자인에 맞춘다.
+- [ ] **Step 4:** 4단계 R1(README)로 돌아간다. 먼저 `git stash list`의 "R1 README 작업 (새 디자인 끝나고 재개)"를 `git stash pop`으로 꺼낸다(2026-12-17에 넣음: README 두 개, `docs/images/preview.png`, `spikes/ReadmePreview.cs`, `spikes/build.cmd` 한 줄, 4단계 계획 R1 Step 1 문구). `spikes/build.cmd`가 충돌하면 두 쪽 줄을 모두 남긴다. 그다음 아래를 새 디자인에 맞춘다.
   - README 그림(`spikes/ReadmePreview.cs`, 출력 경로 인자를 필수로)
-  - "보이는 것" 절, 색 이름, 글꼴 라이선스
+  - "보이는 것" 절, 색 이름
   - R1 검토 지적 사항 1~9와 상표 문장 결정
 - [ ] **Step 5: 검토, 마무리**
 
