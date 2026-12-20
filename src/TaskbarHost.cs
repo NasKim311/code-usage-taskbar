@@ -83,9 +83,11 @@ namespace UsageBar
             public bool Scanning;
             public string ScannedSignature;
             public BarForm? Previous;
+            public bool? PreviousLock;   // 직전 배치의 자물쇠(7.2.2: 자물쇠가 바뀐 계산은 여유를 보지 않는다)
         }
 
         public event Action<BarWindow> RightClick;
+        public event Action<BarWindow> LeftClick;   // 6.1: 패널 열기·닫기(D6에서 GuiApp이 받는다)
         public event Action<string> Traced;   // 확인용 기록(HostCheck). 창 제목·경로는 넣지 않는다
 
         private readonly OwnerWindow owner;
@@ -214,6 +216,8 @@ namespace UsageBar
                 }
                 failedTaskbars.Remove(taskbar);
                 slot.Window.RightClick += OnRightClick;
+                slot.Window.LeftClick += OnLeftClick;
+                slot.Window.HoverChanged += OnHoverChanged;
                 slots.Add(taskbar, slot);
                 RescanNewLater(slot);
             }
@@ -243,6 +247,20 @@ namespace UsageBar
         {
             Action<BarWindow> handler = RightClick;
             if (handler != null) handler(window);
+        }
+
+        private void OnLeftClick(BarWindow window)
+        {
+            Action<BarWindow> handler = LeftClick;
+            if (handler != null) handler(window);
+        }
+
+        // 6.3 호버: 마우스가 올라오거나 벗어난 그 작업표시줄의 창만 다시 그린다(그림 key에 호버가 들어 있다).
+        // 창 메시지 처리 안에서 불린다. 그리기 예외는 Place가 삼키고, 나머지는 Check·SetState와 같이 Application.ThreadException이 기록한다.
+        private void OnHoverChanged(BarWindow window)
+        {
+            Slot slot;
+            if (!disposed && slots.TryGetValue(window.Taskbar, out slot) && slot.Window == window) Place(slot);
         }
 
         // 7.2.3 2초 점검: 싼 값만 비교하고 바뀌었을 때만 다시 읽는다. 7.3: 부모가 사라졌으면 다시 붙인다.
@@ -402,8 +420,11 @@ namespace UsageBar
             input.Obstacles = slot.Scan.Obstacles;
             input.Previous = slot.Previous;
             input.OffsetX = state.OffsetX;
+            input.Lock = state.Model.Lock;   // 자물쇠가 생기거나 없어지면 SetState → Place로 다시 고른다(7.2.2)
+            input.LockChanged = slot.PreviousLock.HasValue && slot.PreviousLock.Value != input.Lock;
             Placement placement = BarPlacement.Compute(input);
             slot.Previous = placement.Form;
+            slot.PreviousLock = input.Lock;
             if (placement.Form == BarForm.Hidden || (!slot.Window.Attached && OverlayHidden(slot)))
             {
                 slot.Window.Hide();
@@ -413,12 +434,13 @@ namespace UsageBar
             PxRect window = placement.Window;
             BarModel model = state.Model;
             BarTheme theme = state.Theme;
-            string key = form + "|" + slot.Dpi + "|" + window.Width + "x" + window.Height + "|" + (theme.IsLight ? "light" : "dark") + "|" + model.Key;
+            bool hover = slot.Window.Hover;
+            string key = form + "|" + slot.Dpi + "|" + window.Width + "x" + window.Height + "|" + (theme.IsLight ? "light" : "dark") + "|" + (hover ? "hover" : "") + "|" + model.Key;
             int i = slot.Primary ? 0 : 1;
             try
             {
-                // 호버(6.3)는 아직 넘기지 않는다(D3에서 마우스 올림을 연결한다).
-                slot.Window.Show(window, key, () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height, false));
+                // 호버는 바로 바뀐다. 0.18초 전환(6.8)은 D7에서 넣는다. 패널이 열려 있을 때 진하게 두는 것(6.1)은 D6에서 넣는다.
+                slot.Window.Show(window, key, () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height, hover));
                 slot.Window.SetTooltip(state.Tooltip);
                 paintFailing[i] = false;
             }

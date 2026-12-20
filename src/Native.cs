@@ -70,6 +70,11 @@ namespace UsageBar
         public const int MA_NOACTIVATE = 3;
         public const int WM_CONTEXTMENU = 0x007B;
         public const int WM_RBUTTONUP = 0x0205;
+        public const int WM_MOUSEMOVE = 0x0200;
+        public const int WM_LBUTTONDOWN = 0x0201;
+        public const int WM_LBUTTONUP = 0x0202;
+        public const int WM_MOUSELEAVE = 0x02A3;
+        public const uint TME_LEAVE = 0x00000002;
         public const uint TTS_ALWAYSTIP = 0x01;
         public const uint TTS_NOPREFIX = 0x02;
         public const uint TTF_IDISHWND = 0x0001;
@@ -125,6 +130,29 @@ namespace UsageBar
             [MarshalAs(UnmanagedType.LPWStr)] public string lpszText;
             public IntPtr lParam;
             public IntPtr lpReserved;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct TRACKMOUSEEVENT
+        {
+            public int cbSize;
+            public uint dwFlags;
+            public IntPtr hwndTrack;
+            public uint dwHoverTime;
+        }
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool TrackMouseEvent(ref TRACKMOUSEEVENT eventTrack);
+
+        // 커서가 창을 벗어나면 WM_MOUSELEAVE를 한 번 받게 한다(받은 뒤에는 다시 걸어야 한다).
+        public static bool TrackMouseLeave(IntPtr hwnd)
+        {
+            var track = new TRACKMOUSEEVENT();
+            track.cbSize = Marshal.SizeOf(typeof(TRACKMOUSEEVENT));
+            track.dwFlags = TME_LEAVE;
+            track.hwndTrack = hwnd;
+            return TrackMouseEvent(ref track);
         }
 
         [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]

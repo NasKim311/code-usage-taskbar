@@ -53,6 +53,8 @@ namespace UsageBar
         public List<PxRect> Obstacles = new List<PxRect>();  // 앱 버튼 등(7.2.1 1). UIA를 못 읽었으면 비어 있다(7.2.1 2)
         public BarForm? Previous;                             // 직전 결과(깜빡임 방지). 처음이면 null
         public int OffsetX;                                   // config offsetX(100% 기준 px, 9장)
+        public bool Lock;                                     // 사용률 100%인 한도가 있어 자물쇠를 그린다(6.1). 넓음·보통의 폭이 늘어난다
+        public bool LockChanged;                              // 직전 배치와 자물쇠가 다르다. 이때는 돌아갈 때 여유를 보지 않는다(7.2.2)
     }
 
     public sealed class Placement
@@ -92,12 +94,14 @@ namespace UsageBar
             // 세 형태 모두 작업표시줄 높이 30px(배율을 곱해 내림) 이상이 필요하다(7.2.2). 더 낮으면 알약이 너무 작아 숨긴다.
             if (taskbar.Height < BarSizes.MinTaskbarHeightAt(scale)) return result;
 
-            // 빈 자리 폭이 맞는 가장 큰 형태(넓음 → 보통 → 좁음). 자물쇠로 늘어나는 폭은 D3에서 반영한다.
+            // 빈 자리 폭이 맞는 가장 큰 형태(넓음 → 보통 → 좁음). 자물쇠가 있으면 늘어난 폭으로 고른다(7.2.2).
+            // 자물쇠가 생기거나 없어지면 부르는 쪽(TaskbarHost.SetState)이 다시 계산하므로 여기서 다시 고르게 된다.
             foreach (BarForm form in new[] { BarForm.Wide, BarForm.Medium, BarForm.Narrow })
             {
-                int width = BarSizes.Scaled(BarSizes.Width(form, false), scale);
+                int width = BarSizes.Scaled(BarSizes.Width(form, input.Lock), scale);
                 int need = width;
-                if (input.Previous.HasValue && form > input.Previous.Value) need += BarSizes.Scaled(ReturnSlack, scale);
+                // 자물쇠로 폭이 한 번 바뀐 계산은 빈 자리가 흔들린 것이 아니므로 처음 계산처럼 여유를 보지 않는다(7.2.2).
+                if (input.Previous.HasValue && form > input.Previous.Value && !input.LockChanged) need += BarSizes.Scaled(ReturnSlack, scale);
                 if (result.FreeWidth < need) continue;
                 result.Form = form;
                 // 기준선 쪽에 오른쪽을 맞춘다. 높이는 작업표시줄 전체(내용은 BarPainter가 세로 가운데에 그린다).

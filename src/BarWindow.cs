@@ -52,6 +52,8 @@ namespace UsageBar
     {
         public readonly IntPtr Taskbar;
         public event Action<BarWindow> RightClick;
+        public event Action<BarWindow> LeftClick;      // 6.1: 패널 열기·닫기(패널은 D6에서 연결)
+        public event Action<BarWindow> HoverChanged;   // 6.1·6.3: 마우스가 올라오거나 벗어남. 받는 쪽이 다시 그린다
 
         private readonly OwnerWindow owner;
         private readonly bool attached;
@@ -60,6 +62,8 @@ namespace UsageBar
         private string paintKey;
         private PxRect shown;
         private bool visible;
+        private bool hover;
+        private bool pressed;   // 이 창에서 왼쪽 단추를 눌렀다(다른 곳에서 눌러 끌고 와 뗀 것은 클릭이 아니다)
 
         public BarWindow(IntPtr taskbar, OwnerWindow owner, bool forceOverlay)
         {
@@ -85,6 +89,12 @@ namespace UsageBar
         public bool Visible
         {
             get { return visible; }
+        }
+
+        // 마우스가 창 위에 있다(6.3 호버). 창 전체가 알파 1 이상이라 알약 밖(위아래)도 창 안이다(6.1).
+        public bool Hover
+        {
+            get { return hover; }
         }
 
         // 7.1 1: WS_CHILD로 바꾼 뒤 SetParent로 작업표시줄에 붙인다. 실패하면 최상위 창으로 되돌린다.
@@ -133,6 +143,9 @@ namespace UsageBar
             if (!visible || Handle == IntPtr.Zero) return;
             Native.ShowWindow(Handle, Native.SW_HIDE);
             visible = false;
+            // 숨긴 창에는 WM_MOUSELEAVE가 오지 않을 수 있다. 다시 보일 때 호버 없이 그리도록 지운다(알리지 않음).
+            hover = false;
+            pressed = false;
         }
 
         // 겹침 방식: 작업표시줄을 누르면 작업표시줄이 최상위 무리의 맨 앞으로 오므로 다시 앞으로 올린다.
@@ -182,6 +195,22 @@ namespace UsageBar
                     // 눌러도 활성 창이 바뀌지 않게 한다. V1에는 없던 처리라 T4 Step 6에서 툴팁·메뉴와 함께 확인한다.
                     m.Result = new IntPtr(Native.MA_NOACTIVATE);
                     return;
+                case Native.WM_MOUSEMOVE:
+                    // 움직일 때마다 벗어남 알림을 다시 건다(이미 걸려 있으면 그대로다). 메뉴 등이 알림을 가져가 호버가 남는 일을 막는다.
+                    // 걸지 못하면 호버로 바꾸지 않는다(진한 채로 남지 않게).
+                    if (Native.TrackMouseLeave(Handle)) SetHover(true);
+                    break;
+                case Native.WM_MOUSELEAVE:
+                    pressed = false;
+                    SetHover(false);
+                    break;
+                case Native.WM_LBUTTONDOWN:
+                    pressed = true;
+                    return;
+                case Native.WM_LBUTTONUP:
+                    if (pressed && LeftClick != null) LeftClick(this);
+                    pressed = false;
+                    return;
                 case Native.WM_RBUTTONUP:
                     if (RightClick != null) RightClick(this);
                     return;
@@ -189,6 +218,13 @@ namespace UsageBar
                     return;   // 부모(작업표시줄)로 넘기면 작업표시줄 메뉴가 뜬다(13장 10)
             }
             base.WndProc(ref m);
+        }
+
+        private void SetHover(bool value)
+        {
+            if (hover == value) return;
+            hover = value;
+            if (HoverChanged != null) HoverChanged(this);
         }
 
         // 탐색기가 다시 시작되면 부모와 함께 이 창도 이미 없어졌을 수 있다(Handle이 0).

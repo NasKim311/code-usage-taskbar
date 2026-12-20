@@ -9,6 +9,8 @@ namespace UsageBar.Tests
         private const int Wide = 171;             // 6.1 폭(자물쇠 없음)
         private const int Medium = 122;
         private const int Narrow = 61;
+        private const int WideLocked = 191;       // 자물쇠가 있을 때(6.1)
+        private const int MediumLocked = 140;
 
         private static PxRect Button(int left, int right)
         {
@@ -76,6 +78,60 @@ namespace UsageBar.Tests
             Assert.Equal(BarForm.Narrow, FormFor(Medium - 1, null), "1px short of medium");
             Assert.Equal(BarForm.Narrow, FormFor(Narrow, null), "narrow exactly");
             Assert.Equal(BarForm.Hidden, FormFor(Narrow - 1, null), "1px short of narrow");
+        }
+
+        private static Placement LockedFor(int free, BarForm? previous, bool locked)
+        {
+            return LockedFor(free, previous, locked, false);
+        }
+
+        private static Placement LockedFor(int free, BarForm? previous, bool locked, bool lockChanged)
+        {
+            PlacementInput input = WithFree(free, previous);
+            input.Lock = locked;
+            input.LockChanged = lockChanged;
+            return BarPlacement.Compute(input);
+        }
+
+        [Test]
+        public static void LockWidensTheForm()   // 6.1, 7.2.2: 자물쇠가 있으면 넓음 191px, 보통 140px, 좁음은 61px 그대로
+        {
+            Placement wide = LockedFor(WideLocked, null, true);
+            Assert.Equal(BarForm.Wide, wide.Form, "locked wide exactly");
+            Assert.Equal(new PxRect(Right - WideLocked, 1032, Right, 1080), wide.Window, "locked wide window, right edge at the baseline");
+            Placement medium = LockedFor(WideLocked - 1, null, true);
+            Assert.Equal(BarForm.Medium, medium.Form, "1px short of locked wide");
+            Assert.Equal(MediumLocked, medium.Window.Width, "locked medium width");
+            Assert.Equal(BarForm.Medium, LockedFor(MediumLocked, null, true).Form, "locked medium exactly");
+            Placement narrow = LockedFor(MediumLocked - 1, null, true);
+            Assert.Equal(BarForm.Narrow, narrow.Form, "1px short of locked medium");
+            Assert.Equal(Narrow, narrow.Window.Width, "narrow has no lock");
+            Assert.Equal(BarForm.Hidden, LockedFor(Narrow - 1, null, true).Form, "1px short of narrow");
+
+            PlacementInput dpi = Input(Button(0, 1000));
+            dpi.Scale = 1.5;
+            dpi.Lock = true;
+            Assert.Equal(287, BarPlacement.Compute(dpi).Window.Width, "locked wide at 150%: 191 x 1.5 = 286.5 -> 287");
+        }
+
+        [Test]
+        public static void LockChangeChoosesAgain()   // 7.2.2: 자물쇠가 생기거나 없어지면 폭이 바뀌므로 다시 배치한다
+        {
+            // 넓음(171)으로 있다가 자물쇠가 생기면 빈 자리 180에는 넓음(191)이 들어가지 않아 보통이 된다.
+            Assert.Equal(BarForm.Medium, LockedFor(180, BarForm.Wide, true, true).Form, "lock appears, wide no longer fits");
+            // 191이 들어가면 넓음 그대로 폭만 늘어난다(작은 단계로 갈 때는 여유를 보지 않는다).
+            Placement stays = LockedFor(WideLocked, BarForm.Wide, true, true);
+            Assert.Equal(BarForm.Wide, stays.Form, "lock appears, wide still fits");
+            Assert.Equal(WideLocked, stays.Window.Width, "wide grows by the lock");
+            // 자물쇠가 없어진 그 계산은 여유를 보지 않는다: 같은 빈 자리(180)에서 넓음으로 바로 돌아간다(2026-12-20 결정).
+            Assert.Equal(BarForm.Wide, LockedFor(180, BarForm.Medium, false, true).Form, "lock gone, back to wide without slack");
+            Assert.Equal(BarForm.Medium, LockedFor(Wide - 1, BarForm.Medium, false, true).Form, "lock gone, wide still does not fit");
+            // 자물쇠가 그대로인 다음 계산부터는 다시 12px 여유가 필요하다(깜빡임 방지).
+            Assert.Equal(BarForm.Medium, LockedFor(Wide + 11, BarForm.Medium, false).Form, "no lock change, 11px slack is not enough");
+            Assert.Equal(BarForm.Wide, LockedFor(Wide + 12, BarForm.Medium, false).Form, "no lock change, 12px slack");
+            // 자물쇠가 있는 채로 큰 단계로 돌아갈 때는 자물쇠 폭에 여유를 더한다.
+            Assert.Equal(BarForm.Medium, LockedFor(WideLocked + 11, BarForm.Medium, true).Form, "locked, 11px slack is not enough");
+            Assert.Equal(BarForm.Wide, LockedFor(WideLocked + 12, BarForm.Medium, true).Form, "locked, 12px slack");
         }
 
         [Test]

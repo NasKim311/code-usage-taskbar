@@ -101,14 +101,32 @@
 
 권장 노력: **high**.
 
-- [ ] **Step 1: 실패하는 테스트** — `tests/BarPlacementTests.cs`
+- [x] **Step 1: 실패하는 테스트** — `tests/BarPlacementTests.cs`
   - 새 폭으로 넓음 → 보통 → 좁음 → 숨김이 고르는지 본다.
   - 높이 30px 미만이면 숨기는지 본다(D2에서 새 형태 이름과 함께 먼저 넣음).
   - 자물쇠가 생겨 폭이 바뀌면 다시 고르는지 본다.
   - 12px 여유 규칙이 유지되는지 본다.
-- [ ] **Step 2: 구현** — `BarSizes`·`BarPlacement`의 새 값(폭·높이 30px은 D2에서 넣음), 자물쇠 폭 변화 때 다시 배치(`PlacementInput`에 자물쇠, `BarSizes.Width(형태, 자물쇠)`), `BarWindow`의 호버 상태와 왼쪽 클릭 알림(패널은 D6에서 연결), 호버 색 전환(0.18초, D7의 시간 곡선을 쓰되 이 단계는 바로 바뀌게 두고 D7에서 바꿔도 됨).
-- [ ] **Step 3: 실제 작업표시줄 확인 (Nas와)** — 주·보조 작업표시줄, 앱이 많을 때 형태 단계, 호버.
-- [ ] **Step 4: 검토, 마무리**
+  - 결과(2026-12-20): `LockWidensTheForm`(자물쇠 191/140/61, 경계, 150%), `LockChangeChoosesAgain`(자물쇠가 생기면 작은 단계로, 없어지면 12px 여유). 새 폭·30px·12px 여유는 D2에서 바꾼 테스트(`FreeWidthBoundaries`, `TaskbarHeightLimitsTheForm`, `TaskbarHeightLimitRoundsDown`, `ReturningToABiggerFormNeedsSlack`)가 이미 확인한다. `PlacementInput.Lock`이 없어 컴파일이 깨지는 것을 먼저 확인했다.
+- [x] **Step 2: 구현** — `BarSizes`·`BarPlacement`의 새 값(폭·높이 30px은 D2에서 넣음), 자물쇠 폭 변화 때 다시 배치(`PlacementInput`에 자물쇠, `BarSizes.Width(형태, 자물쇠)`), `BarWindow`의 호버 상태와 왼쪽 클릭 알림(패널은 D6에서 연결), 호버 색 전환(0.18초, D7의 시간 곡선을 쓰되 이 단계는 바로 바뀌게 두고 D7에서 바꿔도 됨).
+  - 결과(2026-12-20): `PlacementInput.Lock`을 넣고 `BarSizes.Width(형태, 자물쇠)`로 고른다. `TaskbarHost.Place`가 `state.Model.Lock`을 넘기므로 자물쇠가 생기거나 없어지면 `SetState`에서 다시 고른다(작은 단계로 갈 때는 여유 없이, 큰 단계로 돌아갈 때는 자물쇠 폭 + 12px).
+  - `BarWindow`: `WM_MOUSEMOVE`에서 `TrackMouseEvent(TME_LEAVE)`를 걸고 `Hover`를 켠다(걸지 못하면 켜지 않음). `WM_MOUSELEAVE`에서 끈다. 숨길 때도 끈다(알리지 않음). `HoverChanged`를 받은 `TaskbarHost`가 그 작업표시줄의 창만 다시 그린다(그림 key에 호버 포함).
+  - 왼쪽 클릭: 이 창에서 누르고 뗐을 때만 `LeftClick`을 알린다(`TaskbarHost.LeftClick`, GuiApp 연결은 D6). 호버 0.18초 전환은 D7, 패널이 열려 있을 때 진하게 두기는 D6에 남겼다.
+  - 확인 도구 `spikes/HostCheck`: 우클릭 메뉴 "5h 100% (자물쇠)"로 자물쇠를 켜고 끄며, 왼쪽 클릭은 기록에 남긴다.
+  - 빌드 경고 없음, 테스트 153개 통과.
+- [x] **Step 3: 실제 작업표시줄 확인 (Nas와)** — 주·보조 작업표시줄, 앱이 많을 때 형태 단계, 호버.
+  - 결과(2026-12-20, 집 PC: Windows 11 라이트, 150%, 작업표시줄 72px 하나): HostCheck로 넓음이 앱 단추와 겹치지 않고 붙었다. 우클릭 "5h 100% (자물쇠)"로 빨강·자물쇠·폭 늘어남과 되돌아감을 Nas가 확인했고, 왼쪽 클릭은 기록에 남았다.
+  - 호버: Nas가 눈으로 구분하지 못해, 커서를 옮겨 캡처로 쟀다. 올리면 바뀌고 벗어나면 돌아온다. 하지만 라이트 위험 상태라 차이가 약 2/255다(6.3 "+0.08"이 밝은 불투명 배경에서는 거의 보이지 않음). Nas 결정: 그대로 둔다(설계서 6.3에 기록).
+  - 앱이 많을 때 형태 단계는 이번 실행에서 기록되지 않아 12.2(실제로 쓰면서 확인)로, 보조 작업표시줄은 이 PC에 없어 회사 PC·실제 사용 때로 넘긴다.
+- [x] **Step 4: 검토, 마무리** (2026-12-20, 집 PC)
+  - 검토: reviewer는 높음·중간 없이 낮음 5건을 냈고, review-checker가 모두 맞다고 판단했다. 정책 위반이나 사용자 statusline·settings.json 손상은 없다.
+  - Nas 결정(2026-12-20, 모두 추천안)과 반영:
+    1. 자물쇠가 생기거나 없어져 다시 배치하는 계산은 12px 여유를 보지 않는다(`PlacementInput.LockChanged`, `TaskbarHost` Slot의 `PreviousLock`). 이전에는 빈 자리 171~182px에서 자물쇠가 없어져도 보통에 머물렀다. 설계서 7.2.2, 테스트 `LockChangeChoosesAgain` 고침.
+    2. `BarWindow`는 `WM_MOUSEMOVE`마다 벗어남 알림을 다시 건다(메뉴가 알림을 가져가 호버가 남는 일 방지). D5 Step 3에 "메뉴를 닫은 뒤 호버가 남지 않는지" 확인을 더했다.
+    3. D6 Step 2에 "패널을 연 미니 창은 열려 있는 동안 호버 색"(6.1)을 더했다.
+    4. `OnHoverChanged` 주석을 실제 예외 처리에 맞게, HostCheck 주석을 실제 메뉴 이름에 맞게 고쳤다.
+    5. 설계서 12.1 BarPlacement에 자물쇠 규칙을 더했다.
+  - 참고: 첫 HostCheck 기록(왼쪽 클릭 9번, 자물쇠 켜기·끄기·켜기)은 호버 확인 실행이 `HostCheck.log`를 덮어써 파일에는 없다. 메인 세션이 첫 실행 직후 읽었다.
+  - 결과: 빌드 경고 없음, 테스트 153개 통과(3번 연속).
 
 ## D4. 위쪽 창 기반과 툴팁
 
@@ -126,7 +144,7 @@
 
 - [ ] **Step 1: 실패하는 테스트** — 메뉴 배치(항목 높이 26, 구분선, 폭은 가장 긴 항목), 키보드 이동(구분선 건너뛰기), 체크 표시.
 - [ ] **Step 2: 구현** — `MenuWindow`로 `TrackPopupMenuEx`를 바꾼다. 항목·순서는 `MenuModel` 그대로다. 메뉴 밖 클릭·Esc로 닫고, "한 번에 하나만" 규칙(6.5)을 지킨다.
-- [ ] **Step 3: 확인 (Nas와)** — 우클릭·두 번째 실행·키보드 조작, 다크·라이트.
+- [ ] **Step 3: 확인 (Nas와)** — 우클릭·두 번째 실행·키보드 조작, 다크·라이트. 메뉴를 열고 닫은 뒤 미니 창 호버가 남지 않는지도 본다(D3 검토).
 - [ ] **Step 4: 검토, 마무리**
 
 ## D6. 패널
@@ -139,6 +157,7 @@
   - "정상"과 "주의 단계"(`warn`)
   - 경로 불일치 줄
 - [ ] **Step 2: 구현** — `PanelModel`(순수 로직), `PanelWindow`(그리기, 왼쪽 클릭 열기·닫기, 바깥 클릭·Esc·창 전환 닫기, 위치, 열려 있는 동안 다시 그리기, 톱니 → 메뉴).
+  - 패널을 연(누른) 미니 창은 패널이 열려 있는 동안 호버 색으로 둔다(6.1, 그림 key에 넣는다, D3에서 넘김).
 - [ ] **Step 3: RenderSheet에 패널 상태별 그림 추가** — 시안 렌더와 나란히 비교한다.
 - [ ] **Step 4: 확인 (Nas와)** — 실제 화면에서 상태별 패널, 주·보조 모니터, 작업표시줄 위치.
 - [ ] **Step 5: 검토, 마무리**
