@@ -14,9 +14,16 @@ namespace UsageBarSpikes
     // D2: 새 미니 창(넓음·보통·좁음) × 8장 상태 × 다크·라이트를 배율마다 한 장씩 그린다(render-100.png 등, 작업표시줄 30px은 render-30px.png).
     // 시안 렌더 폴더를 주면 시안과 같은 값으로 그린 미니 창을 시안 옆에 2배로 놓는다(compare.png).
     // 글자가 칸을 넘는지, 낮은 작업표시줄에서 알약 안에 들어가는지도 잰다(fit.txt, 콘솔).
-    // 화면에 창을 띄우지 않는다. 인자: <출력 폴더> [<시안 렌더 폴더: case_1.png 등이 있는 곳>]
+    // D4: 툴팁 카드(6.4) × 상태 × 다크·라이트를 배율마다 그린다(tooltip-100.png 등). 툴팁 시안 렌더 폴더를 주면
+    // 제목을 뺀 시안(tt-notitle.png)과 같은 바탕(tt-background.png) 위에 그린 우리 카드를 2배로 나란히 놓는다(compare-tooltip.png).
+    // 화면에 창을 띄우지 않는다. 인자: <출력 폴더> [<시안 렌더 폴더: case_1.png 등이 있는 곳>] [<툴팁 시안 렌더 폴더>]
     internal static class RenderSheet
     {
+        private static readonly TimeZoneInfo Kst = TimeZoneInfo.CreateCustomTimeZone("UTC+9", TimeSpan.FromHours(9), "UTC+9", "UTC+9");
+        private static readonly CultureInfo KoTime = new CultureInfo("ko-KR", false);
+        private static readonly CultureInfo EnTime = new CultureInfo("en-US", false);
+        private static readonly Color DarkDesktop = Color.FromArgb(0x12, 0x1C, 0x2D);   // 툴팁 시안 바탕(_2)
+        private static readonly Color LightDesktop = Color.FromArgb(0xDC, 0xE4, 0xEE);
         private const long Now = 1796955210;
         private static readonly Color DarkTaskbar = Color.FromArgb(0x20, 0x20, 0x20);
         private static readonly Color LightTaskbar = Color.FromArgb(0xF3, 0xF3, 0xF3);
@@ -131,6 +138,13 @@ namespace UsageBarSpikes
                 Sheet(rows, scale, BarSizes.MinTaskbarHeightAt(scale), 1, Path.Combine(outDir, name));
             }
             if (mockDir != null) Compare(mockDir, Path.Combine(outDir, "compare.png"));
+            foreach (double scale in new[] { 1.0, 1.25, 1.5, 1.75 })
+            {
+                string name = "tooltip-" + (scale * 100).ToString("0", CultureInfo.InvariantCulture) + ".png";
+                TooltipSheet(scale, scale < 1.2 ? 2 : 1, Path.Combine(outDir, name));
+            }
+            string tooltipMockDir = args.Length > 2 ? args[2] : null;
+            if (tooltipMockDir != null) CompareTooltip(tooltipMockDir, Path.Combine(outDir, "compare-tooltip.png"));
             string fit = Fit();
             File.WriteAllText(Path.Combine(outDir, "fit.txt"), fit, new UTF8Encoding(false));
             Console.Write(fit);
@@ -253,6 +267,137 @@ namespace UsageBarSpikes
                 }
                 sheet.Save(path, ImageFormat.Png);
             }
+        }
+
+        // D4: 툴팁 카드 상태(8장)와 이름. 시각은 한국 시간대로 고정한다(그림이 PC마다 같게).
+        private static List<KeyValuePair<string, TooltipContent>> Tips()
+        {
+            long week = 3 * 86400 + 4 * 3600;
+            UsageSnapshot missing = Snap(68, -1, 59, week, 180);
+            missing.SevenDay = null;
+            var tips = new List<KeyValuePair<string, TooltipContent>>();
+            Action<string, TooltipContent> add = (name, content) => tips.Add(new KeyValuePair<string, TooltipContent>(name, content));
+            add("평소 68/41", UsageFormatter.TooltipFor(Snap(68, 4800, 41, week, 180), ConnectionState.Connected, Now, 80, Lang.Ko, KoTime, Kst));
+            add("위험 86/48", UsageFormatter.TooltipFor(Snap(86, 28 * 60, 48, week, 180), ConnectionState.Connected, Now, 80, Lang.Ko, KoTime, Kst));
+            add("도달 100/100", UsageFormatter.TooltipFor(Snap(100, 4440, 100, week, 180), ConnectionState.Connected, Now, 80, Lang.Ko, KoTime, Kst));
+            add("5h 초기화 + 7d 없음 + 경로 불일치", UsageFormatter.TooltipFor(missing, ConnectionState.PathMismatch, Now, 80, Lang.Ko, KoTime, Kst));
+            add("미연결", UsageFormatter.TooltipFor(null, ConnectionState.NotConnected, Now, 80, Lang.Ko, KoTime, Kst));
+            add("연결됨 · 데이터 없음", UsageFormatter.TooltipFor(null, ConnectionState.Connected, Now, 80, Lang.Ko, KoTime, Kst));
+            add("N/A + 경로 불일치", UsageFormatter.TooltipFor(new UsageSnapshot(), ConnectionState.PathMismatch, Now, 80, Lang.Ko, KoTime, Kst));
+            add("영어 평소", UsageFormatter.TooltipFor(Snap(68, 4800, 41, week, 180), ConnectionState.Connected, Now, 80, Lang.En, EnTime, Kst));
+            add("영어 5h 초기화 + 7d 없음", UsageFormatter.TooltipFor(missing, ConnectionState.Connected, Now, 80, Lang.En, EnTime, Kst));
+            add("영어 N/A", UsageFormatter.TooltipFor(new UsageSnapshot(), ConnectionState.Connected, Now, 80, Lang.En, EnTime, Kst));
+            return tips;
+        }
+
+        // 한 배율의 툴팁 표: 줄마다 상태, 왼쪽 다크·오른쪽 라이트. 카드는 그림자까지 그린다.
+        private static void TooltipSheet(double scale, int zoom, string path)
+        {
+            const int labelWidth = 230;
+            const int pad = 12;
+            List<KeyValuePair<string, TooltipContent>> tips = Tips();
+            int column = 0;
+            var heights = new List<int>();
+            foreach (KeyValuePair<string, TooltipContent> tip in tips)
+            {
+                int rowHeight = 0;
+                foreach (bool light in new[] { false, true })
+                {
+                    Size card = TooltipPainter.Measure(tip.Value, scale);
+                    System.Windows.Forms.Padding margin = PopupPainter.ShadowMargin(PopupStyle.Tooltip(light), scale);
+                    column = Math.Max(column, card.Width + margin.Horizontal);
+                    rowHeight = Math.Max(rowHeight, card.Height + margin.Vertical);
+                }
+                heights.Add(rowHeight);
+            }
+            int width = labelWidth + 2 * (column + pad);
+            int height = 26;
+            foreach (int h in heights) height += h + pad;
+            using (var sheet = new Bitmap(width, height, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(sheet))
+            using (var labelFont = new Font("Malgun Gothic", 11f, FontStyle.Regular, GraphicsUnit.Pixel))
+            {
+                g.Clear(Color.White);
+                g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                g.DrawString("툴팁 카드(6.4), 배율 " + (scale * 100).ToString("0", CultureInfo.InvariantCulture) + "% (왼쪽 다크, 오른쪽 라이트. 바탕은 시험용 바탕화면 색)", labelFont, Brushes.Black, 4, 6);
+                int y = 26;
+                for (int i = 0; i < tips.Count; i++)
+                {
+                    g.DrawString(tips[i].Key, labelFont, Brushes.Black, 4, y + 8);
+                    int x = labelWidth;
+                    foreach (bool light in new[] { false, true })
+                    {
+                        using (var desktop = new SolidBrush(light ? LightDesktop : DarkDesktop))
+                        {
+                            g.FillRectangle(desktop, x, y, column, heights[i]);
+                        }
+                        using (Bitmap card = TooltipPainter.Paint(tips[i].Value, BarTheme.For(light), scale))
+                        {
+                            g.DrawImage(card, new Rectangle(x, y, card.Width, card.Height), 0, 0, card.Width, card.Height, GraphicsUnit.Pixel);
+                        }
+                        x += column + pad;
+                    }
+                    y += heights[i] + pad;
+                }
+                Save(sheet, zoom, path);
+            }
+        }
+
+        // 툴팁 시안(제목 뺀 _2)의 카드 자리(CSS px, headless Edge 측정)와 같은 값으로 그린 우리 카드를 2배로 나란히 놓는다.
+        // 시안의 7일 초기화 `09:00`은 24시간 형식이라 따르지 않고(6.4) `오전 9:00`으로 그린다.
+        private static void CompareTooltip(string mockDir, string path)
+        {
+            string mockFile = Path.Combine(mockDir, "tt-notitle.png");
+            string backgroundFile = Path.Combine(mockDir, "tt-background.png");
+            if (!File.Exists(mockFile) || !File.Exists(backgroundFile)) return;
+            const int zoom = 2;
+            var crop = new Rectangle(0, 40, 270, 230);
+            const float cardX = 18f, cardY = 80.625f;
+            var content = new TooltipContent();
+            content.Rows.Add(Tip(TipRowKind.Limit, true, false, "5시간 한도", "68% (1h20m)"));
+            content.Rows.Add(Tip(TipRowKind.Reset, true, false, "초기화", "오후 3:00"));
+            content.Rows.Add(Tip(TipRowKind.Limit, false, true, "7일 한도", "41% (3d4h)"));
+            content.Rows.Add(Tip(TipRowKind.Reset, false, false, "초기화", "12/18(금) 오전 9:00"));
+            content.Footer.Add("마지막 갱신: 3분 전");
+            using (var mock = new Bitmap(mockFile))
+            using (var background = new Bitmap(backgroundFile))
+            using (var ours = new Bitmap(crop.Width, crop.Height, PixelFormat.Format32bppArgb))
+            using (var sheet = new Bitmap(crop.Width * zoom * 2 + 30, crop.Height * zoom + 30, PixelFormat.Format32bppArgb))
+            {
+                System.Windows.Forms.Padding margin = PopupPainter.ShadowMargin(PopupStyle.TooltipDark, 1.0);
+                using (Graphics og = Graphics.FromImage(ours))
+                using (Bitmap card = TooltipPainter.Paint(content, BarTheme.Dark, 1.0))
+                {
+                    og.DrawImage(background, new Rectangle(0, 0, crop.Width, crop.Height), crop, GraphicsUnit.Pixel);
+                    int x = (int)Math.Round(cardX) - margin.Left - crop.X;
+                    int y = (int)Math.Round(cardY, MidpointRounding.AwayFromZero) - margin.Top - crop.Y;
+                    og.DrawImage(card, new Rectangle(x, y, card.Width, card.Height), 0, 0, card.Width, card.Height, GraphicsUnit.Pixel);
+                }
+                using (Graphics g = Graphics.FromImage(sheet))
+                using (var labelFont = new Font("Malgun Gothic", 12f, FontStyle.Regular, GraphicsUnit.Pixel))
+                {
+                    g.Clear(Color.White);
+                    g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                    g.DrawString("왼쪽: 툴팁 시안 _2(제목 뺌, Edge·웹 글꼴) / 오른쪽: UsageBar(GDI+, 같은 바탕). 2배 확대", labelFont, Brushes.Black, 4, 8);
+                    g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                    g.PixelOffsetMode = PixelOffsetMode.Half;
+                    g.DrawImage(mock, new Rectangle(0, 30, crop.Width * zoom, crop.Height * zoom), crop, GraphicsUnit.Pixel);
+                    g.DrawImage(ours, new Rectangle(crop.Width * zoom + 30, 30, crop.Width * zoom, crop.Height * zoom), 0, 0, crop.Width, crop.Height, GraphicsUnit.Pixel);
+                }
+                sheet.Save(path, ImageFormat.Png);
+            }
+        }
+
+        private static TipRow Tip(TipRowKind kind, bool fiveHour, bool groupStart, string label, string value)
+        {
+            var row = new TipRow();
+            row.Kind = kind;
+            row.FiveHour = fiveHour;
+            row.Level = BarLevel.Normal;
+            row.GroupStart = groupStart;
+            row.Label = label;
+            row.Value = value;
+            return row;
         }
 
         // D2 Step 4: 100%·N/A·남은 시간이 칸에 들어가는지(가로), 낮은 작업표시줄에서 알약 안에 들어가는지(세로)를 배율마다 잰다.

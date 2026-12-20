@@ -6,9 +6,10 @@ namespace UsageBar
     // 메뉴·대화상자 문자열(T7)은 확인 6에서 Nas가 정한 초안이다.
     public sealed class Strings
     {
-        // ── 툴팁(6.4, 8장, C4) ──
+        // ── 툴팁(6.4, 8장, C4, D4) ──
         public string FiveHourLabel;
         public string SevenDayLabel;
+        public string ResetLabel;
         public string NoData;
         public string ResetDone;
         public string LastUpdatedPrefix;
@@ -85,8 +86,9 @@ namespace UsageBar
 
         public static readonly Strings Ko = new Strings
         {
-            FiveHourLabel = "5시간 한도:",
-            SevenDayLabel = "7일 한도: ",   // 설계서 6.4 예시처럼 5시간 줄과 맞추려고 공백 하나를 더 둔다
+            FiveHourLabel = "5시간 한도",
+            SevenDayLabel = "7일 한도",
+            ResetLabel = "초기화",
             NoData = "정보 없음",
             ResetDone = "초기화됨 (다음 응답 때 갱신)",
             LastUpdatedPrefix = "마지막 갱신: ",
@@ -159,8 +161,9 @@ namespace UsageBar
 
         public static readonly Strings En = new Strings
         {
-            FiveHourLabel = "5-hour limit:",
-            SevenDayLabel = "7-day limit:",
+            FiveHourLabel = "5-hour limit",
+            SevenDayLabel = "7-day limit",
+            ResetLabel = "Resets",
             NoData = "no data",
             ResetDone = "reset (updates on next response)",
             LastUpdatedPrefix = "Last updated: ",

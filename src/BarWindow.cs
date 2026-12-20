@@ -1,14 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace UsageBar
 {
     internal delegate bool OwnerMessageHandler(ref Message m);
 
-    // 툴팁·메뉴·대화상자의 주인이 되는 보이지 않는 최상위 창. 다른 프로세스(탐색기) 창을 주인으로 쓰지 않는다(13장 10).
+    // 툴팁(위쪽 창)·메뉴·대화상자의 주인이 되는 보이지 않는 최상위 창. 다른 프로세스(탐색기) 창을 주인으로 쓰지 않는다(13장 10).
     // 방송 메시지(TaskbarCreated, WM_DISPLAYCHANGE, WM_SETTINGCHANGE)도 여기서 받는다. 메시지 전용 창은 방송을 받지 못한다(7.3).
     internal sealed class OwnerWindow : NativeWindow, IDisposable
     {
@@ -54,21 +53,18 @@ namespace UsageBar
         public event Action<BarWindow> RightClick;
         public event Action<BarWindow> LeftClick;      // 6.1: 패널 열기·닫기(패널은 D6에서 연결)
         public event Action<BarWindow> HoverChanged;   // 6.1·6.3: 마우스가 올라오거나 벗어남. 받는 쪽이 다시 그린다
+        public event Action<BarWindow> Pressed;        // 6.4: 왼쪽·오른쪽 단추를 누름(툴팁을 닫는다)
 
-        private readonly OwnerWindow owner;
         private readonly bool attached;
-        private IntPtr tooltip;
-        private string tooltipText;
         private string paintKey;
         private PxRect shown;
         private bool visible;
         private bool hover;
         private bool pressed;   // 이 창에서 왼쪽 단추를 눌렀다(다른 곳에서 눌러 끌고 와 뗀 것은 클릭이 아니다)
 
-        public BarWindow(IntPtr taskbar, OwnerWindow owner, bool forceOverlay)
+        public BarWindow(IntPtr taskbar, bool forceOverlay)
         {
             Taskbar = taskbar;
-            this.owner = owner;
             var cp = new CreateParams();
             cp.Caption = "UsageBar";
             cp.Style = unchecked((int)Native.WS_POPUP);
@@ -77,7 +73,6 @@ namespace UsageBar
             cp.ExStyle = (int)(Native.WS_EX_LAYERED | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOPARENTNOTIFY | Native.WS_EX_NOACTIVATE);
             CreateHandle(cp);
             attached = !forceOverlay && TryAttach();
-            CreateTooltip();
         }
 
         // 자식 창 방식이면 true. 겹침 방식이면 false(전체 화면·자동 숨김 판단은 TaskbarHost가 한다, 7.1 2).
@@ -89,6 +84,12 @@ namespace UsageBar
         public bool Visible
         {
             get { return visible; }
+        }
+
+        // 보이는 동안의 사각형(화면 좌표). 툴팁 자리를 잡을 때 쓴다(6.4).
+        public PxRect Bounds
+        {
+            get { return visible ? shown : new PxRect(); }
         }
 
         // 마우스가 창 위에 있다(6.3 호버). 창 전체가 알파 1 이상이라 알약 밖(위아래)도 창 안이다(6.1).
@@ -155,38 +156,6 @@ namespace UsageBar
             Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         }
 
-        public void SetTooltip(string text)
-        {
-            text = text ?? "";
-            if (tooltip == IntPtr.Zero || text == tooltipText) return;
-            Native.TOOLINFO info = ToolInfo(text);
-            Native.SendToolInfo(tooltip, Native.TTM_UPDATETIPTEXTW, IntPtr.Zero, ref info);
-            tooltipText = text;
-        }
-
-        // 6.4 툴팁. 주인은 우리 주인 창이다(13장 10). 여러 줄(\r\n)을 쓰려면 최대 폭을 정해야 한다.
-        private void CreateTooltip()
-        {
-            tooltip = Native.CreateWindowEx(Native.WS_EX_TOPMOST, "tooltips_class32", null, Native.WS_POPUP | Native.TTS_ALWAYSTIP | Native.TTS_NOPREFIX,
-                0, 0, 0, 0, owner.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-            if (tooltip == IntPtr.Zero) return;
-            Native.SendMessage(tooltip, Native.TTM_SETMAXTIPWIDTH, IntPtr.Zero, new IntPtr(4000));
-            Native.TOOLINFO info = ToolInfo("");
-            Native.SendToolInfo(tooltip, Native.TTM_ADDTOOLW, IntPtr.Zero, ref info);
-            tooltipText = "";
-        }
-
-        private Native.TOOLINFO ToolInfo(string text)
-        {
-            var info = new Native.TOOLINFO();
-            info.cbSize = Marshal.SizeOf(typeof(Native.TOOLINFO));
-            info.uFlags = Native.TTF_IDISHWND | Native.TTF_SUBCLASS;
-            info.hwnd = Handle;
-            info.uId = Handle;
-            info.lpszText = text;
-            return info;
-        }
-
         protected override void WndProc(ref Message m)
         {
             switch (m.Msg)
@@ -206,11 +175,15 @@ namespace UsageBar
                     break;
                 case Native.WM_LBUTTONDOWN:
                     pressed = true;
+                    if (Pressed != null) Pressed(this);
                     return;
                 case Native.WM_LBUTTONUP:
                     if (pressed && LeftClick != null) LeftClick(this);
                     pressed = false;
                     return;
+                case Native.WM_RBUTTONDOWN:
+                    if (Pressed != null) Pressed(this);
+                    break;
                 case Native.WM_RBUTTONUP:
                     if (RightClick != null) RightClick(this);
                     return;
@@ -230,11 +203,6 @@ namespace UsageBar
         // 탐색기가 다시 시작되면 부모와 함께 이 창도 이미 없어졌을 수 있다(Handle이 0).
         public void Dispose()
         {
-            if (tooltip != IntPtr.Zero)
-            {
-                Native.DestroyWindow(tooltip);
-                tooltip = IntPtr.Zero;
-            }
             if (Handle != IntPtr.Zero) DestroyHandle();
         }
     }

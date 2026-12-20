@@ -496,13 +496,13 @@ namespace UsageBar
             lang = Localization.Resolve(config.Language, CultureInfo.CurrentUICulture);
         }
 
-        // 그릴 값과 툴팁을 만들어 모든 작업표시줄에 넘긴다(7.4 2). 툴팁 시각은 OS 지역 설정·로컬 시간대(6.4).
+        // 그릴 값과 툴팁 카드 내용을 만들어 모든 작업표시줄에 넘긴다(7.4 2). 툴팁 시각은 OS 지역 설정·로컬 시간대(6.4).
         private void Render()
         {
             if (disposed) return;
             long now = UnixTime.Now();
             BarModel model = BarModel.From(snapshot, now, config.Danger, config.StaleMinutes);
-            string tooltip = UsageFormatter.Tooltip(snapshot, connection, now, lang, CultureInfo.CurrentCulture, TimeZoneInfo.Local);
+            TooltipContent tooltip = UsageFormatter.TooltipFor(snapshot, connection, now, config.Danger, lang, CultureInfo.CurrentCulture, TimeZoneInfo.Local);
             host.SetState(new BarState(model, BarTheme.For(light), tooltip, config.OffsetX));
         }
 

@@ -31,6 +31,51 @@ namespace UsageBar
         }
     }
 
+    public enum TipRowKind { Limit, Reset, Message }
+
+    // 6.4 툴팁 카드의 한 줄. 한도 줄·초기화 줄은 이름과 값, 문구 줄은 Label에 문구 전체를 둔다.
+    public sealed class TipRow
+    {
+        public TipRowKind Kind;
+        public bool FiveHour;      // 한도 줄·초기화 줄: 5시간이면 true(이름 색)
+        public BarLevel Level;     // 한도 줄: 이름 색을 정하는 단계(값 없음·추정값은 회색, 6.3)
+        public bool ValueMuted;    // 한도 줄: "정보 없음"·"초기화됨 …"은 흐림 색
+        public bool GroupStart;    // 7일 묶음의 첫 줄: 위에 2px를 더한다
+        public string Label;
+        public string Value;
+    }
+
+    // 6.4 툴팁 카드 내용. 구분선 위 줄(Rows)과 아래 줄(Footer). Footer가 비면 구분선도 없다(8장).
+    public sealed class TooltipContent
+    {
+        public readonly List<TipRow> Rows = new List<TipRow>();
+        public readonly List<string> Footer = new List<string>();
+
+        internal void AddMessage(string text)
+        {
+            var row = new TipRow();
+            row.Kind = TipRowKind.Message;
+            row.Label = text;
+            Rows.Add(row);
+        }
+
+        // 같으면 그림이 같다(다시 그리지 않음).
+        public string Key
+        {
+            get
+            {
+                var parts = new List<string>();
+                foreach (TipRow row in Rows)
+                {
+                    parts.Add(row.Kind + ";" + row.FiveHour + ";" + row.Level + ";" + row.ValueMuted + ";" + row.GroupStart + ";" + row.Label + ";" + row.Value);
+                }
+                parts.Add("|");
+                parts.AddRange(Footer);
+                return string.Join("\n", parts);
+            }
+        }
+    }
+
     // 브리지(--statusline)에서도 쓰므로 WinForms·Drawing 형식을 쓰지 않는다(4.3).
     public static class UsageFormatter
     {
@@ -122,40 +167,59 @@ namespace UsageBar
             return "5h " + five.PercentText + " · 7d " + seven.PercentText;
         }
 
-        // 6.4 툴팁과 8장 상태별 문구
-        public static string Tooltip(UsageSnapshot snapshot, ConnectionState connection, long now, Lang lang, CultureInfo timeCulture, TimeZoneInfo zone)
+        // 6.4 툴팁 카드 내용(8장 상태별 문구, D4 결정). 시각은 OS 지역 설정의 짧은 시간 형식과 로컬 시간대다.
+        public static TooltipContent TooltipFor(UsageSnapshot snapshot, ConnectionState connection, long now, int danger, Lang lang, CultureInfo timeCulture, TimeZoneInfo zone)
         {
             Strings t = Strings.For(lang);
-            var lines = new List<string>();
-            // 경로 불일치면 응답을 받아도 갱신되지 않으므로 "연결됨 — 응답을 받으면 표시" 줄은 빼고 "다시 연결 필요"만 둔다(8장, C4 검토).
+            var content = new TooltipContent();
+            bool mismatch = connection == ConnectionState.PathMismatch;
             if (snapshot == null)
             {
-                if (connection == ConnectionState.NotConnected) lines.Add(t.TipNotConnected);
-                else if (connection == ConnectionState.Connected) lines.Add(t.TipConnectedNoData);
+                // 경로 불일치면 응답을 받아도 갱신되지 않으므로 "연결됨 — 응답을 받으면 표시" 줄은 빼고 "다시 연결 필요"만 둔다(8장, C4 검토).
+                if (mismatch) content.AddMessage(t.TipReconnect);
+                else content.AddMessage(connection == ConnectionState.NotConnected ? t.TipNotConnected : t.TipConnectedNoData);
+                return content;
             }
-            else if (!snapshot.Available) lines.Add(t.TipNotAvailable);
-            else
+            if (!snapshot.Available)
             {
-                lines.Add(WindowLine(t, lang, true, snapshot.FiveHour, now, timeCulture, zone));
-                lines.Add(WindowLine(t, lang, false, snapshot.SevenDay, now, timeCulture, zone));
-                lines.Add(t.LastUpdatedPrefix + Ago(lang, now - snapshot.UpdatedAt));
+                content.AddMessage(t.TipNotAvailable);
+                if (mismatch) content.AddMessage(t.TipReconnect);   // 구분선이 없는 카드에서는 문구 줄과 같은 모양(6.4)
+                return content;
             }
-            if (connection == ConnectionState.PathMismatch) lines.Add(t.TipReconnect);
-            return string.Join("\r\n", lines);
+            AddLimit(content, t, lang, true, snapshot, snapshot.FiveHour, now, danger, timeCulture, zone);
+            AddLimit(content, t, lang, false, snapshot, snapshot.SevenDay, now, danger, timeCulture, zone);
+            content.Footer.Add(t.LastUpdatedPrefix + Ago(lang, now - snapshot.UpdatedAt));
+            if (mismatch) content.Footer.Add(t.TipReconnect);
+            return content;
         }
 
-        private static string WindowLine(Strings t, Lang lang, bool fiveHour, LimitWindow window, long now, CultureInfo timeCulture, TimeZoneInfo zone)
+        // 한도 줄과 초기화 줄. 값 없음·추정값은 한도 줄에 흐림 문구만 두고 초기화 줄은 뺀다(6.4 D4 결정).
+        private static void AddLimit(TooltipContent content, Strings t, Lang lang, bool fiveHour, UsageSnapshot snapshot, LimitWindow window, long now, int danger, CultureInfo timeCulture, TimeZoneInfo zone)
         {
-            string label = fiveHour ? t.FiveHourLabel : t.SevenDayLabel;
-            if (window == null) return label + " " + t.NoData;
-            if (IsExpired(window, now)) return label + " " + t.ResetDone;
+            WindowView view = View(fiveHour ? "5h" : "7d", snapshot, window, now, danger);
+            var row = new TipRow();
+            row.Kind = TipRowKind.Limit;
+            row.FiveHour = fiveHour;
+            row.GroupStart = !fiveHour;
+            row.Level = view.Level;
+            row.Label = fiveHour ? t.FiveHourLabel : t.SevenDayLabel;
+            content.Rows.Add(row);
+            if (view.Status != WindowStatus.Normal)
+            {
+                row.Value = view.Status == WindowStatus.Expired ? t.ResetDone : t.NoData;
+                row.ValueMuted = true;
+                return;
+            }
+            row.Value = view.PercentText + " (" + view.Remaining + ")";   // 짧은 칸 표기(6.2, 결정 14)
             DateTime local = TimeZoneInfo.ConvertTimeFromUtc(UnixTime.ToUtc(window.ResetsAt), zone);
             string time = local.ToString(timeCulture.DateTimeFormat.ShortTimePattern, timeCulture);
-            string when = fiveHour ? time : DatePart(lang, local) + " " + time;
-            string percent = DisplayPercent(window.UsedPercentage).ToString(CultureInfo.InvariantCulture) + "%";
-            string until = Until(lang, window.ResetsAt - now);
-            if (lang == Lang.Ko) return label + " " + percent + " · " + when + " 초기화 (" + until + ")";
-            return label + " " + percent + " · resets " + when + " (" + until + ")";
+            var reset = new TipRow();
+            reset.Kind = TipRowKind.Reset;
+            reset.FiveHour = fiveHour;
+            reset.Level = view.Level;
+            reset.Label = t.ResetLabel;
+            reset.Value = fiveHour ? time : DatePart(lang, local) + " " + time;
+            content.Rows.Add(reset);
         }
 
         // 6.4: 한국어 M/d(요일), 영어 ddd M/d
@@ -166,8 +230,8 @@ namespace UsageBar
             return EnNames.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek) + " " + monthDay;
         }
 
-        // 툴팁의 남은 시간. 6.2와 같이 내림하고 0인 뒤 단위는 생략한다(결정 5).
-        private static string Until(Lang lang, long seconds)
+        // 문장 속 남은 시간(패널 경고 띠, 6.4·6.7). 6.2와 같이 내림하고 0인 뒤 단위는 생략한다(결정 5).
+        public static string RemainingSentence(Lang lang, long seconds)
         {
             if (seconds < 60) return lang == Lang.Ko ? "1분 안에" : "in <1m";
             long d = seconds / 86400, h = seconds % 86400 / 3600, m = seconds % 3600 / 60;

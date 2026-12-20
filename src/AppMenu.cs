@@ -301,6 +301,17 @@ namespace UsageBar
     {
         private bool menuBusy;
 
+        // 메뉴·대화상자가 떠 있다. 떠 있는 동안 툴팁을 띄우지 않는다(6.4, D4 결정).
+        private bool MenuBusy
+        {
+            get { return menuBusy; }
+            set
+            {
+                menuBusy = value;
+                host.TooltipBlocked = value;
+            }
+        }
+
         partial void ShowAppMenu(ref bool shown)
         {
             shown = true;
@@ -315,7 +326,7 @@ namespace UsageBar
 
         private async void ShowMenuAsync()
         {
-            menuBusy = true;   // 메뉴가 열린 동안 온 두 번째 실행 알림이 메뉴를 또 띄우지 않게 먼저 세운다
+            MenuBusy = true;   // 메뉴가 열린 동안 온 두 번째 실행 알림이 메뉴를 또 띄우지 않게 먼저 세운다
             try
             {
                 Strings t = Strings.For(lang);
@@ -334,7 +345,7 @@ namespace UsageBar
             }
             finally
             {
-                menuBusy = false;
+                MenuBusy = false;
             }
         }
 
@@ -559,7 +570,7 @@ namespace UsageBar
         private async void FirstRunAsync()
         {
             if (menuBusy || disposed) return;
-            menuBusy = true;
+            MenuBusy = true;
             try
             {
                 Strings t = Strings.For(lang);
@@ -575,7 +586,7 @@ namespace UsageBar
             }
             finally
             {
-                menuBusy = false;
+                MenuBusy = false;
             }
         }
     }

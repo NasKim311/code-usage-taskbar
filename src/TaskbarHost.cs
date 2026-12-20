@@ -45,15 +45,15 @@ namespace UsageBar
         }
     }
 
-    // 미니 창에 그릴 값. 모든 작업표시줄의 창이 같은 값을 그린다(7.4 2).
+    // 미니 창에 그릴 값과 툴팁 카드 내용(6.4). 모든 작업표시줄의 창이 같은 값을 그린다(7.4 2).
     internal sealed class BarState
     {
         public readonly BarModel Model;
         public readonly BarTheme Theme;
-        public readonly string Tooltip;
+        public readonly TooltipContent Tooltip;
         public readonly int OffsetX;   // config offsetX(9장)
 
-        public BarState(BarModel model, BarTheme theme, string tooltip, int offsetX)
+        public BarState(BarModel model, BarTheme theme, TooltipContent tooltip, int offsetX)
         {
             Model = model;
             Theme = theme;
@@ -90,9 +90,9 @@ namespace UsageBar
         public event Action<BarWindow> LeftClick;   // 6.1: 패널 열기·닫기(D6에서 GuiApp이 받는다)
         public event Action<string> Traced;   // 확인용 기록(HostCheck). 창 제목·경로는 넣지 않는다
 
-        private readonly OwnerWindow owner;
         private readonly bool forceOverlay;
         private readonly Dictionary<IntPtr, Slot> slots = new Dictionary<IntPtr, Slot>();
+        private readonly TooltipCard tooltip;   // 6.4: 작업표시줄이 여럿이어도 마우스는 하나라 툴팁도 하나다
         private readonly Timer checkTimer = new Timer();
         private readonly Timer eventTimer = new Timer();
         private readonly Native.WinEventProc winEventProc;   // 대리자를 필드에 둬 GC가 거두지 않게 한다
@@ -112,8 +112,8 @@ namespace UsageBar
 
         public TaskbarHost(OwnerWindow owner, bool forceOverlay)
         {
-            this.owner = owner;
             this.forceOverlay = forceOverlay;
+            tooltip = new TooltipCard(owner, LocateTooltip);
             taskbarCreated = Native.RegisterWindowMessage("TaskbarCreated");
             owner.AddHandler(OnOwnerMessage);
             checkTimer.Interval = CheckIntervalMs;
@@ -147,6 +147,13 @@ namespace UsageBar
         {
             state = newState;
             foreach (Slot slot in slots.Values) Place(slot);
+        }
+
+        // 메뉴·대화상자·패널이 떠 있는 동안 툴팁을 띄우지 않는다(6.4, D4 결정). 켜면 떠 있는 툴팁도 닫는다.
+        public bool TooltipBlocked
+        {
+            get { return tooltip.Blocked; }
+            set { tooltip.Blocked = value; }
         }
 
         // 테마가 바뀌면 작업표시줄 모양도 바뀔 수 있어 다시 읽는다(7.2.3).
@@ -194,6 +201,7 @@ namespace UsageBar
             {
                 Slot old = slots[taskbar];
                 if (found.Contains(taskbar) && Native.IsWindow(taskbar) && old.Window.Handle != IntPtr.Zero) continue;
+                tooltip.Forget(old.Window);
                 old.Window.Dispose();
                 slots.Remove(taskbar);
             }
@@ -205,7 +213,7 @@ namespace UsageBar
                 slot.Primary = Native.ClassName(taskbar) == "Shell_TrayWnd";
                 try
                 {
-                    slot.Window = new BarWindow(taskbar, owner, forceOverlay);
+                    slot.Window = new BarWindow(taskbar, forceOverlay);
                 }
                 catch (Exception ex)
                 {
@@ -218,6 +226,7 @@ namespace UsageBar
                 slot.Window.RightClick += OnRightClick;
                 slot.Window.LeftClick += OnLeftClick;
                 slot.Window.HoverChanged += OnHoverChanged;
+                slot.Window.Pressed += OnPressed;
                 slots.Add(taskbar, slot);
                 RescanNewLater(slot);
             }
@@ -256,11 +265,38 @@ namespace UsageBar
         }
 
         // 6.3 호버: 마우스가 올라오거나 벗어난 그 작업표시줄의 창만 다시 그린다(그림 key에 호버가 들어 있다).
-        // 창 메시지 처리 안에서 불린다. 그리기 예외는 Place가 삼키고, 나머지는 Check·SetState와 같이 Application.ThreadException이 기록한다.
+        // 6.4 툴팁: 올라오면 지연 뒤에 띄우고, 벗어나면 닫는다.
+        // 창 메시지 처리 안에서 불린다. 그리기 예외는 Place·TooltipCard가 삼키고, 나머지는 Check·SetState와 같이 Application.ThreadException이 기록한다.
         private void OnHoverChanged(BarWindow window)
         {
             Slot slot;
-            if (!disposed && slots.TryGetValue(window.Taskbar, out slot) && slot.Window == window) Place(slot);
+            if (disposed || !slots.TryGetValue(window.Taskbar, out slot) || slot.Window != window) return;
+            // 벗어날 때는 툴팁을 먼저 닫아, Place 끝의 Refresh가 닫을 툴팁을 다시 맞추지 않게 한다.
+            if (!window.Hover) tooltip.Leave(window);
+            Place(slot);
+            if (window.Hover) tooltip.Enter(window);
+        }
+
+        // 6.4: 미니 창을 누르면 툴팁을 닫는다.
+        private void OnPressed(BarWindow window)
+        {
+            if (!disposed) tooltip.Press(window);
+        }
+
+        // 6.4 툴팁 자리와 내용. 그 미니 창이 보이지 않거나 그릴 값이 없으면 null(띄우지 않음).
+        private TipTarget LocateTooltip(BarWindow window)
+        {
+            Slot slot;
+            if (disposed || state == null || !slots.TryGetValue(window.Taskbar, out slot) || slot.Window != window || !window.Visible) return null;
+            var target = new TipTarget();
+            target.Content = state.Tooltip;
+            target.Theme = state.Theme;
+            target.Scale = slot.Dpi / 96.0;
+            target.Anchor = window.Bounds;
+            target.Taskbar = slot.Rect;
+            target.Monitor = Native.MonitorRect(slot.Taskbar);
+            target.Work = Native.WorkArea(slot.Taskbar);
+            return target;
         }
 
         // 7.2.3 2초 점검: 싼 값만 비교하고 바뀌었을 때만 다시 읽는다. 7.3: 부모가 사라졌으면 다시 붙인다.
@@ -428,6 +464,7 @@ namespace UsageBar
             if (placement.Form == BarForm.Hidden || (!slot.Window.Attached && OverlayHidden(slot)))
             {
                 slot.Window.Hide();
+                tooltip.Forget(slot.Window);
                 return;
             }
             BarForm form = placement.Form;
@@ -441,7 +478,6 @@ namespace UsageBar
             {
                 // 호버는 바로 바뀐다. 0.18초 전환(6.8)은 D7에서 넣는다. 패널이 열려 있을 때 진하게 두는 것(6.1)은 D6에서 넣는다.
                 slot.Window.Show(window, key, () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height, hover));
-                slot.Window.SetTooltip(state.Tooltip);
                 paintFailing[i] = false;
             }
             catch (Exception ex)
@@ -451,7 +487,10 @@ namespace UsageBar
                 if (!paintFailing[i]) ErrorLog.Write("Taskbar.Paint", ex);
                 paintFailing[i] = true;
                 slot.Window.Hide();
+                tooltip.Forget(slot.Window);
+                return;
             }
+            tooltip.Refresh(slot.Window);   // 6.4: 떠 있으면 새 자리·값으로 다시 맞춘다
         }
 
         // 7.1 2: 겹침 방식은 그 모니터를 전부 덮는 전경 창(제목 표시줄이 있는 최대화 창 제외)이 있거나,
@@ -513,6 +552,7 @@ namespace UsageBar
             eventTimer.Dispose();
             if (objectHook != IntPtr.Zero) Native.UnhookWinEvent(objectHook);
             if (foregroundHook != IntPtr.Zero) Native.UnhookWinEvent(foregroundHook);
+            tooltip.Dispose();
             foreach (Slot slot in slots.Values) slot.Window.Dispose();
             slots.Clear();
         }

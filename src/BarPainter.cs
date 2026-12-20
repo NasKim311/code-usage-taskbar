@@ -214,7 +214,7 @@ namespace UsageBar
         }
 
         // CSS rgba의 알파(0~1)를 0~255로 바꾼다(0.5는 올림).
-        private static Color Alpha(double alpha, int rgb)
+        internal static Color Alpha(double alpha, int rgb)
         {
             int a = (int)Math.Round(alpha * 255, MidpointRounding.AwayFromZero);
             return Color.FromArgb(a, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
@@ -653,24 +653,24 @@ namespace UsageBar
         }
 
         // 1px 선(테두리·구분선)은 배율을 곱해 내린다(최소 1px). 선이 번지지 않게 한다.
-        private static float Line(double scale)
+        internal static float Line(double scale)
         {
             return Math.Max(1, (int)Math.Floor(scale));
         }
 
-        private static int Round(float value)
+        internal static int Round(float value)
         {
             return (int)Math.Round(value, MidpointRounding.AwayFromZero);
         }
 
         // 글꼴 하나의 칸(ascent + descent)과 ascent(px).
-        private static float Cell(Font font)
+        internal static float Cell(Font font)
         {
             FontFamily family = font.FontFamily;
             return font.Size * (family.GetCellAscent(font.Style) + family.GetCellDescent(font.Style)) / family.GetEmHeight(font.Style);
         }
 
-        private static float Ascent(Font font)
+        internal static float Ascent(Font font)
         {
             FontFamily family = font.FontFamily;
             return font.Size * family.GetCellAscent(font.Style) / family.GetEmHeight(font.Style);
@@ -683,7 +683,7 @@ namespace UsageBar
             return format;
         }
 
-        private static float Measure(Graphics g, string text, Font font)
+        internal static float Measure(Graphics g, string text, Font font)
         {
             if (string.IsNullOrEmpty(text)) return 0;
             using (StringFormat format = Format())
@@ -693,7 +693,7 @@ namespace UsageBar
         }
 
         // 기준선에 맞춰 그린다(넓음의 윗줄). 그린 폭을 돌려준다.
-        private static float DrawAtBaseline(Graphics g, string text, Font font, Color color, float x, float baseline)
+        internal static float DrawAtBaseline(Graphics g, string text, Font font, Color color, float x, float baseline)
         {
             return Draw(g, text, font, color, x, baseline - Ascent(font));
         }
@@ -715,7 +715,7 @@ namespace UsageBar
             }
         }
 
-        private static void FillRect(Graphics g, Color color, Rectangle rect)
+        internal static void FillRect(Graphics g, Color color, Rectangle rect)
         {
             using (var brush = new SolidBrush(color))
             {
@@ -724,7 +724,7 @@ namespace UsageBar
         }
 
         // path를 칠하고 버린다.
-        private static void FillPath(Graphics g, Color color, GraphicsPath path)
+        internal static void FillPath(Graphics g, Color color, GraphicsPath path)
         {
             using (path)
             using (var brush = new SolidBrush(color))
@@ -733,7 +733,7 @@ namespace UsageBar
             }
         }
 
-        private static GraphicsPath Rounded(RectangleF rect, float radius)
+        internal static GraphicsPath Rounded(RectangleF rect, float radius)
         {
             var path = new GraphicsPath();
             radius = Math.Min(radius, Math.Min(rect.Width, rect.Height) / 2f);

@@ -46,7 +46,7 @@ namespace UsageBar
             return tray.Left;
         }
 
-        // ── T4: 미니 창(레이어드 창, 자식 창 붙이기, 툴팁, 메뉴) ──
+        // ── T4: 미니 창(레이어드 창, 자식 창 붙이기, 메뉴). D4에서 위쪽 창(툴팁) 선언을 더했다 ──
 
         public const int GWL_STYLE = -16;
         public const int GWL_EXSTYLE = -20;
@@ -55,6 +55,7 @@ namespace UsageBar
         public const uint WS_CLIPSIBLINGS = 0x04000000;
         public const uint WS_EX_NOPARENTNOTIFY = 0x00000004;
         public const uint WS_EX_TOPMOST = 0x00000008;
+        public const uint WS_EX_TRANSPARENT = 0x00000020;
         public const uint WS_EX_TOOLWINDOW = 0x00000080;
         public const uint WS_EX_LAYERED = 0x00080000;
         public const uint WS_EX_NOACTIVATE = 0x08000000;
@@ -65,23 +66,18 @@ namespace UsageBar
         public static readonly IntPtr HWND_TOP = IntPtr.Zero;
         public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         public const int SW_HIDE = 0;
+        public const int SW_SHOWNOACTIVATE = 4;
         public const int WM_NULL = 0x0000;
         public const int WM_MOUSEACTIVATE = 0x0021;
         public const int MA_NOACTIVATE = 3;
         public const int WM_CONTEXTMENU = 0x007B;
+        public const int WM_RBUTTONDOWN = 0x0204;
         public const int WM_RBUTTONUP = 0x0205;
         public const int WM_MOUSEMOVE = 0x0200;
         public const int WM_LBUTTONDOWN = 0x0201;
         public const int WM_LBUTTONUP = 0x0202;
         public const int WM_MOUSELEAVE = 0x02A3;
         public const uint TME_LEAVE = 0x00000002;
-        public const uint TTS_ALWAYSTIP = 0x01;
-        public const uint TTS_NOPREFIX = 0x02;
-        public const uint TTF_IDISHWND = 0x0001;
-        public const uint TTF_SUBCLASS = 0x0010;
-        public const uint TTM_SETMAXTIPWIDTH = 0x0418;
-        public const uint TTM_ADDTOOLW = 0x0432;
-        public const uint TTM_UPDATETIPTEXTW = 0x0439;
         public const uint MF_STRING = 0x0000;
         public const uint MF_CHECKED = 0x0008;
         public const uint MF_SEPARATOR = 0x0800;
@@ -116,20 +112,6 @@ namespace UsageBar
         {
             public int dwSize;
             public uint dwICC;
-        }
-
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        public struct TOOLINFO
-        {
-            public int cbSize;
-            public uint uFlags;
-            public IntPtr hwnd;
-            public IntPtr uId;
-            public RECT rect;
-            public IntPtr hinst;
-            [MarshalAs(UnmanagedType.LPWStr)] public string lpszText;
-            public IntPtr lParam;
-            public IntPtr lpReserved;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -190,6 +172,11 @@ namespace UsageBar
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, IntPtr pptDst, ref SIZE size, IntPtr hdcSrc, ref POINT pptSrc, uint key, ref BLENDFUNCTION blend, uint flags);
 
+        // 위쪽 창(D4): 자리(pptDst)도 함께 바꾼다.
+        [DllImport("user32.dll", EntryPoint = "UpdateLayeredWindow")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool UpdateLayeredWindowAt(IntPtr hwnd, IntPtr hdcDst, ref POINT pptDst, ref SIZE size, IntPtr hdcSrc, ref POINT pptSrc, uint key, ref BLENDFUNCTION blend, uint flags);
+
         [DllImport("user32.dll")]
         public static extern IntPtr GetDC(IntPtr hwnd);
 
@@ -215,9 +202,6 @@ namespace UsageBar
 
         [DllImport("user32.dll", EntryPoint = "SendMessageW")]
         public static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
-        public static extern IntPtr SendToolInfo(IntPtr hwnd, uint msg, IntPtr wParam, ref TOOLINFO info);
 
         [DllImport("user32.dll", EntryPoint = "PostMessageW")]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -249,17 +233,32 @@ namespace UsageBar
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool InitCommonControlsEx(ref INITCOMMONCONTROLSEX icc);
 
-        // 툴팁 컨트롤을 쓰기 전에 한 번 부른다(공용 컨트롤 v6, app.manifest).
+        // 공용 컨트롤 v6(app.manifest) 창 클래스를 등록한다. 대화상자(TaskDialog)를 띄우기 전에 한 번 부른다.
+        // T4에서는 Windows 기본 툴팁도 썼으나, D4에서 직접 그린 툴팁(6.4)으로 바꿨다.
         public static void InitCommonControls()
         {
             var icc = new INITCOMMONCONTROLSEX();
             icc.dwSize = Marshal.SizeOf(typeof(INITCOMMONCONTROLSEX));
-            icc.dwICC = 0x000000FF;   // ICC_WIN95_CLASSES(툴팁 포함)
+            icc.dwICC = 0x000000FF;   // ICC_WIN95_CLASSES
             InitCommonControlsEx(ref icc);
         }
 
         // 32bpp ARGB 비트맵을 픽셀 단위 알파로 레이어드 창에 올린다(6.1). 위치는 바꾸지 않고 크기는 비트맵에 맞춘다.
         public static bool UpdateLayered(IntPtr hwnd, System.Drawing.Bitmap bitmap)
+        {
+            return UpdateLayered(hwnd, bitmap, null);
+        }
+
+        // 위쪽 창(D4): 비트맵을 올리면서 창 왼쪽 위를 화면 (x, y)로 옮긴다. 크기는 비트맵에 맞춘다.
+        public static bool UpdateLayeredAt(IntPtr hwnd, System.Drawing.Bitmap bitmap, int x, int y)
+        {
+            var destination = new POINT();
+            destination.X = x;
+            destination.Y = y;
+            return UpdateLayered(hwnd, bitmap, destination);
+        }
+
+        private static bool UpdateLayered(IntPtr hwnd, System.Drawing.Bitmap bitmap, POINT? destination)
         {
             // GetHbitmap만 예외를 낼 수 있으므로 DC보다 먼저 얻어, 예외가 나도 풀 자원이 없게 한다.
             IntPtr hBitmap = bitmap.GetHbitmap(System.Drawing.Color.FromArgb(0));
@@ -276,7 +275,9 @@ namespace UsageBar
                 blend.BlendOp = 0;                // AC_SRC_OVER
                 blend.SourceConstantAlpha = 255;
                 blend.AlphaFormat = 1;            // AC_SRC_ALPHA
-                return UpdateLayeredWindow(hwnd, screen, IntPtr.Zero, ref size, memory, ref source, 0, ref blend, 2 /* ULW_ALPHA */);
+                if (!destination.HasValue) return UpdateLayeredWindow(hwnd, screen, IntPtr.Zero, ref size, memory, ref source, 0, ref blend, 2 /* ULW_ALPHA */);
+                POINT point = destination.Value;
+                return UpdateLayeredWindowAt(hwnd, screen, ref point, ref size, memory, ref source, 0, ref blend, 2 /* ULW_ALPHA */);
             }
             finally
             {
@@ -441,6 +442,16 @@ namespace UsageBar
             if (GetAncestor(hwnd, GA_ROOT) != hwnd) return false;
             uint exStyle = unchecked((uint)GetWindowLong(hwnd, GWL_EXSTYLE));
             return WindowRules.IsAppWindow(exStyle, GetWindow(hwnd, GW_OWNER) != IntPtr.Zero);
+        }
+
+        // 창이 있는 모니터의 작업 영역(작업표시줄을 뺀 사각형, 화면 좌표). 위쪽 창을 안으로 당길 때 쓴다(6.4). 실패하면 빈 사각형.
+        public static PxRect WorkArea(IntPtr hwnd)
+        {
+            var info = new MONITORINFO();
+            info.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+            IntPtr monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info)) return new PxRect();
+            return new PxRect(info.rcWork.Left, info.rcWork.Top, info.rcWork.Right, info.rcWork.Bottom);
         }
 
         // 창이 있는 모니터의 사각형(화면 좌표)

@@ -40,14 +40,12 @@ namespace UsageBarSpikes
             BarModel model = BarModel.From(snapshot, now, 80, 30);
             bool hover = Array.IndexOf(args, "--hover") >= 0;
             BarTheme theme = BarTheme.For(IsLight());
-            Lang lang = Localization.Resolve("auto", CultureInfo.CurrentUICulture);
-            string tip = UsageFormatter.Tooltip(snapshot, ConnectionState.Connected, now, lang, CultureInfo.CurrentCulture, TimeZoneInfo.Local);
 
             var bars = new List<BarWindow>();
             foreach (IntPtr taskbar in Native.FindTaskbars())
             {
                 bool primary = Native.GetClassName(taskbar) == "Shell_TrayWnd";
-                var bar = new BarWindow(taskbar, owner, overlay);
+                var bar = new BarWindow(taskbar, overlay);
                 TaskbarScan scan = TaskbarScanner.Scan(taskbar, primary, bar.Handle);
                 PxRect rect = UsageBar.Native.WindowRect(taskbar);
                 double scale = UsageBar.Native.GetDpiForWindow(taskbar) / 96.0;
@@ -72,7 +70,6 @@ namespace UsageBarSpikes
                     PxRect window = placement.Window;
                     bar.Show(window, "check", () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height, hover));
                 }
-                bar.SetTooltip(tip);
                 bar.RightClick += delegate
                 {
                     var items = new List<PopupMenu.Item>();
