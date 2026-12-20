@@ -146,57 +146,86 @@ namespace UsageBar.Tests
             Assert.False(Model(expired).Lock, "an expired 100% has no lock");
         }
 
+        // 6.3 표(막대와 라벨 색, 글자색, 막대 바탕, 알약 배경·테두리, 호버)와 6.1 구분선을 칸마다 옮긴 것이다.
+        // 설계서 표가 바뀌면 이 표도 함께 바꾼다. 알파는 설계서의 CSS rgba 값을 그대로 적는다(0~255 변환은 Rgba가 한다).
         [Test]
-        public static void ThemeColorsFollowSpec()   // 6.3
+        public static void ThemeColorsFollowSpec()   // 6.3, 6.1
         {
             BarTheme d = BarTheme.Dark;
             BarTheme l = BarTheme.Light;
-            SameColor(Rgb(0x0078D4), d.Five.BarStart, "dark 5h bar start");
-            SameColor(Rgb(0x60CDFF), d.Five.BarEnd, "dark 5h bar end");
-            SameColor(Rgb(0x60CDFF), d.Five.Accent, "dark 5h accent");
-            SameColor(Rgb(0x3A9634), d.Seven.BarStart, "dark 7d bar start");
-            SameColor(Rgb(0x6CCB5F), d.Seven.Accent, "dark 7d accent");
-            SameColor(Rgb(0xD98A16), d.Danger.BarStart, "dark danger bar start");
-            SameColor(Rgb(0xF7B93E), d.Danger.Accent, "dark danger accent");
-            SameColor(Rgb(0xD9383A), d.Limit.BarStart, "dark limit bar start");
-            SameColor(Rgb(0xFF6B6B), d.Limit.Accent, "dark limit accent");
-            SameColor(Rgb(0x0067C0), l.Five.BarStart, "light 5h bar start");
-            SameColor(Rgb(0x2B88D8), l.Five.BarEnd, "light 5h bar end");
-            SameColor(Rgb(0x0067C0), l.Five.Accent, "light 5h accent");
-            SameColor(Rgb(0x2D9C2D), l.Seven.BarEnd, "light 7d bar end");
-            SameColor(Rgb(0x107C10), l.Seven.Accent, "light 7d accent");
-            SameColor(Rgb(0xF2B705), l.Danger.BarEnd, "light danger bar end");
-            SameColor(Rgb(0x9D5D00), l.Danger.Accent, "light danger accent");
-            SameColor(Rgb(0xE04B3D), l.Limit.BarEnd, "light limit bar end");
-            SameColor(Rgb(0xC42B1C), l.Limit.Accent, "light limit accent");
 
-            SameColor(Rgb(0xFFFFFF), d.Text, "dark text");
-            SameColor(Rgb(0xC5C5C5), d.Secondary, "dark secondary");
-            SameColor(Rgb(0x8A8A8A), d.Muted, "dark muted");
-            SameColor(Rgb(0x1A1A1A), l.Text, "light text");
-            SameColor(Rgb(0x5C5C5C), l.Secondary, "light secondary");
-            SameColor(Rgb(0x767676), l.Muted, "light muted");
+            // 막대와 라벨 색: 다크 막대(시작 → 끝), 라이트 막대(시작 → 끝), 다크 라벨·강조, 라이트 라벨·강조
+            LimitRow("5h normal", d.Five, l.Five, 0x0078D4, 0x60CDFF, 0x0067C0, 0x2B88D8, 0x60CDFF, 0x0067C0);
+            LimitRow("7d normal", d.Seven, l.Seven, 0x3A9634, 0x6CCB5F, 0x107C10, 0x2D9C2D, 0x6CCB5F, 0x107C10);
+            LimitRow("danger", d.Danger, l.Danger, 0xD98A16, 0xF7B93E, 0xC77E00, 0xF2B705, 0xF7B93E, 0x9D5D00);
+            LimitRow("limit", d.Limit, l.Limit, 0xD9383A, 0xFF6B6B, 0xC42B1C, 0xE04B3D, 0xFF6B6B, 0xC42B1C);
 
-            SameColor(Color.FromArgb(36, 255, 255, 255), d.Track, "dark track 0.14");
-            SameColor(Color.FromArgb(28, 0, 0, 0), l.Track, "light track 0.11");
-            SameColor(Color.FromArgb(31, 0, 0, 0), l.NarrowTrack, "light narrow track 0.12");
-            SameColor(Color.FromArgb(36, 255, 255, 255), d.Divider, "dark divider 0.14");
-            SameColor(Color.FromArgb(31, 0, 0, 0), l.Divider, "light divider 0.12");
+            // 글자색: 다크, 라이트. 흐림은 추정값·값 없음의 라벨 색이기도 하다(막대와 라벨 색 표의 회색 줄).
+            TextRow("text", d.Text, l.Text, 0xFFFFFF, 0x1A1A1A);
+            TextRow("secondary", d.Secondary, l.Secondary, 0xC5C5C5, 0x5C5C5C);
+            TextRow("muted", d.Muted, l.Muted, 0x8A8A8A, 0x767676);
+            TextRow("danger percent", d.DangerText, l.DangerText, 0xFFE4A3, 0x9D5D00);
+            TextRow("limit percent", d.LimitText, l.LimitText, 0xFFD1D1, 0xC42B1C);
 
-            SameColor(Color.FromArgb(33, 96, 205, 255), d.PillBackground(PillLevel.Normal, false), "dark blue pill 0.13");
-            SameColor(Color.FromArgb(77, 96, 205, 255), d.PillBorder(PillLevel.Normal), "dark blue border 0.30");
-            SameColor(Color.FromArgb(54, 96, 205, 255), d.PillBackground(PillLevel.Normal, true), "dark blue hover 0.21");
-            SameColor(Color.FromArgb(38, 0, 103, 192), l.PillBackground(PillLevel.Normal, true), "light blue hover 0.15");
-            SameColor(Color.FromArgb(38, 247, 185, 62), d.PillBackground(PillLevel.Danger, false), "dark amber pill 0.15");
-            SameColor(Color.FromArgb(59, 247, 185, 62), d.PillBackground(PillLevel.Danger, true), "dark amber hover 0.15 + 0.08");
-            SameColor(Color.FromArgb(122, 255, 107, 107), d.PillBorder(PillLevel.Limit), "dark red border 0.48");
-            SameColor(Color.FromArgb(217, 255, 244, 206), l.PillBackground(PillLevel.Danger, false), "light amber pill 0.85");
-            SameColor(Color.FromArgb(237, 255, 244, 206), l.PillBackground(PillLevel.Danger, true), "light amber hover 0.93");
-            SameColor(Color.FromArgb(230, 253, 231, 233), l.PillBackground(PillLevel.Limit, false), "light red pill 0.90");
-            SameColor(Color.FromArgb(15, 255, 255, 255), d.PillBackground(PillLevel.Gray, false), "dark gray pill 0.06");
-            SameColor(Color.FromArgb(36, 255, 255, 255), d.PillBorder(PillLevel.Gray), "dark gray border 0.14");
-            SameColor(Color.FromArgb(10, 0, 0, 0), l.PillBackground(PillLevel.Gray, false), "light gray pill 0.04");
-            SameColor(Color.FromArgb(31, 0, 0, 0), l.PillBorder(PillLevel.Gray), "light gray border 0.12");
+            // 막대 바탕(좁음의 세로 막대는 라이트만 0.12), 구분선(6.1)
+            SameColor(Rgba(255, 255, 255, 0.14), d.Track, "dark track");
+            SameColor(Rgba(0, 0, 0, 0.11), l.Track, "light track");
+            SameColor(Rgba(255, 255, 255, 0.14), d.NarrowTrack, "dark narrow track");
+            SameColor(Rgba(0, 0, 0, 0.12), l.NarrowTrack, "light narrow track");
+            SameColor(Rgba(255, 255, 255, 0.14), d.Divider, "dark divider");
+            SameColor(Rgba(0, 0, 0, 0.12), l.Divider, "light divider");
+
+            // 알약 배경 / 테두리
+            PillRow(d, PillLevel.Normal, Rgba(96, 205, 255, 0.13), Rgba(96, 205, 255, 0.30), "dark normal");
+            PillRow(d, PillLevel.Danger, Rgba(247, 185, 62, 0.15), Rgba(247, 185, 62, 0.45), "dark danger");
+            PillRow(d, PillLevel.Limit, Rgba(255, 107, 107, 0.16), Rgba(255, 107, 107, 0.48), "dark limit");
+            PillRow(d, PillLevel.Gray, Rgba(255, 255, 255, 0.06), Rgba(255, 255, 255, 0.14), "dark gray");
+            PillRow(l, PillLevel.Normal, Rgba(0, 103, 192, 0.09), Rgba(0, 103, 192, 0.25), "light normal");
+            PillRow(l, PillLevel.Danger, Rgba(255, 244, 206, 0.85), Rgba(157, 93, 0, 0.35), "light danger");
+            PillRow(l, PillLevel.Limit, Rgba(253, 231, 233, 0.90), Rgba(196, 43, 28, 0.35), "light limit");
+            PillRow(l, PillLevel.Gray, Rgba(0, 0, 0, 0.04), Rgba(0, 0, 0, 0.12), "light gray");
+
+            // 호버·패널 열림: 평소는 시안 값, 다른 단계는 배경 알파 + 0.08
+            SameColor(Rgba(96, 205, 255, 0.21), d.PillBackground(PillLevel.Normal, true), "dark normal hover");
+            SameColor(Rgba(247, 185, 62, 0.15 + 0.08), d.PillBackground(PillLevel.Danger, true), "dark danger hover");
+            SameColor(Rgba(255, 107, 107, 0.16 + 0.08), d.PillBackground(PillLevel.Limit, true), "dark limit hover");
+            SameColor(Rgba(255, 255, 255, 0.06 + 0.08), d.PillBackground(PillLevel.Gray, true), "dark gray hover");
+            SameColor(Rgba(0, 103, 192, 0.15), l.PillBackground(PillLevel.Normal, true), "light normal hover");
+            SameColor(Rgba(255, 244, 206, 0.85 + 0.08), l.PillBackground(PillLevel.Danger, true), "light danger hover");
+            SameColor(Rgba(253, 231, 233, 0.90 + 0.08), l.PillBackground(PillLevel.Limit, true), "light limit hover");
+            SameColor(Rgba(0, 0, 0, 0.04 + 0.08), l.PillBackground(PillLevel.Gray, true), "light gray hover");
+
+            // 알파 변환(0~1 → 0~255, 0.5는 올림)은 숫자로도 확인한다: 0.30 → 76.5 → 77, 0.85 → 216.75 → 217
+            SameColor(Color.FromArgb(77, 96, 205, 255), d.PillBorder(PillLevel.Normal), "0.30 -> 77");
+            SameColor(Color.FromArgb(217, 255, 244, 206), l.PillBackground(PillLevel.Danger, false), "0.85 -> 217");
+        }
+
+        private static void LimitRow(string name, LimitColors dark, LimitColors light, int darkStart, int darkEnd, int lightStart, int lightEnd, int darkAccent, int lightAccent)
+        {
+            SameColor(Rgb(darkStart), dark.BarStart, "dark " + name + " bar start");
+            SameColor(Rgb(darkEnd), dark.BarEnd, "dark " + name + " bar end");
+            SameColor(Rgb(lightStart), light.BarStart, "light " + name + " bar start");
+            SameColor(Rgb(lightEnd), light.BarEnd, "light " + name + " bar end");
+            SameColor(Rgb(darkAccent), dark.Accent, "dark " + name + " accent");
+            SameColor(Rgb(lightAccent), light.Accent, "light " + name + " accent");
+        }
+
+        private static void TextRow(string name, Color dark, Color light, int darkRgb, int lightRgb)
+        {
+            SameColor(Rgb(darkRgb), dark, "dark " + name);
+            SameColor(Rgb(lightRgb), light, "light " + name);
+        }
+
+        private static void PillRow(BarTheme theme, PillLevel level, Color background, Color border, string name)
+        {
+            SameColor(background, theme.PillBackground(level, false), name + " pill background");
+            SameColor(border, theme.PillBorder(level), name + " pill border");
+        }
+
+        // 설계서의 CSS rgba(r, g, b, a)
+        private static Color Rgba(int r, int g, int b, double alpha)
+        {
+            return Color.FromArgb((int)Math.Round(alpha * 255, MidpointRounding.AwayFromZero), r, g, b);
         }
 
         [Test]

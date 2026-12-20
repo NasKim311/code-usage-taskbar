@@ -29,12 +29,6 @@ namespace UsageBar
         {
             get { return Level == BarLevel.Normal || Level == BarLevel.Danger || Level == BarLevel.Limit; }
         }
-
-        // 라벨·사용률을 흐림 색으로 쓰는가: 값 없음·N/A·추정값(8장).
-        public bool Gray
-        {
-            get { return Level == BarLevel.None || Level == BarLevel.Muted; }
-        }
     }
 
     // 브리지(--statusline)에서도 쓰므로 WinForms·Drawing 형식을 쓰지 않는다(4.3).

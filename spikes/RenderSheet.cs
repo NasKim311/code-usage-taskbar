@@ -123,7 +123,13 @@ namespace UsageBarSpikes
                 string name = "render-" + (scale * 100).ToString("0", CultureInfo.InvariantCulture) + ".png";
                 Sheet(rows, scale, BarSizes.Scaled(48, scale), scale < 1.2 ? 2 : 1, Path.Combine(outDir, name));
             }
-            Sheet(rows, 1.0, 30, 2, Path.Combine(outDir, "render-30px.png"));
+            // 미니 창이 보이는 가장 낮은 작업표시줄: 30px × 배율을 내린 높이(7.2.2). 100%는 30px, 125%는 37px, 175%는 52px.
+            Sheet(rows, 1.0, BarSizes.MinTaskbarHeightAt(1.0), 2, Path.Combine(outDir, "render-30px.png"));
+            foreach (double scale in new[] { 1.25, 1.5, 1.75 })
+            {
+                string name = "render-30px-" + (scale * 100).ToString("0", CultureInfo.InvariantCulture) + ".png";
+                Sheet(rows, scale, BarSizes.MinTaskbarHeightAt(scale), 1, Path.Combine(outDir, name));
+            }
             if (mockDir != null) Compare(mockDir, Path.Combine(outDir, "compare.png"));
             string fit = Fit();
             File.WriteAllText(Path.Combine(outDir, "fit.txt"), fit, new UTF8Encoding(false));
@@ -282,12 +288,12 @@ namespace UsageBarSpikes
                 }
             }
             text.AppendLine();
-            text.AppendLine("세로: 내용 높이가 알약 안쪽(테두리 제외)을 넘는 높이(px, +면 넘침). 작업표시줄 높이는 100% 기준 px에 배율을 곱한 값");
+            text.AppendLine("세로: 내용 높이가 알약 안쪽(테두리 제외)을 넘는 높이(px, +면 넘침). 작업표시줄 높이는 100% 기준 px에 배율을 곱한 값. 30px 줄은 미니 창이 보이는 가장 낮은 높이(배율을 곱해 내림, 7.2.2)");
             foreach (double scale in new[] { 1.0, 1.25, 1.5, 1.75 })
             {
                 foreach (int taskbar in new[] { 48, 40, 34, 30 })
                 {
-                    int px = BarSizes.Scaled(taskbar, scale);
+                    int px = taskbar == BarSizes.MinTaskbarHeight ? BarSizes.MinTaskbarHeightAt(scale) : BarSizes.Scaled(taskbar, scale);
                     var line = new StringBuilder();
                     line.Append(scale.ToString("0.00", CultureInfo.InvariantCulture)).Append("  taskbar ").Append(px.ToString(CultureInfo.InvariantCulture).PadLeft(3))
                         .Append("px  pill ").Append(BarSizes.PillHeight(px, scale).ToString(CultureInfo.InvariantCulture).PadLeft(2)).Append("px");

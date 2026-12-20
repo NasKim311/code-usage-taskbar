@@ -96,6 +96,28 @@ namespace UsageBar.Tests
         }
 
         [Test]
+        public static void TaskbarHeightLimitRoundsDown()   // 7.2.2: 30px × 배율은 내린다(2026-12-20 결정)
+        {
+            Assert.Equal(30, BarSizes.MinTaskbarHeightAt(1.0), "100%");
+            Assert.Equal(37, BarSizes.MinTaskbarHeightAt(1.25), "125%: 37.5 -> 37");
+            Assert.Equal(45, BarSizes.MinTaskbarHeightAt(1.5), "150%");
+            Assert.Equal(52, BarSizes.MinTaskbarHeightAt(1.75), "175%: 52.5 -> 52");
+            Assert.Equal(60, BarSizes.MinTaskbarHeightAt(2.0), "200%");
+            Assert.Equal(35, BarSizes.MinTaskbarHeightAt(112 / 96.0), "112 DPI: exactly 35 stays 35");
+
+            foreach (double scale in new[] { 1.25, 1.75 })
+            {
+                int lowest = scale == 1.25 ? 37 : 52;
+                PlacementInput input = Input(Button(0, 1000));
+                input.Scale = scale;
+                input.Taskbar = new PxRect(0, 1080 - lowest, 1920, 1080);
+                Assert.Equal(BarForm.Wide, BarPlacement.Compute(input).Form, lowest + "px fits at " + scale);
+                input.Taskbar = new PxRect(0, 1080 - lowest + 1, 1920, 1080);
+                Assert.Equal(BarForm.Hidden, BarPlacement.Compute(input).Form, (lowest - 1) + "px is too low at " + scale);
+            }
+        }
+
+        [Test]
         public static void NoBaselineOrVerticalTaskbarHides()   // 7.2.1 3, 7.2.2
         {
             PlacementInput noBaseline = Input();

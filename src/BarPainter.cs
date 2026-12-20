@@ -49,6 +49,14 @@ namespace UsageBar
         {
             return (int)Math.Round(px * scale, MidpointRounding.AwayFromZero);
         }
+
+        // 7.2.2: 미니 창을 보이는 가장 낮은 작업표시줄 높이(px). 30px × 배율을 내린다(125% 37.5 → 37, 175% 52.5 → 52).
+        // Windows 10 '작은 작업 표시줄 단추'의 125%·175% 실제 높이(37·38px, 52·53px)를 몰라 어느 쪽이어도 보이게 한다(2026-12-20 Nas 결정).
+        // 1e-9는 부동소수 오차로 딱 떨어지는 값이 한 칸 내려가지 않게 한다.
+        public static int MinTaskbarHeightAt(double scale)
+        {
+            return (int)Math.Floor(MinTaskbarHeight * scale + 1e-9);
+        }
     }
 
     // 6.3 한 한도의 막대 그라데이션(왼쪽 → 오른쪽)과 라벨·강조 색.
@@ -283,7 +291,9 @@ namespace UsageBar
         private const float WideBarGap = 3.5f;
         private const float WideBar = 4f;
         private const float LabelGap = 3.7f;       // 5h 라벨과 사용률 사이 공백(시안 실측)
-        private const float MinGap = 5f;           // 윗줄 왼쪽 묶음과 오른쪽 글자 사이 최소 간격(시안 gap 5). 넘침 확인에만 쓴다
+        // 넓음 윗줄의 왼쪽 묶음과 오른쪽 글자 사이 최소 간격. 넓음의 넘침 확인에만 쓴다.
+        // 시안 `.h-pill-top`의 gap: 넓음이 있는 13개 파일 중 11개가 5px, 한도 도달 `100`·`2_100_critical`만 4px(결정 14: 많은 쪽).
+        private const float MinGap = 5f;
         private const float MediumPadding = 8f;
         private const float MediumLock = 12f;
         private const float MediumLockGap = 6f;
@@ -314,38 +324,47 @@ namespace UsageBar
             width = Math.Max(1, width);
             height = Math.Max(1, height);
             var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
-            using (Graphics g = Graphics.FromImage(bitmap))
+            try
             {
-                g.Clear(Color.FromArgb(BackgroundAlpha, 0, 0, 0));
-            }
-            if (form == BarForm.Hidden || model == null) return bitmap;
-            using (var layer = new Bitmap(width, height, PixelFormat.Format32bppArgb))
-            {
-                using (Graphics g = Graphics.FromImage(layer))
-                {
-                    g.Clear(Color.Transparent);
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    g.TextRenderingHint = TextRenderingHint.AntiAlias;
-                    Rectangle pill = PillRect(form, model, scale, width, height);
-                    DrawPill(g, pill, model.Pill, theme, scale, hover);
-                    if (form == BarForm.Wide) PaintWide(g, model, theme, scale, pill);
-                    else if (form == BarForm.Medium) PaintMedium(g, model, theme, scale, pill);
-                    else PaintNarrow(g, model, theme, scale, pill);
-                }
                 using (Graphics g = Graphics.FromImage(bitmap))
-                using (var attributes = new ImageAttributes())
                 {
-                    if (model.Stale)
-                    {
-                        var matrix = new ColorMatrix();
-                        matrix.Matrix33 = 0.5f;
-                        attributes.SetColorMatrix(matrix);
-                    }
-                    g.DrawImage(layer, new Rectangle(0, 0, width, height), 0, 0, width, height, GraphicsUnit.Pixel, attributes);
+                    g.Clear(Color.FromArgb(BackgroundAlpha, 0, 0, 0));
                 }
+                if (form == BarForm.Hidden || model == null) return bitmap;
+                using (var layer = new Bitmap(width, height, PixelFormat.Format32bppArgb))
+                {
+                    using (Graphics g = Graphics.FromImage(layer))
+                    {
+                        g.Clear(Color.Transparent);
+                        g.SmoothingMode = SmoothingMode.AntiAlias;
+                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                        Rectangle pill = PillRect(form, model, scale, width, height);
+                        DrawPill(g, pill, model.Pill, theme, scale, hover);
+                        if (form == BarForm.Wide) PaintWide(g, model, theme, scale, pill);
+                        else if (form == BarForm.Medium) PaintMedium(g, model, theme, scale, pill);
+                        else PaintNarrow(g, model, theme, scale, pill);
+                    }
+                    using (Graphics g = Graphics.FromImage(bitmap))
+                    using (var attributes = new ImageAttributes())
+                    {
+                        if (model.Stale)
+                        {
+                            var matrix = new ColorMatrix();
+                            matrix.Matrix33 = 0.5f;
+                            attributes.SetColorMatrix(matrix);
+                        }
+                        g.DrawImage(layer, new Rectangle(0, 0, width, height), 0, 0, width, height, GraphicsUnit.Pixel, attributes);
+                    }
+                }
+                return bitmap;
             }
-            return bitmap;
+            catch
+            {
+                // 돌려주지 못한 비트맵은 여기서 버린다. 부르는 쪽(TaskbarHost)은 예외만 받아 다음 배치 때 다시 그린다.
+                bitmap.Dispose();
+                throw;
+            }
         }
 
         // 12.2·D2 확인용: 글자가 자기 칸을 넘는 폭(px, 배율 적용). 0 이하면 들어간다.

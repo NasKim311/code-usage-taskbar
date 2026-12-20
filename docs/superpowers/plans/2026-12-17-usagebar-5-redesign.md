@@ -25,7 +25,8 @@
 
 **공통 명령 (Git Bash, 레포 루트):**
 - 빌드·테스트는 3단계와 같다. `cmd //c .\\build.cmd` → `[build] ok`, `dist/tests.exe` → `N run, 0 failed`. 확인 도구는 `(cd spikes && cmd //c .\\build.cmd)` → `[spikes] ok`.
-- 시안 렌더: `"/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --disable-gpu --hide-scrollbars --user-data-dir=<스크래치>/edge --window-size=900,1000 --force-device-scale-factor=1 --virtual-time-budget=4000 --screenshot=<스크래치>/<이름>.png "file:///C:/project/code-usage-taskbar/docs/superpowers/specs/mockup/v2/stitch_claude_usage_taskbar_ui/<폴더>/code.html"`
+- 시안 렌더: `"/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --disable-gpu --hide-scrollbars --user-data-dir=<스크래치>/edge --window-size=900,1000 --force-device-scale-factor=1 --virtual-time-budget=4000 --screenshot=<스크래치>/<이름>.png "file:///$(pwd -W)/docs/superpowers/specs/mockup/v2/stitch_claude_usage_taskbar_ui/<폴더>/code.html"`
+  - `$(pwd -W)`는 Git Bash에서 레포 루트의 Windows 경로(예: `C:/project/2026/code-usage-taskbar`)다. PC마다 레포 위치가 달라도 그대로 쓴다(2026-12-20).
   - 웹 글꼴을 받으려면 인터넷이 필요하다.
   - 결과는 레포 밖 스크래치 폴더나 `spikes/bin/`(커밋하지 않음)에 둔다.
 
@@ -79,10 +80,22 @@
 - [x] **Step 3: RenderSheet** — 형태 3종 × 8장 상태 × 다크·라이트 × 100·125·150·175%를 한 장에 그린다. 시안 렌더와 나란히 비교해 Nas가 본다.
   - `spikes/bin/RenderSheet.exe <출력> <시안 렌더 폴더>` → 배율마다 `render-100.png` 등, 작업표시줄 30px `render-30px.png`, 시안 비교 `compare.png`(시안 14곳, 2배), 넘침 측정 `fit.txt`.
   - 시안과 다른 점: 라벨 5h·7d가 조금 가늘다(브라우저는 ClearType·광학 크기 조정, 다크 시안은 HTML 부산물로 Arial). 글자 맞춤(AntiAliasGridFit)을 시험했지만 차이가 거의 없어 AntiAlias를 유지했다. 숫자는 Consolas라 JetBrains Mono보다 좁다(D1 결정).
-- [ ] **Step 4: 글자 잘림 확인** — `100%`·`N/A`·`1h20m`이 열 안에 들어가는지 배율마다 잰다. 넘치면 멈추고 Nas에게 묻는다.
+- [x] **Step 4: 글자 잘림 확인** — `100%`·`N/A`·`1h20m`이 열 안에 들어가는지 배율마다 잰다. 넘치면 멈추고 Nas에게 묻는다.
   - 결과(2026-12-18, `fit.txt`): 넓음·좁음은 모든 배율·상태에서 들어간다. 보통은 5시간이 100%이고 남은 시간이 있을 때 두 줄 묶음(104px)을 1.7px(100%)~3.0px(175%) 넘는다(오른쪽 여백 8px 안, 알약 밖으로는 안 나감). 작업표시줄 30px(알약 24px)에서는 보통의 두 줄(23px)이 알약 안쪽(22px)을 1px 넘는다(글자 모양은 안에 들어감). → Nas에게 물음.
-  - 2026-12-18 여기서 세션을 마쳤다. 다음 세션은 `2026-12-18-d2-handoff.md`의 마지막 보고부터 이어간다.
-- [ ] **Step 5: 검토, 마무리**
+  - 2026-12-18 여기서 세션을 마쳤고, 2026-12-20 다른 PC에서 `2026-12-18-d2-handoff.md`로 이어 갔다. 확인 그림을 다시 만들었고 측정값은 같았다.
+  - Nas 결정(2026-12-20): 두 곳 모두 (가) 그대로 두기. 설계서 6.1 보통에 반영.
+- [x] **Step 5: 검토, 마무리** (2026-12-20, 집 PC)
+  - 검토: reviewer는 높음·중간 없이 낮음 6건을 냈고, review-checker가 판단했다. 둘 다 사용자 statusline·settings.json 손상이나 정책 위반은 찾지 못했다. LoadCheck는 이 PC에 `%LOCALAPPDATA%\UsageBar`가 생기므로 다시 돌리지 않았다(회사 PC에서 같은 코드로 확인함, 코드로도 브리지 경로가 Drawing·WinForms를 타지 않음을 확인).
+  - Nas 결정(2026-12-20, 모두 추천안)과 반영:
+    1. 30px 숨김 기준은 배율을 곱한 뒤 내린다(`BarSizes.MinTaskbarHeightAt`, 125% 37px·175% 52px). Windows 10 '작은 작업 표시줄 단추'의 125%·175% 실제 높이를 몰라 어느 쪽이어도 보이게 한다. 반올림하면 37px 작업표시줄에서 숨는데, 이는 30px 숨김을 D2로 앞당기며 생긴 위험이었다(예전 코드는 E 높이 26px 기준이라 보였다). 설계서 7.2.2·12.1, 테스트 `TaskbarHeightLimitRoundsDown`. 가장 낮은 높이에서 보통의 세로 넘침은 125% 2.25px, 175% 2.75px가 됐다(글자 모양은 알약 안, 설계서 6.1 기록 고침).
+    2. `ThemeColorsFollowSpec`를 6.3 표(막대와 라벨 색, 글자색, 막대 바탕, 알약 배경·테두리, 호버)와 6.1 구분선을 칸마다 확인하는 표 형태로 다시 썼다.
+    3. 제품 코드에서 쓰지 않는 `WindowView.Gray`와 그 테스트 4줄을 지웠다(글자색은 `TextColorsFollowStateTable`이 확인).
+    4. `BarPainter.Paint`는 그리다 예외가 나면 비트맵을 해제하고 다시 던진다. `TextFonts`는 그대로 둔다.
+    5. 설계서에 남은 예전 형태 이름 세 곳(7.2.2 "최소형", 12.2 "압축형 → 최소형", 6.1 "넓음(기본형)")을 고쳤다.
+    6. `MinGap` 주석에 시안 근거(넓음이 있는 13개 파일 중 11개가 5px, 한도 도달 2개만 4px, 결정 14)를 적고, 설계서 6.1 자물쇠 색을 "6.3 한도 도달의 라벨·강조 색"으로 보충했다.
+    7. 공통 명령의 시안 렌더 경로를 `$(pwd -W)`로 바꿨다(PC마다 레포 위치가 다름).
+  - RenderSheet: `fit.txt`의 30px 줄을 배율별 가장 낮은 높이(내림)로 재고, 그 높이의 그림 `render-30px-125.png`·`render-30px-150.png`·`render-30px-175.png`를 더 만든다.
+  - 결과: 빌드 경고 없음, 테스트 151개 통과(3번 연속). 인계 문서 `2026-12-18-d2-handoff.md`는 D2를 마쳐 지웠다.
 
 ## D3. 배치·호버·클릭
 

@@ -89,8 +89,8 @@ namespace UsageBar
             }
             left += margin;
             result.FreeWidth = right - left;
-            // 세 형태 모두 작업표시줄 높이 30px(배율 곱함) 이상이 필요하다(7.2.2). 더 낮으면 알약이 너무 작아 숨긴다.
-            if (taskbar.Height < BarSizes.Scaled(BarSizes.MinTaskbarHeight, scale)) return result;
+            // 세 형태 모두 작업표시줄 높이 30px(배율을 곱해 내림) 이상이 필요하다(7.2.2). 더 낮으면 알약이 너무 작아 숨긴다.
+            if (taskbar.Height < BarSizes.MinTaskbarHeightAt(scale)) return result;
 
             // 빈 자리 폭이 맞는 가장 큰 형태(넓음 → 보통 → 좁음). 자물쇠로 늘어나는 폭은 D3에서 반영한다.
             foreach (BarForm form in new[] { BarForm.Wide, BarForm.Medium, BarForm.Narrow })

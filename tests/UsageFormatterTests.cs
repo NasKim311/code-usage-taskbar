@@ -88,7 +88,6 @@ namespace UsageBar.Tests
             Assert.Equal(BarLevel.Danger, five.Level, "danger");
             Assert.Equal(0.81, five.BarFraction, "bar");
             Assert.True(five.HasFill, "normal value fills the bar");
-            Assert.False(five.Gray, "normal text is not gray");
 
             WindowView noData = UsageFormatter.View("5h", null, null, Now, 80);
             Assert.Equal("--", noData.PercentText, "no data");
@@ -96,7 +95,6 @@ namespace UsageBar.Tests
             Assert.Equal(BarLevel.None, noData.Level, "no data level");
             Assert.Equal(0.0, noData.BarFraction, "no data bar fraction");
             Assert.False(noData.HasFill, "no data bar empty");
-            Assert.True(noData.Gray, "no data text gray (8장 흐림 색)");
             var na = new UsageSnapshot();
             WindowView naView = UsageFormatter.View("5h", na, null, Now, 80);
             Assert.Equal("N/A", naView.PercentText, "N/A");
@@ -104,7 +102,6 @@ namespace UsageBar.Tests
             Assert.Null(naView.Remaining, "N/A has no remaining time");
             Assert.Equal(BarLevel.None, naView.Level, "N/A level");
             Assert.False(naView.HasFill, "N/A bar empty");
-            Assert.True(naView.Gray, "N/A text gray");
 
             s.FiveHour = new LimitWindow(81.4, Now - 1);
             WindowView expired = UsageFormatter.View("5h", s, s.FiveHour, Now, 80);
@@ -113,7 +110,6 @@ namespace UsageBar.Tests
             Assert.Equal(BarLevel.Muted, expired.Level, "expired level gray");
             Assert.Equal(0.0, expired.BarFraction, "expired bar empty");
             Assert.False(expired.HasFill, "expired bar empty");
-            Assert.True(expired.Gray, "expired text gray");
 
             s.SevenDay = null;
             WindowView oneNull = UsageFormatter.View("7d", s, s.SevenDay, Now, 80);
