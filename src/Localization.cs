@@ -114,6 +114,8 @@ namespace UsageBar
         public string UnsupportedContent;
         public string ExePathInstruction;
         public string ExePathContent;
+        public string ExeNameInstruction;
+        public string ExeNameContent;
         public string AlreadyConnectedInstruction;
         public string AlreadyConnectedContent;
         public string AlreadyDisconnectedInstruction;
@@ -129,7 +131,7 @@ namespace UsageBar
         public string ResetFailedInstruction;
         public string ResetFailedContent;
 
-        // ── 정보(6.5). 버전·GitHub 주소는 16장 6·7번이 정해지면 R 단계에서 더한다 ──
+        // ── 정보(6.5). 버전·주소는 AppInfo(11.2), 링크 없이 글자로만 ──
         public string AboutContent;
 
         public static readonly Strings Ko = new Strings
@@ -235,7 +237,9 @@ namespace UsageBar
             UnsupportedInstruction = "지금 statusLine 설정은 자동으로 연결할 수 없습니다",
             UnsupportedContent = "statusLine의 type이 command가 아니거나 명령이 비어 있습니다. README의 수동 설정 방법을 참고하세요.",
             ExePathInstruction = "UsageBar.exe 경로에 $ 또는 ` 문자가 있어 연결할 수 없습니다",
-            ExePathContent = "이 문자가 없는 폴더(예: %LOCALAPPDATA%\\Programs\\UsageBar)로 UsageBar.exe를 옮긴 뒤 다시 실행하세요.",
+            ExePathContent = "UsageBar를 종료(미니 창 우클릭 → 종료)한 뒤 이 문자가 없는 폴더(예: %LOCALAPPDATA%\\Programs\\UsageBar)로 UsageBar.exe를 옮기고 다시 실행하세요. 자동 실행을 켰다면 메뉴에서 다시 켜세요.",
+            ExeNameInstruction = "exe 파일 이름이 UsageBar.exe가 아니어서 연결할 수 없습니다",
+            ExeNameContent = "UsageBar를 종료(미니 창 우클릭 → 종료)한 뒤 파일 이름을 UsageBar.exe로 바꾸고 다시 실행하세요. 자동 실행을 켰다면 메뉴에서 다시 켜세요.",
             AlreadyConnectedInstruction = "이미 연결되어 있습니다",
             AlreadyConnectedContent = "바꿀 것이 없습니다.",
             AlreadyDisconnectedInstruction = "연결되어 있지 않습니다",
@@ -251,7 +255,7 @@ namespace UsageBar
             ResetFailedInstruction = "표시를 초기화하지 못했습니다",
             ResetFailedContent = "usage.json을 지우지 못했습니다. 잠시 뒤 다시 시도하세요.",
 
-            AboutContent = "Claude Code 구독 사용량(5시간·7일 한도)을 작업표시줄에 표시하는 비공식 프로그램입니다. Anthropic과 관계없습니다.\n\nexe를 지우거나 옮기기 전에 statusline 연결 해제와 자동 실행 해제를 하세요."
+            AboutContent = "Claude Code 구독 사용량(5시간·7일 한도)을 작업표시줄에 표시하는 비공식 프로그램입니다. Anthropic과 관계없습니다.\n\n버전 " + AppInfo.Version + "\n" + AppInfo.RepoUrl + "\n\nexe를 지우거나 옮기기 전에 statusline 연결 해제와 자동 실행 해제를 하세요."
         };
 
         public static readonly Strings En = new Strings
@@ -357,7 +361,9 @@ namespace UsageBar
             UnsupportedInstruction = "The current statusLine setting cannot be connected automatically",
             UnsupportedContent = "Its type is not command, or the command is empty. Follow the manual setup in the README.",
             ExePathInstruction = "UsageBar.exe cannot be connected from a path with $ or `",
-            ExePathContent = "Move UsageBar.exe to a folder without these characters (for example %LOCALAPPDATA%\\Programs\\UsageBar) and run it again.",
+            ExePathContent = "Exit UsageBar (right-click the bar → Exit), move UsageBar.exe to a folder without these characters (for example %LOCALAPPDATA%\\Programs\\UsageBar), and run it again. If you turned on Start with Windows, turn it on again from the menu.",
+            ExeNameInstruction = "Cannot connect because the exe file is not named UsageBar.exe",
+            ExeNameContent = "Exit UsageBar (right-click the bar → Exit), rename the file to UsageBar.exe, and run it again. If you turned on Start with Windows, turn it on again from the menu.",
             AlreadyConnectedInstruction = "Already connected",
             AlreadyConnectedContent = "Nothing to change.",
             AlreadyDisconnectedInstruction = "Not connected",
@@ -373,7 +379,7 @@ namespace UsageBar
             ResetFailedInstruction = "Could not reset the display",
             ResetFailedContent = "usage.json could not be deleted. Try again in a moment.",
 
-            AboutContent = "An unofficial program that shows Claude Code subscription usage (5-hour and 7-day limits) on the taskbar. Not affiliated with Anthropic.\n\nBefore deleting or moving the exe, disconnect the statusline and turn off Start with Windows."
+            AboutContent = "An unofficial program that shows Claude Code subscription usage (5-hour and 7-day limits) on the taskbar. Not affiliated with Anthropic.\n\nVersion " + AppInfo.Version + "\n" + AppInfo.RepoUrl + "\n\nBefore deleting or moving the exe, disconnect the statusline and turn off Start with Windows."
         };
 
         public static Strings For(Lang lang)
@@ -393,6 +399,7 @@ namespace UsageBar
                 case FlowProblem.Compound: instruction = CompoundInstruction; content = CompoundContent; return;
                 case FlowProblem.Unsupported: instruction = UnsupportedInstruction; content = UnsupportedContent; return;
                 case FlowProblem.ExePath: instruction = ExePathInstruction; content = ExePathContent; return;
+                case FlowProblem.ExeName: instruction = ExeNameInstruction; content = ExeNameContent; return;
                 case FlowProblem.AlreadyConnected: instruction = AlreadyConnectedInstruction; content = AlreadyConnectedContent; return;
                 case FlowProblem.AlreadyDisconnected: instruction = AlreadyDisconnectedInstruction; content = AlreadyDisconnectedContent; return;
                 case FlowProblem.Changed: instruction = ChangedInstruction; content = ChangedContent; return;

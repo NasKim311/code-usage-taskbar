@@ -153,6 +153,21 @@ namespace UsageBar.Tests
         }
 
         [Test]
+        public static void ConnectRejectsOtherExeNames()
+        {
+            // 5.1: 이름이 UsageBar.exe가 아니면 연결해도 연결로 알아보지 못한다(IsOurExe). 연결·다시 연결 모두 거부한다.
+            SettingsPlan renamed = ClaudeSettings.PlanConnect(null, @"C:\Tools\UsageBar (1).exe");
+            Assert.Equal(SettingsOutcome.RejectedExeName, renamed.Outcome, "renamed exe");
+            Assert.False(renamed.Changes, "renamed exe: untouched");
+            string connected = ClaudeSettings.PlanConnect(WithCommand("node s.js"), Exe).NewText;
+            SettingsPlan moved = ClaudeSettings.PlanConnect(connected, @"D:\Apps\UsageBar (1).exe");
+            Assert.Equal(SettingsOutcome.RejectedExeName, moved.Outcome, "reconnect with a renamed exe");
+            Assert.False(moved.Changes, "reconnect: untouched");
+            Assert.Equal(SettingsOutcome.Connected, ClaudeSettings.PlanConnect(null, @"C:\Tools\usagebar.exe").Outcome, "case is ignored like IsOurExe");
+            Assert.Equal(SettingsOutcome.RejectedExePath, ClaudeSettings.PlanConnect(null, @"C:\a$b\Usage (1).exe").Outcome, "$ is reported first");
+        }
+
+        [Test]
         public static void ConnectKeepsCrlfAndMissingTrailingNewline()
         {
             SettingsPlan crlf = ClaudeSettings.PlanConnect("{\r\n  \"model\": \"opus\"\r\n}\r\n", Exe);

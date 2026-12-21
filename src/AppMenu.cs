@@ -67,7 +67,7 @@ namespace UsageBar
         }
     }
 
-    public enum FlowProblem { None, BadConfigDir, Unreadable, InvalidJson, GitBashMissing, Compound, Unsupported, ExePath, AlreadyConnected, AlreadyDisconnected, Changed, SaveFailed }
+    public enum FlowProblem { None, BadConfigDir, Unreadable, InvalidJson, GitBashMissing, Compound, Unsupported, ExePath, ExeName, AlreadyConnected, AlreadyDisconnected, Changed, SaveFailed }
 
     // 5.1·5.2 연결·해제 준비와 저장(백그라운드에서 부른다). 확인 창은 GuiApp이 띄운다.
     public sealed class SettingsFlow
@@ -155,6 +155,7 @@ namespace UsageBar
                 case SettingsOutcome.RejectedCompound: return FlowProblem.Compound;
                 case SettingsOutcome.RejectedUnsupported: return FlowProblem.Unsupported;
                 case SettingsOutcome.RejectedExePath: return FlowProblem.ExePath;
+                case SettingsOutcome.RejectedExeName: return FlowProblem.ExeName;
                 default: return FlowProblem.InvalidJson;
             }
         }
@@ -381,7 +382,7 @@ namespace UsageBar
                     break;
                 case MenuCommand.About:
                     Strings t = Strings.For(lang);
-                    TaskDialogs.Message(owner, t, t.AppTitle, t.AboutContent, false);   // 버전·주소는 16장 6·7번 결정 뒤(확인 5)
+                    TaskDialogs.Message(owner, t, t.AppTitle, t.AboutContent, false);
                     break;
                 case MenuCommand.Exit:
                     Exit();

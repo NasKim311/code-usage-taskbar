@@ -115,11 +115,11 @@ SOFTWARE.
 
 **Files:**
 - Create: `src/AppInfo.cs`, `tests/AppInfoTests.cs`, `spikes/IconMaker.cs`, `assets/app.ico`
-- Modify: `src/Localization.cs`(정보 문구, exe 이름 거부 문구), `src/AppMenu.cs`(주석, exe 이름 거부 안내), `src/ClaudeSettings.cs`(exe 이름 검사), `tests/ClaudeSettingsTests.cs`, `spikes/build.cmd`(IconMaker 한 줄)
+- Modify: `src/Localization.cs`(정보 문구, exe 이름 거부 문구), `src/AppMenu.cs`(주석, exe 이름 거부 안내), `src/ClaudeSettings.cs`(exe 이름 검사), `tests/ClaudeSettingsTests.cs`, `spikes/build.cmd`(IconMaker 한 줄), `build.cmd`(아이콘 주석), `README.md`·`README.en.md`(거부 안내)
 
 권장 노력: **medium**(코드는 작고, 아이콘은 Nas가 그림을 보고 정한다).
 
-- [ ] **Step 1: 실패하는 테스트 쓰기** — `tests/AppInfoTests.cs`
+- [x] **Step 1: 실패하는 테스트 쓰기** — `tests/AppInfoTests.cs`
 
 ```csharp
 using System.Reflection;
@@ -159,8 +159,8 @@ namespace UsageBar.Tests
 }
 ```
 
-- [ ] **Step 2: 빌드 실패 확인** — `cmd //c .\\build.cmd` → `AppInfo`가 없어 `CS0103`으로 실패.
-- [ ] **Step 3: `src/AppInfo.cs` 쓰기** (확인 1)
+- [x] **Step 2: 빌드 실패 확인** — `cmd //c .\\build.cmd` → `AppInfo`가 없어 `CS0103`으로 실패.
+- [x] **Step 3: `src/AppInfo.cs` 쓰기** (확인 1)
 
 ```csharp
 using System.Reflection;
@@ -186,7 +186,7 @@ namespace UsageBar
 }
 ```
 
-- [ ] **Step 4: 정보 문구 바꾸기** — `src/Localization.cs`의 두 `AboutContent`에서 첫 문단 뒤에 버전과 주소 줄을 넣는다(링크 없이 글자로만, 확인 2). `// ── 정보(6.5). …` 주석은 "버전·주소는 AppInfo(11.2)"로, `src/AppMenu.cs`의 `// 버전·주소는 16장 6·7번 결정 뒤(확인 5)` 주석은 지운다.
+- [x] **Step 4: 정보 문구 바꾸기** — `src/Localization.cs`의 두 `AboutContent`에서 첫 문단 뒤에 버전과 주소 줄을 넣는다(링크 없이 글자로만, 확인 2). `// ── 정보(6.5). …` 주석은 "버전·주소는 AppInfo(11.2)"로, `src/AppMenu.cs`의 `// 버전·주소는 16장 6·7번 결정 뒤(확인 5)` 주석은 지운다.
 
 ```csharp
 AboutContent = "Claude Code 구독 사용량(5시간·7일 한도)을 작업표시줄에 표시하는 비공식 프로그램입니다. Anthropic과 관계없습니다.\n\n버전 " + AppInfo.Version + "\n" + AppInfo.RepoUrl + "\n\nexe를 지우거나 옮기기 전에 statusline 연결 해제와 자동 실행 해제를 하세요."
@@ -195,12 +195,12 @@ AboutContent = "Claude Code 구독 사용량(5시간·7일 한도)을 작업표�
 AboutContent = "An unofficial program that shows Claude Code subscription usage (5-hour and 7-day limits) on the taskbar. Not affiliated with Anthropic.\n\nVersion " + AppInfo.Version + "\n" + AppInfo.RepoUrl + "\n\nBefore deleting or moving the exe, disconnect the statusline and turn off Start with Windows."
 ```
 
-- [ ] **Step 5: 통과 확인** — `cmd //c .\\build.cmd` → `[build] ok`, `dist/tests.exe` → `135 run, 0 failed`.
-- [ ] **Step 6: 아이콘 도구** — `spikes/IconMaker.cs`(확인 3). 어두운 둥근 사각형 바탕에 가로 막대 두 줄(위 5시간 파랑 `#58A6FF`, 아래 7일 호박 `#E3B341`, 빈 부분은 6.3 다크 막대 바탕)을 그린다. 16~32px는 막대와 테두리를 정수 픽셀에 맞춰 흐려지지 않게 한다. 256px는 PNG, 나머지는 32비트 BMP로 한 `.ico`에 담아 `assets/app.ico`로 저장하고, 미리보기(크기별 1배·4배, 다크·라이트 바탕)를 `spikes/bin/icon-preview.png`로 저장한다. 별·꽃 모양과 Claude 주황색은 쓰지 않는다(2장 5, 11.1).
-- [ ] **Step 7: Nas 확인** — 미리보기를 Nas가 보고 정한다. 고칠 점이 있으면 Step 6을 다시 한다.
+- [x] **Step 5: 통과 확인** — `cmd //c .\\build.cmd` → `[build] ok`, `dist/tests.exe` → `N run, 0 failed`(모두 통과).
+- [x] **Step 6: 아이콘 도구** — `spikes/IconMaker.cs`(확인 3). 어두운 둥근 사각형 바탕에 가로 막대 두 줄(위 5시간 파랑 `#0078D4 → #60CDFF`, 아래 7일 초록 `#3A9634 → #6CCB5F`, 6.3 새 디자인 다크 막대 색. 작아서 그라데이션이 보이지 않는 크기는 라벨 색 단색 `#60CDFF`·`#6CCB5F`. 빈 부분은 미니 창 막대 바탕)을 그린다(2026-12-21, 새 디자인 색으로 바꿈). 16~32px는 막대와 테두리를 정수 픽셀에 맞춰 흐려지지 않게 한다. 256px는 PNG, 나머지는 32비트 BMP로 한 `.ico`에 담아 `assets/app.ico`로 저장하고, 미리보기(크기별 1배·4배, 다크·라이트 바탕)를 `spikes/bin/icon-preview.png`로 저장한다. 다시 만들 때는 `(cd spikes && cmd //c .\\build.cmd)` 뒤 레포 루트에서 `spikes/bin/IconMaker.exe assets/app.ico spikes/bin/icon-preview.png`(두 인자 필수). 별·꽃 모양과 Claude 주황색은 쓰지 않는다(2장 5, 11.1).
+- [x] **Step 7: Nas 확인** (2026-12-21: 막대를 얇고 길게 다듬은 두 번째 그림으로 확정) — 미리보기를 Nas가 보고 정한다. 고칠 점이 있으면 Step 6을 다시 한다.
 - [ ] **Step 8: exe 확인** — `cmd //c .\\build.cmd` → `[build] ok`(아이콘이 들어간 빌드. 구식 `csc.exe`가 PNG 항목을 거부하면 256px도 BMP로 바꾼다). Nas가 탐색기에서 `dist\UsageBar.exe`의 아이콘과 속성 → 자세히(파일 버전 0.1.0.0, 제품 버전 0.1.0, 저작권)를 보고, 실행해 정보 창에 버전·주소가 보이는지 본다.
-- [ ] **Step 8-1: exe 이름 검사** (R1 검토 결정, 2026-12-21, 5.1 표) — 실행 중인 exe의 파일 이름이 `UsageBar.exe`가 아니면 연결·다시 연결을 거부하고 "파일 이름을 UsageBar.exe로 바꾼 뒤 다시 실행하세요"를 안내한다(`$`·백틱 경로 거부와 같은 방식). 실패하는 테스트를 먼저 쓴다: `UsageBar (1).exe` 경로로 연결 → 거부, 이미 연결된 상태에서 다시 연결(`PathUpdated` 상황) → 거부, 소문자 `usagebar.exe` → 받아들임(기존 인식 `IsOurExe`와 같은 대소문자 무시 비교를 쓴다). 설계서 12.1 ClaudeSettings 줄에 이 경우를 더한다.
-- [ ] **Step 9: 검토, 마무리** (공통)
+- [x] **Step 8-1: exe 이름 검사** (결과: `SettingsOutcome.RejectedExeName`·`FlowProblem.ExeName`, `$` 검사 다음에 `StatusLineCommand.IsOurExe`로 검사. R3 검토 결정으로 안내는 "UsageBar를 종료(미니 창 우클릭 → 종료)한 뒤 파일 이름을 UsageBar.exe로 바꾸고 다시 실행하세요. 자동 실행을 켰다면 메뉴에서 다시 켜세요"로, `$` 경로 안내도 같은 방식으로) (R1 검토 결정, 2026-12-21, 5.1 표) — 실행 중인 exe의 파일 이름이 `UsageBar.exe`가 아니면 연결·다시 연결을 거부하고 "파일 이름을 UsageBar.exe로 바꾼 뒤 다시 실행하세요"를 안내한다(`$`·백틱 경로 거부와 같은 방식). 실패하는 테스트를 먼저 쓴다: `UsageBar (1).exe` 경로로 연결 → 거부, 이미 연결된 상태에서 다시 연결(`PathUpdated` 상황) → 거부, 소문자 `usagebar.exe` → 받아들임(기존 인식 `IsOurExe`와 같은 대소문자 무시 비교를 쓴다). 설계서 12.1 ClaudeSettings 줄에 이 경우를 더한다.
+- [x] **Step 9: 검토, 마무리** (공통) — reviewer 4건(중간 1, 낮음 3), review-checker가 첫 실행 자동 실행 등록 문제를 더 찾음. 2026-12-21 Nas 결정(추천대로): exe 경로·이름 거부 안내에 종료 단계와 자동 실행 다시 켜기(한/영, README 119·120줄, 설계서 5.1), `build.cmd` 아이콘 주석, 설계서 12.1 AppInfo 줄, Step 6 다시 만드는 명령. Files에 `build.cmd`(주석)·README 두 개 추가.
 
 ## R4. GitHub Actions
 

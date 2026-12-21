@@ -116,8 +116,8 @@ UsageBar shows the usage values that Claude Code passes to the statusline comman
 - The original command chains commands (`&&`, `||`, `;`, `&`, `|`, newline).
 - The original command uses syntax UsageBar cannot check (`$(`, `${`, backtick, `$'`, `#`).
 - `statusLine` is not an object, has a `type` other than `command`, or the command is empty.
-- The exe path contains `$` or `` ` `` (move it to another folder and run it again).
-- The exe file name is not `UsageBar.exe` (rename it and run it again).
+- The exe path contains `$` or `` ` `` (exit UsageBar, move it to another folder and run it again; if you turned on Start with Windows, turn it on again from the menu).
+- The exe file name is not `UsageBar.exe` (exit UsageBar, rename it and run it again; if you turned on Start with Windows, turn it on again from the menu).
 - The path in the `CLAUDE_CONFIG_DIR` environment variable is not valid.
 
 ## Manual setup

@@ -68,7 +68,7 @@ namespace UsageBar
             return parsed;
         }
 
-        private static bool IsOurExe(string path)
+        internal static bool IsOurExe(string path)
         {
             int slash = Math.Max(path.LastIndexOf('/'), path.LastIndexOf('\\'));
             return string.Equals(path.Substring(slash + 1), ExeFileName, StringComparison.OrdinalIgnoreCase);
@@ -130,7 +130,8 @@ namespace UsageBar
         RejectedCompound,     // 최상위 연산자가 있는 명령: 수동 설정 안내
         RejectedUnsupported,  // statusLine이 객체가 아님, type이 command가 아님, 빈 명령
         RejectedInvalidJson,  // settings.json이 엄격한 JSON 객체가 아니거나 다시 쓸 수 없는 값이 있음: 중단하고 안내
-        RejectedExePath       // exe 경로에 $나 백틱이 있음(bash가 큰따옴표 안에서도 풀어 씀): exe를 다른 폴더로 옮기라고 안내
+        RejectedExePath,      // exe 경로에 $나 백틱이 있음(bash가 큰따옴표 안에서도 풀어 씀): exe를 다른 폴더로 옮기라고 안내
+        RejectedExeName       // exe 파일 이름이 UsageBar.exe가 아님: 연결해도 연결로 알아보지 못하므로 이름을 바꾸라고 안내
     }
 
     public sealed class SettingsPlan
@@ -194,6 +195,8 @@ namespace UsageBar
         public static SettingsPlan PlanConnect(string settingsText, string exePath)
         {
             if (!IsSafeExePath(exePath)) return Result(SettingsOutcome.RejectedExePath, null, null, null);
+            // 5.1: 연결된 명령은 파일 이름으로 알아본다(IsOurExe). 다른 이름으로 연결하면 미연결로 보이고 다시 누르면 두 번 감싸진다.
+            if (!StatusLineCommand.IsOurExe(exePath)) return Result(SettingsOutcome.RejectedExeName, null, null, null);
             Dictionary<string, object> root;
             if (!TryParseRoot(settingsText, out root)) return Result(SettingsOutcome.RejectedInvalidJson, null, null, null);
             object raw;

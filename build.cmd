@@ -8,7 +8,7 @@ if not exist "%CSC%" (
   exit /b 1
 )
 if not exist dist mkdir dist
-rem Design spec 11.1 (icon is optional until spec section 16 item 5 is decided).
+rem Design spec 11.1 (build works without assets\app.ico).
 set "COMMON=/nologo /utf8output /codepage:65001 /optimize+ /lib:%FW%\WPF /r:System.Web.Extensions.dll /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /r:WindowsBase.dll"
 set "ICON="
 if exist assets\app.ico set "ICON=/win32icon:assets\app.ico"

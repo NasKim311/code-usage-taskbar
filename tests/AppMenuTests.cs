@@ -44,6 +44,7 @@ namespace UsageBar.Tests
                 Assert.Null(ok.Text, "nothing read");
                 Assert.Equal(FlowProblem.GitBashMissing, SettingsFlow.PrepareConnect(at, Exe, GitMissing).Problem, "no Git Bash");
                 Assert.Equal(FlowProblem.ExePath, SettingsFlow.PrepareConnect(at, @"C:\a$b\UsageBar.exe", GitFound).Problem, "$ in the exe path");
+                Assert.Equal(FlowProblem.ExeName, SettingsFlow.PrepareConnect(at, @"C:\Tools\UsageBar (1).exe", GitFound).Problem, "renamed exe");
 
                 File.WriteAllText(path, "{\"statusLine\":{\"type\":\"command\",\"command\":\"a && b\"}}");
                 SettingsFlow compound = SettingsFlow.PrepareConnect(at, Exe, GitFound);
