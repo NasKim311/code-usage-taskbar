@@ -545,14 +545,19 @@ namespace UsageBar
             }
         }
 
-        // 가로 막대: 바탕을 끝이 둥근 막대로 칠하고, 사용률만큼 왼쪽부터 6.3 그라데이션으로 채운다(그라데이션은 채운 부분 폭에 걸친다).
         private static void DrawHorizontalBar(Graphics g, WindowView view, bool five, BarTheme theme, Rectangle track)
         {
-            FillPath(g, theme.Track, Rounded(track, Math.Min(track.Width, track.Height) / 2f));
-            if (!view.HasFill) return;
-            float fill = (float)(track.Width * view.BarFraction);
+            DrawBar(g, theme.Track, view.HasFill ? theme.ColorsFor(five, view.Level) : null, view.BarFraction, track);
+        }
+
+        // 가로 막대: 바탕을 끝이 둥근 막대로 칠하고, 사용률만큼 왼쪽부터 6.3 그라데이션으로 채운다(그라데이션은 채운 부분 폭에 걸친다).
+        // colors가 null이면(값 없음·N/A·추정값) 바탕만 칠한다. 패널 사용량 카드도 쓴다(6.7).
+        internal static void DrawBar(Graphics g, Color trackColor, LimitColors colors, double fraction, Rectangle track)
+        {
+            FillPath(g, trackColor, Rounded(track, Math.Min(track.Width, track.Height) / 2f));
+            if (colors == null) return;
+            float fill = (float)(track.Width * fraction);
             if (fill < 0.01f) return;
-            LimitColors colors = theme.ColorsFor(five, view.Level);
             using (GraphicsPath path = HorizontalFill(track, fill))
             using (var brush = new LinearGradientBrush(new PointF(track.X, 0), new PointF(track.X + fill, 0), colors.BarStart, colors.BarEnd))
             {
@@ -624,7 +629,8 @@ namespace UsageBar
         }
 
         // 6.1 자물쇠: 시안 SVG(viewBox 24, 선 굵기 2.2)의 몸통 rect(3,11,18,11, rx 2)와 고리 path(M7 11 V7 a5 5 0 0 1 10 0 v4).
-        private static void DrawLock(Graphics g, Color color, float x, float centerY, float size)
+        // 패널 배지도 같은 모양이다(6.7).
+        internal static void DrawLock(Graphics g, Color color, float x, float centerY, float size)
         {
             float k = size / 24f;
             float top = centerY - size / 2f;
@@ -645,7 +651,7 @@ namespace UsageBar
         }
 
         // 막대 사각형: 가로 가장자리는 각각 반올림하고(이웃 열과 맞물리게), 세로는 위를 반올림한 뒤 두께를 반올림한다(줄마다 두께가 같게).
-        private static Rectangle BarRect(float x, float y, float width, float height)
+        internal static Rectangle BarRect(float x, float y, float width, float height)
         {
             int left = Round(x);
             int top = Round(y);

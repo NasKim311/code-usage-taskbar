@@ -85,6 +85,9 @@ namespace UsageBar
         public const int WM_SYSKEYDOWN = 0x0104;
         public const int WM_SYSKEYUP = 0x0105;
         public const int WM_SYSCHAR = 0x0106;
+        // 활성 위쪽 창(메뉴·패널)이 WinForms 메시지 루프에서 모든 키를 받게 한다(D6 Step 4)
+        public const int WM_GETDLGCODE = 0x0087;
+        public const int DLGC_WANTALLKEYS = 0x0004;
 
         [StructLayout(LayoutKind.Sequential)]
         public struct POINT

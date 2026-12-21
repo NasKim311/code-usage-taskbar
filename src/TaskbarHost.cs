@@ -38,6 +38,13 @@ namespace UsageBar
             return taskbar.Left < monitor.Left || taskbar.Top < monitor.Top || taskbar.Right > monitor.Right || taskbar.Bottom > monitor.Bottom;
         }
 
+        // 6.7(D6 검토 결정): 겹침 창이 자동 숨김(작업표시줄이 화면 밖)만으로 숨은 경우. 이때는 패널을 닫지 않고 직전 자리에 둔다.
+        // 붙이기 창은 작업표시줄과 함께 내려가 숨지 않고, 자리가 없어 숨은 것(Hidden)은 진짜로 숨은 것이다.
+        public static bool HiddenByAutoHide(bool attached, BarForm form, bool taskbarOffScreen)
+        {
+            return !attached && form != BarForm.Hidden && taskbarOffScreen;
+        }
+
         // 바탕 화면과 작업표시줄은 전체 화면 앱이 아니다.
         public static bool IsShellClass(string className)
         {
@@ -84,11 +91,13 @@ namespace UsageBar
             public string ScannedSignature;
             public BarForm? Previous;
             public bool? PreviousLock;   // 직전 배치의 자물쇠(7.2.2: 자물쇠가 바뀐 계산은 여유를 보지 않는다)
+            public PopupAnchor KeptAnchor;   // 자동 숨김만으로 숨은 동안 쓰는 직전 자리(패널이 그대로 남는다, 6.7 D6 검토 결정)
         }
 
         public event Action<BarWindow> RightClick;
         public event Action<BarWindow> Pressed;   // 미니 창의 왼쪽·오른쪽 단추를 누름(툴팁을 닫고, 메뉴도 닫는다, D5)
-        public event Action<BarWindow> LeftClick;   // 6.1: 패널 열기·닫기(D6에서 GuiApp이 받는다)
+        public event Action<BarWindow> LeftClick;   // 6.1·6.7: 패널 열기·닫기(GuiApp이 받는다)
+        public event Action<BarWindow> WindowChanged;   // 미니 창을 다시 놓았거나 숨겼거나 없앴다(6.7: 패널이 따라가거나 닫힌다)
         public event Action<string> Traced;   // 확인용 기록(HostCheck). 창 제목·경로는 넣지 않는다
 
         private readonly bool forceOverlay;
@@ -101,6 +110,7 @@ namespace UsageBar
         private IntPtr objectHook;
         private IntPtr foregroundHook;
         private BarState state;
+        private BarWindow activeBar;   // 패널을 연 미니 창(6.1: 패널이 열려 있는 동안 호버 색)
         private string appWindows;
         // 7.2.1 기록은 주·보조 작업표시줄별로 한 번(창을 다시 만들어도 다시 쓰지 않게). [0] 주, [1] 보조
         private readonly BaselineSource[] loggedSource = { BaselineSource.SystemTray, BaselineSource.SystemTray };
@@ -157,6 +167,37 @@ namespace UsageBar
             set { tooltip.Blocked = value; }
         }
 
+        // 6.1: 패널을 연 미니 창은 패널이 열려 있는 동안 호버 색으로 그린다(그림 key의 호버에 넣는다). null이면 없음.
+        public BarWindow ActiveBar
+        {
+            get { return activeBar; }
+            set
+            {
+                if (activeBar == value) return;
+                BarWindow old = activeBar;
+                activeBar = value;
+                foreach (Slot slot in new List<Slot>(slots.Values))
+                {
+                    if (slot.Window == old || slot.Window == value) Place(slot);
+                }
+            }
+        }
+
+        // 위쪽 창(툴팁·패널)을 띄울 자리. 그 미니 창이 지금 보이지 않으면 null이다.
+        public PopupAnchor AnchorFor(BarWindow window)
+        {
+            Slot slot;
+            if (disposed || window == null || !slots.TryGetValue(window.Taskbar, out slot) || slot.Window != window) return null;
+            if (!window.Visible) return slot.KeptAnchor;   // 자동 숨김만으로 숨었으면 직전 자리, 아니면 null(패널이 닫힌다)
+            var anchor = new PopupAnchor();
+            anchor.Scale = slot.Dpi / 96.0;
+            anchor.Anchor = window.Bounds;
+            anchor.Taskbar = slot.Rect;
+            anchor.Monitor = Native.MonitorRect(slot.Taskbar);
+            anchor.Work = Native.WorkArea(slot.Taskbar);
+            return anchor;
+        }
+
         // 테마가 바뀌면 작업표시줄 모양도 바뀔 수 있어 다시 읽는다(7.2.3).
         public void RescanAll()
         {
@@ -203,8 +244,10 @@ namespace UsageBar
                 Slot old = slots[taskbar];
                 if (found.Contains(taskbar) && Native.IsWindow(taskbar) && old.Window.Handle != IntPtr.Zero) continue;
                 tooltip.Forget(old.Window);
+                if (activeBar == old.Window) activeBar = null;
                 old.Window.Dispose();
                 slots.Remove(taskbar);
+                Changed(old.Window);   // 패널이 이 창에 열려 있으면 닫힌다(6.7)
             }
             foreach (IntPtr taskbar in top.Taskbars)
             {
@@ -290,17 +333,23 @@ namespace UsageBar
         // 6.4 툴팁 자리와 내용. 그 미니 창이 보이지 않거나 그릴 값이 없으면 null(띄우지 않음).
         private TipTarget LocateTooltip(BarWindow window)
         {
-            Slot slot;
-            if (disposed || state == null || !slots.TryGetValue(window.Taskbar, out slot) || slot.Window != window || !window.Visible) return null;
+            PopupAnchor anchor = state == null ? null : AnchorFor(window);
+            if (anchor == null) return null;
             var target = new TipTarget();
             target.Content = state.Tooltip;
             target.Theme = state.Theme;
-            target.Scale = slot.Dpi / 96.0;
-            target.Anchor = window.Bounds;
-            target.Taskbar = slot.Rect;
-            target.Monitor = Native.MonitorRect(slot.Taskbar);
-            target.Work = Native.WorkArea(slot.Taskbar);
+            target.Scale = anchor.Scale;
+            target.Anchor = anchor.Anchor;
+            target.Taskbar = anchor.Taskbar;
+            target.Monitor = anchor.Monitor;
+            target.Work = anchor.Work;
             return target;
+        }
+
+        private void Changed(BarWindow window)
+        {
+            Action<BarWindow> handler = WindowChanged;
+            if (handler != null) handler(window);
         }
 
         // 7.2.3 2초 점검: 싼 값만 비교하고 바뀌었을 때만 다시 읽는다. 7.3: 부모가 사라졌으면 다시 붙인다.
@@ -467,20 +516,26 @@ namespace UsageBar
             slot.PreviousLock = input.Lock;
             if (placement.Form == BarForm.Hidden || (!slot.Window.Attached && OverlayHidden(slot)))
             {
+                // 자동 숨김만으로 숨으면 직전 자리를 남겨, 패널이 닫히지 않고 그 자리에 남는다(붙이기 방식과 같게, 6.7 D6 검토 결정).
+                bool autoHide = WindowRules.HiddenByAutoHide(slot.Window.Attached, placement.Form,
+                    WindowRules.TaskbarOffScreen(Native.WindowRect(slot.Taskbar), Native.MonitorRect(slot.Taskbar)));
+                PopupAnchor kept = autoHide ? (slot.KeptAnchor ?? AnchorFor(slot.Window)) : null;
                 slot.Window.Hide();
+                slot.KeptAnchor = kept;
                 tooltip.Forget(slot.Window);
+                Changed(slot.Window);
                 return;
             }
             BarForm form = placement.Form;
             PxRect window = placement.Window;
             BarModel model = state.Model;
             BarTheme theme = state.Theme;
-            bool hover = slot.Window.Hover;
+            bool hover = slot.Window.Hover || slot.Window == activeBar;
             string key = form + "|" + slot.Dpi + "|" + window.Width + "x" + window.Height + "|" + (theme.IsLight ? "light" : "dark") + "|" + (hover ? "hover" : "") + "|" + model.Key;
             int i = slot.Primary ? 0 : 1;
             try
             {
-                // 호버는 바로 바뀐다. 0.18초 전환(6.8)은 D7에서 넣는다. 패널이 열려 있을 때 진하게 두는 것(6.1)은 D6에서 넣는다.
+                // 호버는 바로 바뀐다. 0.18초 전환(6.8)은 D7에서 넣는다.
                 slot.Window.Show(window, key, () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height, hover));
                 paintFailing[i] = false;
             }
@@ -491,10 +546,14 @@ namespace UsageBar
                 if (!paintFailing[i]) ErrorLog.Write("Taskbar.Paint", ex);
                 paintFailing[i] = true;
                 slot.Window.Hide();
+                slot.KeptAnchor = null;
                 tooltip.Forget(slot.Window);
+                Changed(slot.Window);
                 return;
             }
+            slot.KeptAnchor = null;
             tooltip.Refresh(slot.Window);   // 6.4: 떠 있으면 새 자리·값으로 다시 맞춘다
+            Changed(slot.Window);           // 6.7: 패널도 새 자리로 따라간다
         }
 
         // 7.1 2: 겹침 방식은 그 모니터를 전부 덮는 전경 창(제목 표시줄이 있는 최대화 창 제외)이 있거나,

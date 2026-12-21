@@ -28,6 +28,15 @@ namespace UsageBar.Tests
         }
 
         [Test]
+        public static void AutoHideAloneKeepsThePanel()   // 6.7(D6 검토 결정): 자동 숨김만으로 숨은 겹침 창은 패널을 닫지 않는다
+        {
+            Assert.True(WindowRules.HiddenByAutoHide(false, BarForm.Wide, true), "overlay, taskbar slid down");
+            Assert.False(WindowRules.HiddenByAutoHide(true, BarForm.Wide, true), "attached window moves with the taskbar (never hidden for it)");
+            Assert.False(WindowRules.HiddenByAutoHide(false, BarForm.Hidden, true), "no room: hidden for real");
+            Assert.False(WindowRules.HiddenByAutoHide(false, BarForm.Wide, false), "taskbar shown: full screen or other reason");
+        }
+
+        [Test]
         public static void ShellWindowsAreNotFullScreenApps()
         {
             Assert.True(WindowRules.IsShellClass("Progman"), "desktop");

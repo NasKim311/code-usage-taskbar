@@ -315,8 +315,19 @@ namespace UsageBar
             return MenuLayout.Arrange(rows, widths, BarPainter.Measure(g, Check, fonts.Check), scale);
         }
 
-        // 그림자까지 담은 비트맵(PopupPainter). 카드는 왼쪽 위에서 ShadowMargin만큼 떨어져 있다. selected: 호버 배경을 그릴 항목(-1이면 없음).
+        // 그림자까지 담은 비트맵(PopupPainter, 그리기 표·테스트). 카드는 왼쪽 위에서 ShadowMargin만큼 떨어져 있다. selected: 호버 배경을 그릴 항목(-1이면 없음).
         public static Bitmap Paint(IList<MenuRow> rows, int selected, bool light, double scale)
+        {
+            return Render(rows, selected, light, scale, true);
+        }
+
+        // 카드만 담은 비트맵(카드 크기). 메뉴 창은 그림자를 따로 그린다(ShadowedPopup, D6 검토 결정).
+        public static Bitmap PaintCard(IList<MenuRow> rows, int selected, bool light, double scale)
+        {
+            return Render(rows, selected, light, scale, false);
+        }
+
+        private static Bitmap Render(IList<MenuRow> rows, int selected, bool light, double scale, bool withShadow)
         {
             PopupStyle style = PopupStyle.Menu(light);
             BarTheme theme = BarTheme.For(light);
@@ -329,7 +340,8 @@ namespace UsageBar
                     g.TextRenderingHint = TextRenderingHint.AntiAlias;
                     geometry = Arrange(g, rows, fonts, scale);
                 }
-                return PopupPainter.Paint(geometry.Card, style, scale, g => DrawContent(g, rows, geometry, selected, light, theme, style, fonts, scale));
+                Action<Graphics> content = g => DrawContent(g, rows, geometry, selected, light, theme, style, fonts, scale);
+                return withShadow ? PopupPainter.Paint(geometry.Card, style, scale, content) : PopupPainter.PaintCard(geometry.Card, style, scale, content);
             }
         }
 
@@ -393,11 +405,10 @@ namespace UsageBar
     // - 움직임 없이 바로 뜨고 닫힌다(D5 결정).
     internal sealed class MenuWindow : IDisposable
     {
-        private readonly PopupWindow window;
+        private readonly ShadowedPopup window;
         private IList<MenuRow> rows;
         private MenuState state;
         private MenuGeometry geometry;
-        private Padding margin;
         private PxRect card;
         private bool light;
         private double scale;
@@ -409,7 +420,7 @@ namespace UsageBar
 
         public MenuWindow(OwnerWindow owner)
         {
-            window = new PopupWindow(owner, false, true);
+            window = new ShadowedPopup(owner);
             window.Handler = OnMessage;
         }
 
@@ -438,7 +449,6 @@ namespace UsageBar
             scale = monitorScale;
             state = new MenuState(rows);
             geometry = MenuPainter.Arrange(rows, scale);
-            margin = PopupPainter.ShadowMargin(PopupStyle.Menu(light), scale);
             card = MenuLayout.Place(cursor.X, cursor.Y, monitor, geometry.Card.Width, geometry.Card.Height);
             tracking = false;
             lastMouse = null;
@@ -469,7 +479,6 @@ namespace UsageBar
 
         private bool Repaint()
         {
-            var rect = new PxRect(card.Left - margin.Left, card.Top - margin.Top, card.Right + margin.Right, card.Bottom + margin.Bottom);
             int selected = state.Selected;
             IList<MenuRow> paintRows = rows;
             bool paintLight = light;
@@ -478,7 +487,7 @@ namespace UsageBar
             // 실패하면 부르는 쪽이 메뉴를 닫는다. 기록은 실패가 시작될 때 원인별로 한 번만 쓴다(TooltipCard와 같다).
             try
             {
-                if (!window.Show(rect, key, () => MenuPainter.Paint(paintRows, selected, paintLight, paintScale)))
+                if (!window.Show(card, PopupStyle.Menu(light), scale, key, () => MenuPainter.PaintCard(paintRows, selected, paintLight, paintScale)))
                 {
                     if (!paintFailing) ErrorLog.Note("Menu.Paint", "UpdateLayeredWindow failed");
                     paintFailing = true;
@@ -515,11 +524,10 @@ namespace UsageBar
             else if (state != null && state.Selected != before && !Repaint()) Finish(0);
         }
 
-        // 카드 왼쪽 위가 (0, 0)인 좌표. lParam은 창 좌표(부호 있는 16비트 두 개)다.
+        // 카드 왼쪽 위가 (0, 0)인 좌표. 카드 창은 카드 사각형만 덮으므로 창 좌표와 같다. lParam은 부호 있는 16비트 두 개다.
         private Point CardPoint(IntPtr lParam)
         {
-            Point point = WindowPoint(lParam);
-            return new Point(point.X - margin.Left, point.Y - margin.Top);
+            return WindowPoint(lParam);
         }
 
         private static Point WindowPoint(IntPtr lParam)

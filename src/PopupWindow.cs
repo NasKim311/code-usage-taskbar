@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -92,8 +93,35 @@ namespace UsageBar
             return new Padding(spread, Math.Max(0, spread - y), spread, spread + y);
         }
 
+        // 그림자와 카드를 한 장에 담은 비트맵(툴팁 창, 그리기 표·테스트). 그림자 비트맵 위에 카드 비트맵을 겹친다.
         // card: 카드 크기(px). content는 카드 왼쪽 위가 (0, 0)인 좌표로 배경·테두리 위에 그린다.
         public static Bitmap Paint(Size card, PopupStyle style, double scale, Action<Graphics> content)
+        {
+            Padding margin = ShadowMargin(style, scale);
+            Bitmap bitmap = PaintShadow(card, style, scale);
+            try
+            {
+                using (Bitmap face = PaintCard(card, style, scale, content))
+                using (Graphics g = Graphics.FromImage(bitmap))
+                {
+                    g.CompositingMode = CompositingMode.SourceOver;
+                    g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                    g.PixelOffsetMode = PixelOffsetMode.Half;
+                    g.DrawImage(face, new Rectangle(margin.Left, margin.Top, face.Width, face.Height));
+                }
+                return bitmap;
+            }
+            catch
+            {
+                // 돌려주지 못한 비트맵은 여기서 버린다(BarPainter.Paint와 같다).
+                bitmap.Dispose();
+                throw;
+            }
+        }
+
+        // 그림자만 담은 비트맵(카드 + ShadowMargin 크기). 카드 자리는 비어 있다(카드가 덮는 만큼 지운다).
+        // 메뉴·패널은 이 비트맵을 마우스가 통과하는 별도 창에 그린다(ShadowedPopup, D6 검토 결정).
+        public static Bitmap PaintShadow(Size card, PopupStyle style, double scale)
         {
             Padding margin = ShadowMargin(style, scale);
             int width = Math.Max(1, card.Width + margin.Horizontal);
@@ -102,25 +130,35 @@ namespace UsageBar
             try
             {
                 var cardRect = new RectangleF(margin.Left, margin.Top, Math.Max(0, card.Width), Math.Max(0, card.Height));
-                float radius = style.Radius * (float)scale;
-                if (style.Shadow.A > 0 && card.Width > 0 && card.Height > 0) DrawShadow(bitmap, cardRect, radius, style, scale);
+                if (style.Shadow.A > 0 && card.Width > 0 && card.Height > 0) DrawShadow(bitmap, cardRect, style.Radius * (float)scale, style, scale);
+                return bitmap;
+            }
+            catch
+            {
+                bitmap.Dispose();
+                throw;
+            }
+        }
+
+        // 카드만 담은 비트맵(카드 크기): 둥근 사각형 배경·테두리와 그 위의 내용. 둥근 모서리 밖은 투명하다.
+        public static Bitmap PaintCard(Size card, PopupStyle style, double scale, Action<Graphics> content)
+        {
+            var bitmap = new Bitmap(Math.Max(1, card.Width), Math.Max(1, card.Height), PixelFormat.Format32bppArgb);
+            try
+            {
+                var cardRect = new RectangleF(0, 0, Math.Max(0, card.Width), Math.Max(0, card.Height));
                 using (Graphics g = Graphics.FromImage(bitmap))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
                     g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                     g.TextRenderingHint = TextRenderingHint.AntiAlias;
-                    DrawCard(g, cardRect, radius, style, scale);
-                    if (content != null)
-                    {
-                        g.TranslateTransform(margin.Left, margin.Top);
-                        content(g);
-                    }
+                    DrawCard(g, cardRect, style.Radius * (float)scale, style, scale);
+                    if (content != null) content(g);
                 }
                 return bitmap;
             }
             catch
             {
-                // 돌려주지 못한 비트맵은 여기서 버린다(BarPainter.Paint와 같다).
                 bitmap.Dispose();
                 throw;
             }
@@ -362,12 +400,88 @@ namespace UsageBar
                 m.Result = new IntPtr(Native.MA_NOACTIVATE);
                 return;
             }
+            // 활성 창(메뉴·패널)은 모든 키를 받는다. WinForms 메시지 루프는 컨트롤이 아닌 창으로 가는 키 메시지를 IsDialogMessage에 넘기는데,
+            // 모든 키를 원한다고 답하지 않으면 Esc는 WM_COMMAND(IDCANCEL)로, 화살표·Enter는 대화상자 이동으로 바뀌어 창까지 오지 않는다(D6 Step 4).
+            if (m.Msg == Native.WM_GETDLGCODE && activate)
+            {
+                m.Result = new IntPtr(Native.DLGC_WANTALLKEYS);
+                return;
+            }
             base.WndProc(ref m);
         }
 
         public void Dispose()
         {
             if (Handle != IntPtr.Zero) DestroyHandle();
+        }
+    }
+
+    // 메뉴(6.5)·패널(6.7) 창: 그림자를 마우스가 통과하는 별도 창으로 나눈다(D6 검토 결정).
+    // - 카드 창은 카드 사각형만 덮고, 그 안의 마우스와 키보드를 받으며 뜰 때 활성 창이 된다.
+    // - 그림자 창은 카드 창 바로 아래에 둔다. 그림자가 작업표시줄·미니 창·다른 창을 덮어도 클릭은 그 아래 창으로 간다
+    //   (그 클릭으로 아래 창이 활성 창이 되면 카드 창은 활성을 잃어 닫힌다). UI 스레드에서만 쓴다.
+    internal sealed class ShadowedPopup : IDisposable
+    {
+        private readonly PopupWindow shadow;
+        private readonly PopupWindow card;
+
+        public ShadowedPopup(OwnerWindow owner)
+        {
+            shadow = new PopupWindow(owner, true);
+            card = new PopupWindow(owner, false, true);
+        }
+
+        // 카드 창의 메시지 처리기
+        public PopupWindow.MessageHandler Handler
+        {
+            get { return card.Handler; }
+            set { card.Handler = value; }
+        }
+
+        // 카드 창(마우스·키보드·활성 창)
+        public IntPtr Handle
+        {
+            get { return card.Handle; }
+        }
+
+        public IntPtr ShadowHandle
+        {
+            get { return shadow.Handle; }
+        }
+
+        public static PxRect ShadowRect(PxRect cardRect, PopupStyle style, double scale)
+        {
+            Padding margin = PopupPainter.ShadowMargin(style, scale);
+            return new PxRect(cardRect.Left - margin.Left, cardRect.Top - margin.Top, cardRect.Right + margin.Right, cardRect.Bottom + margin.Bottom);
+        }
+
+        // cardRect: 카드 사각형(화면 좌표). 그림자는 카드 크기·틀 모양·배율이 같으면 다시 그리지 않는다.
+        // 그림자 창을 먼저 최상위 무리 맨 앞으로 올리고 카드 창을 그 위로 올린다. 하나라도 실패하면 둘 다 숨기고 false.
+        public bool Show(PxRect cardRect, PopupStyle style, double scale, string cardKey, Func<Bitmap> paintCard)
+        {
+            var size = new Size(cardRect.Width, cardRect.Height);
+            string shadowKey = size.Width + "x" + size.Height + "|" + style.Shadow.ToArgb() + "|" + style.ShadowY.ToString("R", CultureInfo.InvariantCulture)
+                + "|" + style.ShadowBlur.ToString("R", CultureInfo.InvariantCulture) + "|" + style.Radius.ToString("R", CultureInfo.InvariantCulture)
+                + "|" + scale.ToString("R", CultureInfo.InvariantCulture);
+            if (!shadow.Show(ShadowRect(cardRect, style, scale), shadowKey, () => PopupPainter.PaintShadow(size, style, scale))
+                || !card.Show(cardRect, cardKey, paintCard))
+            {
+                Hide();
+                return false;
+            }
+            return true;
+        }
+
+        public void Hide()
+        {
+            card.Hide();
+            shadow.Hide();
+        }
+
+        public void Dispose()
+        {
+            card.Dispose();
+            shadow.Dispose();
         }
     }
 }

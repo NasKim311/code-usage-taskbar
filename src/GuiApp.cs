@@ -256,6 +256,8 @@ namespace UsageBar
         private bool autoStartFailing;
         private bool watchFailing;
         private bool refreshing;
+        private bool rendering;        // Render가 미니 창을 다시 놓는 중(패널은 끝에서 한 번 맞춘다)
+        private PanelWindow panel;     // 6.7 패널(D6). 처음 열 때 만든다
         private bool disposed;
 
         // 6.5 두 번째 실행 알림. 고정 WM_APP 번호는 다른 프로그램의 방송과 겹칠 수 있어 이름으로 등록한다(실패하면 0).
@@ -298,6 +300,8 @@ namespace UsageBar
             host = new TaskbarHost(owner, forceOverlay);
             host.RightClick += delegate { ShowMenu(); };
             host.Pressed += delegate { CloseAppMenu(); };   // 미니 창은 눌러도 활성 창을 바꾸지 않아 메뉴가 스스로 닫히지 않는다(D5)
+            host.LeftClick += OnBarLeftClick;
+            host.WindowChanged += OnBarChanged;
             minuteTimer.Tick += delegate { OnMinute(); };
             stateTimer.Interval = StateIntervalMs;
             stateTimer.Tick += async delegate { await RefreshStateAsync(false); };
@@ -506,7 +510,86 @@ namespace UsageBar
             long now = UnixTime.Now();
             BarModel model = BarModel.From(snapshot, now, config.Danger, config.StaleMinutes);
             TooltipContent tooltip = UsageFormatter.TooltipFor(snapshot, connection, now, config.Danger, lang, CultureInfo.CurrentCulture, TimeZoneInfo.Local);
-            host.SetState(new BarState(model, BarTheme.For(light), tooltip, config.OffsetX));
+            rendering = true;
+            try
+            {
+                host.SetState(new BarState(model, BarTheme.For(light), tooltip, config.OffsetX));
+            }
+            finally
+            {
+                rendering = false;
+            }
+            UpdatePanel(now);
+        }
+
+        // 6.7: 미니 창을 왼쪽 클릭하면 패널을 열고, 그 미니 창에 열려 있으면 닫는다. 다른 미니 창이면 그 자리로 옮긴다.
+        // 대화상자가 떠 있으면 앞으로 가져온다(6.5 "한 번에 하나만"에 패널도 들어간다).
+        private void OnBarLeftClick(BarWindow bar)
+        {
+            if (disposed) return;
+            if (menuBusy)
+            {
+                TaskDialogs.BringToFront();
+                return;
+            }
+            if (panel != null && panel.Visible && panel.Bar == bar)
+            {
+                panel.Close();
+                return;
+            }
+            PopupAnchor anchor = host.AnchorFor(bar);
+            if (anchor == null) return;
+            if (panel == null)
+            {
+                panel = new PanelWindow(owner);
+                panel.Closed += OnPanelClosed;
+                panel.GearClicked += delegate { Post(ShowMenu); };   // 6.7: 톱니 → 메뉴(패널 메시지 처리가 끝난 뒤에 연다)
+            }
+            panel.Show(bar, anchor, PanelContentAt(UnixTime.Now()), light);
+            if (!panel.Visible) return;
+            host.ActiveBar = bar;   // 6.1: 패널이 열려 있는 동안 그 미니 창은 호버 색
+            UpdateTooltipBlock();
+        }
+
+        private PanelContent PanelContentAt(long now)
+        {
+            return PanelModel.Build(snapshot, connection, now, config, lang, CultureInfo.CurrentCulture, TimeZoneInfo.Local);
+        }
+
+        // 6.7: 열려 있는 동안 값·설정·테마가 바뀌면 바로 다시 그린다. 패널을 연 미니 창이 숨었으면 닫는다(D6 결정).
+        private void UpdatePanel(long now)
+        {
+            if (panel == null || !panel.Visible) return;
+            PopupAnchor anchor = host.AnchorFor(panel.Bar);
+            if (anchor == null) panel.Close();
+            else panel.Show(panel.Bar, anchor, PanelContentAt(now), light);
+        }
+
+        // 미니 창을 다시 놓았거나 숨겼거나 없앴다: 패널이 그 창에 열려 있으면 따라가거나 닫는다(6.7 D6 결정).
+        private void OnBarChanged(BarWindow bar)
+        {
+            if (rendering || panel == null || !panel.Visible || panel.Bar != bar) return;
+            PopupAnchor anchor = host.AnchorFor(bar);
+            if (anchor == null) panel.Close();
+            else panel.Follow(anchor);
+        }
+
+        private void OnPanelClosed()
+        {
+            if (disposed) return;
+            host.ActiveBar = null;
+            UpdateTooltipBlock();
+        }
+
+        private void ClosePanel()
+        {
+            if (panel != null) panel.Close();
+        }
+
+        // 메뉴·대화상자·패널이 떠 있는 동안 툴팁을 띄우지 않는다(6.4, D4 결정).
+        private void UpdateTooltipBlock()
+        {
+            host.TooltipBlocked = menuBusy || (panel != null && panel.Visible);
         }
 
         private void ScheduleMinute()
@@ -645,6 +728,7 @@ namespace UsageBar
 
         private void ShowMenu()
         {
+            ClosePanel();   // 6.7: 우클릭·톱니·두 번째 실행으로 메뉴를 열면 패널은 닫는다
             ShowAppMenu();
         }
 
@@ -664,6 +748,7 @@ namespace UsageBar
             if (usageWatcher != null) usageWatcher.Dispose();
             if (configWatcher != null) configWatcher.Dispose();
             DisposeAppMenu();
+            if (panel != null) panel.Dispose();
             host.Dispose();
             owner.Dispose();
         }

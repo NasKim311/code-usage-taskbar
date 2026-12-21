@@ -302,14 +302,15 @@ namespace UsageBar
         private bool menuBusy;
         private MenuWindow menuWindow;   // 6.5 직접 그린 메뉴(D5). 처음 열 때 만든다
 
-        // 메뉴·대화상자가 떠 있다. 떠 있는 동안 툴팁을 띄우지 않는다(6.4, D4 결정).
+        // 메뉴·대화상자가 떠 있다. 떠 있는 동안 툴팁을 띄우지 않고(6.4, D4 결정), 패널은 닫는다(6.7: 한 번에 하나만).
         private bool MenuBusy
         {
             get { return menuBusy; }
             set
             {
                 menuBusy = value;
-                host.TooltipBlocked = value;
+                if (value) ClosePanel();
+                UpdateTooltipBlock();
             }
         }
 

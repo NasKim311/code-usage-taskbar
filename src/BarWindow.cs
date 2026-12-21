@@ -51,7 +51,7 @@ namespace UsageBar
     {
         public readonly IntPtr Taskbar;
         public event Action<BarWindow> RightClick;
-        public event Action<BarWindow> LeftClick;      // 6.1: 패널 열기·닫기(패널은 D6에서 연결)
+        public event Action<BarWindow> LeftClick;      // 6.1·6.7: 패널 열기·닫기
         public event Action<BarWindow> HoverChanged;   // 6.1·6.3: 마우스가 올라오거나 벗어남. 받는 쪽이 다시 그린다
         public event Action<BarWindow> Pressed;        // 6.4: 왼쪽·오른쪽 단추를 누름(툴팁을 닫는다)
 

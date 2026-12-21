@@ -17,7 +17,9 @@ namespace UsageBarSpikes
     // D5: 메뉴(6.5) × 상태 × 다크·라이트를 배율마다 그린다(menu-100.png 등). 첫 줄은 시안 항목으로 그린 비교용이다.
     // D4: 툴팁 카드(6.4) × 상태 × 다크·라이트를 배율마다 그린다(tooltip-100.png 등). 툴팁 시안 렌더 폴더를 주면
     // 제목을 뺀 시안(tt-notitle.png)과 같은 바탕(tt-background.png) 위에 그린 우리 카드를 2배로 나란히 놓는다(compare-tooltip.png).
-    // 화면에 창을 띄우지 않는다. 인자: <출력 폴더> [<시안 렌더 폴더: case_1.png 등이 있는 곳>] [<툴팁 시안 렌더 폴더>]
+    // D6: 패널(6.7) × 상태 × 다크·라이트를 배율마다 6줄씩 나눠 그린다(panel-100-1.png 등). 패널 시안 렌더 폴더를 주면 시안마다
+    // 시안 패널과 같은 값으로 그린 우리 패널을 2배로 나란히 놓는다(compare-panel\<시안>.png).
+    // 화면에 창을 띄우지 않는다. 인자: <출력 폴더> [<시안 렌더 폴더: case_1.png 등이 있는 곳>] [<툴팁 시안 렌더 폴더>] [<패널 시안 렌더 폴더>]
     internal static class RenderSheet
     {
         private static readonly TimeZoneInfo Kst = TimeZoneInfo.CreateCustomTimeZone("UTC+9", TimeSpan.FromHours(9), "UTC+9", "UTC+9");
@@ -151,6 +153,17 @@ namespace UsageBarSpikes
                 string name = "menu-" + (scale * 100).ToString("0", CultureInfo.InvariantCulture) + ".png";
                 MenuSheet(scale, scale < 1.2 ? 2 : 1, Path.Combine(outDir, name));
             }
+            List<PanelSample> panels = Panels();
+            foreach (double scale in new[] { 1.0, 1.25, 1.5, 1.75 })
+            {
+                for (int part = 0; part * 6 < panels.Count; part++)
+                {
+                    string name = "panel-" + (scale * 100).ToString("0", CultureInfo.InvariantCulture) + "-" + (part + 1) + ".png";
+                    PanelSheet(panels.GetRange(part * 6, Math.Min(6, panels.Count - part * 6)), scale, Path.Combine(outDir, name));
+                }
+            }
+            string panelMockDir = args.Length > 3 ? args[3] : null;
+            if (panelMockDir != null) ComparePanel(panelMockDir, Path.Combine(outDir, "compare-panel"));
             string fit = Fit();
             File.WriteAllText(Path.Combine(outDir, "fit.txt"), fit, new UTF8Encoding(false));
             Console.Write(fit);
@@ -412,6 +425,196 @@ namespace UsageBarSpikes
                     y += heights[i] + pad;
                 }
                 Save(sheet, zoom, path);
+            }
+        }
+
+        private sealed class PanelSample
+        {
+            public readonly string Name;
+            public readonly PanelContent Content;
+            public readonly bool GearHover;
+
+            public PanelSample(string name, PanelContent content, bool gearHover)
+            {
+                Name = name;
+                Content = content;
+                GearHover = gearHover;
+            }
+        }
+
+        private static PanelContent PanelOf(UsageSnapshot snapshot, ConnectionState connection, Lang lang)
+        {
+            return PanelModel.Build(snapshot, connection, Now, new AppConfig(), lang, lang == Lang.En ? EnTime : KoTime, Kst);
+        }
+
+        // D6: 패널 상태(6.7)와 이름. 시각은 한국 시간대로 고정한다(그림이 PC마다 같게).
+        private static List<PanelSample> Panels()
+        {
+            long week = 3 * 86400 + 4 * 3600;
+            var list = new List<PanelSample>();
+            Action<string, UsageSnapshot, ConnectionState, Lang> add = (name, snapshot, connection, lang) => list.Add(new PanelSample(name, PanelOf(snapshot, connection, lang), false));
+            add("평소 68/41 (주의 칩)", Snap(68, 4800, 41, week, 180), ConnectionState.Connected, Lang.Ko);
+            list.Add(new PanelSample("평소 32/20 + 톱니 호버", PanelOf(Snap(32, 4800, 20, week, 180), ConnectionState.Connected, Lang.Ko), true));
+            add("5h 위험 86/48", Snap(86, 28 * 60, 48, week, 180), ConnectionState.Connected, Lang.Ko);
+            add("7d 위험 52/83", Snap(52, 4800, 83, week, 180), ConnectionState.Connected, Lang.Ko);
+            add("5h 도달 100/54", Snap(100, 74 * 60, 54, week, 0), ConnectionState.Connected, Lang.Ko);
+            add("7d 도달 61/100", Snap(61, 4800, 100, week, 180), ConnectionState.Connected, Lang.Ko);
+            add("5h 초기화 0/59", Snap(68, -1, 59, week, 240), ConnectionState.Connected, Lang.Ko);
+            add("오래됨 34분", Snap(68, 4800, 41, week, 34 * 60), ConnectionState.Connected, Lang.Ko);
+            add("오래됨 + 5h 위험", Snap(86, 28 * 60, 48, week, 34 * 60), ConnectionState.Connected, Lang.Ko);
+            var na = new UsageSnapshot();
+            na.UpdatedAt = Now - 180;
+            add("N/A", na, ConnectionState.Connected, Lang.Ko);
+            add("미연결", null, ConnectionState.NotConnected, Lang.Ko);
+            add("연결됨·데이터 없음", null, ConnectionState.Connected, Lang.Ko);
+            add("경로 불일치", Snap(68, 4800, 41, week, 180), ConnectionState.PathMismatch, Lang.Ko);
+            UsageSnapshot sevenMissing = Snap(68, 4800, 1, week, 180);
+            sevenMissing.SevenDay = null;
+            add("7d 값 없음", sevenMissing, ConnectionState.Connected, Lang.Ko);
+            add("영어 5h 위험", Snap(86, 28 * 60, 48, week, 180), ConnectionState.Connected, Lang.En);
+            add("영어 5h 도달", Snap(100, 74 * 60, 54, week, 0), ConnectionState.Connected, Lang.En);
+            add("영어 N/A", na, ConnectionState.Connected, Lang.En);
+            add("영어 경로 불일치 + 오래됨", Snap(68, 4800, 41, week, 34 * 60), ConnectionState.PathMismatch, Lang.En);
+            return list;
+        }
+
+        private static void PanelSheet(List<PanelSample> panels, double scale, string path)
+        {
+            const int labelWidth = 190;
+            const int pad = 8;
+            int column = 0;
+            var heights = new List<int>();
+            foreach (PanelSample panel in panels)
+            {
+                int rowHeight = 0;
+                foreach (bool light in new[] { false, true })
+                {
+                    PanelGeometry geometry = PanelPainter.Arrange(panel.Content, scale);
+                    System.Windows.Forms.Padding margin = PopupPainter.ShadowMargin(PanelColors.Frame(panel.Content.State, light), scale);
+                    column = Math.Max(column, geometry.Card.Width + margin.Horizontal);
+                    rowHeight = Math.Max(rowHeight, geometry.Card.Height + margin.Vertical);
+                }
+                heights.Add(rowHeight);
+            }
+            int width = labelWidth + 2 * (column + pad);
+            int height = 26;
+            foreach (int h in heights) height += h + pad;
+            using (var sheet = new Bitmap(width, height, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(sheet))
+            using (var labelFont = new Font("Malgun Gothic", 11f, FontStyle.Regular, GraphicsUnit.Pixel))
+            {
+                g.Clear(Color.White);
+                g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                g.DrawString("패널(6.7), 배율 " + (scale * 100).ToString("0", CultureInfo.InvariantCulture) + "% (왼쪽 다크, 오른쪽 라이트. 바탕은 시험용 바탕화면 색)", labelFont, Brushes.Black, 4, 6);
+                int y = 26;
+                for (int i = 0; i < panels.Count; i++)
+                {
+                    g.DrawString(panels[i].Name, labelFont, Brushes.Black, 4, y + 8);
+                    int x = labelWidth;
+                    foreach (bool light in new[] { false, true })
+                    {
+                        using (var desktop = new SolidBrush(light ? LightDesktop : DarkDesktop))
+                        {
+                            g.FillRectangle(desktop, x, y, column, heights[i]);
+                        }
+                        PanelGeometry geometry = PanelPainter.Arrange(panels[i].Content, scale);
+                        using (Bitmap card = PanelPainter.Paint(panels[i].Content, geometry, panels[i].GearHover, light))
+                        {
+                            g.DrawImage(card, new Rectangle(x, y, card.Width, card.Height), 0, 0, card.Width, card.Height, GraphicsUnit.Pixel);
+                        }
+                        x += column + pad;
+                    }
+                    y += heights[i] + pad;
+                }
+                sheet.Save(path, ImageFormat.Png);
+            }
+        }
+
+        private sealed class PanelMock
+        {
+            public readonly string File;
+            public readonly float Height;   // 시안 패널 높이(headless Edge 측정). 카드 왼쪽 위는 모든 시안에서 (18, 20)이다
+            public readonly bool Light;
+            public readonly UsageSnapshot Snapshot;
+            public readonly ConnectionState Connection;
+
+            public PanelMock(string file, float height, bool light, UsageSnapshot snapshot, ConnectionState connection)
+            {
+                File = file;
+                Height = height;
+                Light = light;
+                Snapshot = snapshot;
+                Connection = connection;
+            }
+        }
+
+        // 패널 시안 렌더(900×1000, 1배)와 값. 값은 시안 글자와 같게 둔다(시각·남은 시간 형식은 6.7을 따른다).
+        private static List<PanelMock> PanelMocks()
+        {
+            long week = 3 * 86400 + 4 * 3600;
+            var na = new UsageSnapshot();
+            na.UpdatedAt = Now - 180;
+            var mocks = new List<PanelMock>();
+            mocks.Add(new PanelMock("option_2_11_fluent_mica", 272f, false, Snap(68, 4800, 41, week, 180), ConnectionState.Connected));
+            mocks.Add(new PanelMock("1_80_amber", 317.52f, false, Snap(86, 28 * 60, 48, week, 180), ConnectionState.Connected));
+            mocks.Add(new PanelMock("2_100_critical", 333f, false, Snap(100, 74 * 60, 54, week, 0), ConnectionState.Connected));
+            mocks.Add(new PanelMock("3_1", 304f, false, null, ConnectionState.Connected));
+            mocks.Add(new PanelMock("4_n_a", 261.19f, false, na, ConnectionState.Connected));
+            mocks.Add(new PanelMock("5_0", 259f, false, Snap(68, -1, 59, week, 240), ConnectionState.Connected));
+            mocks.Add(new PanelMock("6_30_50", 255f, false, Snap(68, 4800, 41, week, 34 * 60), ConnectionState.Connected));
+            mocks.Add(new PanelMock("_1", 272f, true, Snap(68, 4800, 41, week, 180), ConnectionState.Connected));
+            mocks.Add(new PanelMock("80", 317.52f, true, Snap(86, 28 * 60, 48, week, 180), ConnectionState.Connected));
+            mocks.Add(new PanelMock("100", 333f, true, Snap(100, 74 * 60, 54, week, 0), ConnectionState.Connected));
+            return mocks;
+        }
+
+        // 시안 렌더는 바탕 그림이 가로 440px마다 되풀이된다. 우리 패널은 오른쪽 칸의 같은 자리(패널 없음)를 바탕으로 그린다.
+        private static void ComparePanel(string mockDir, string outDir)
+        {
+            const int zoom = 2;
+            const int pad = 16;
+            const int gap = 20;
+            Directory.CreateDirectory(outDir);
+            foreach (PanelMock mock in PanelMocks())
+            {
+                string file = Path.Combine(mockDir, mock.File + ".png");
+                if (!File.Exists(file)) continue;
+                PanelContent content = PanelOf(mock.Snapshot, mock.Connection, Lang.Ko);
+                PanelGeometry geometry = PanelPainter.Arrange(content, 1.0);
+                int cropWidth = 404 + 2 * pad;
+                int cropHeight = (int)Math.Ceiling(Math.Max(mock.Height, geometry.Card.Height)) + 2 * pad;
+                var source = new Rectangle(18 - pad, 20 - pad, cropWidth, cropHeight);
+                using (var render = new Bitmap(file))
+                using (var crop = new Bitmap(cropWidth, cropHeight, PixelFormat.Format32bppArgb))
+                using (var ours = new Bitmap(cropWidth, cropHeight, PixelFormat.Format32bppArgb))
+                {
+                    using (Graphics cg = Graphics.FromImage(crop))
+                    {
+                        cg.DrawImage(render, new Rectangle(0, 0, cropWidth, cropHeight), source, GraphicsUnit.Pixel);
+                    }
+                    using (Graphics og = Graphics.FromImage(ours))
+                    {
+                        og.DrawImage(render, new Rectangle(0, 0, cropWidth, cropHeight), new Rectangle(source.X + 440, source.Y, cropWidth, cropHeight), GraphicsUnit.Pixel);
+                        System.Windows.Forms.Padding margin = PopupPainter.ShadowMargin(PanelColors.Frame(content.State, mock.Light), 1.0);
+                        using (Bitmap panel = PanelPainter.Paint(content, geometry, false, mock.Light))
+                        {
+                            og.DrawImage(panel, new Rectangle(pad - margin.Left, pad - margin.Top, panel.Width, panel.Height), 0, 0, panel.Width, panel.Height, GraphicsUnit.Pixel);
+                        }
+                    }
+                    using (var sheet = new Bitmap(cropWidth * zoom * 2 + gap, cropHeight * zoom + 30, PixelFormat.Format32bppArgb))
+                    using (Graphics g = Graphics.FromImage(sheet))
+                    using (var labelFont = new Font("Malgun Gothic", 12f, FontStyle.Regular, GraphicsUnit.Pixel))
+                    {
+                        g.Clear(Color.White);
+                        g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                        g.DrawString(mock.File + " (왼쪽: 시안 렌더 " + mock.Height.ToString("0.##", CultureInfo.InvariantCulture) + "px / 오른쪽: UsageBar " + geometry.Card.Height + "px, 2배, 카드 왼쪽 위를 맞춤)", labelFont, Brushes.Black, 4, 8);
+                        g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                        g.PixelOffsetMode = PixelOffsetMode.Half;
+                        g.DrawImage(crop, new Rectangle(0, 30, cropWidth * zoom, cropHeight * zoom), 0, 0, cropWidth, cropHeight, GraphicsUnit.Pixel);
+                        g.DrawImage(ours, new Rectangle(cropWidth * zoom + gap, 30, cropWidth * zoom, cropHeight * zoom), 0, 0, cropWidth, cropHeight, GraphicsUnit.Pixel);
+                        sheet.Save(Path.Combine(outDir, mock.File + ".png"), ImageFormat.Png);
+                    }
+                }
             }
         }
 

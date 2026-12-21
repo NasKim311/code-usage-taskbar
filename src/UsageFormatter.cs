@@ -222,8 +222,8 @@ namespace UsageBar
             content.Rows.Add(reset);
         }
 
-        // 6.4: 한국어 M/d(요일), 영어 ddd M/d
-        private static string DatePart(Lang lang, DateTime local)
+        // 6.4: 한국어 M/d(요일), 영어 ddd M/d. 패널 정보 칸·띠도 쓴다(6.7).
+        internal static string DatePart(Lang lang, DateTime local)
         {
             string monthDay = local.ToString("M/d", CultureInfo.InvariantCulture);
             if (lang == Lang.Ko) return monthDay + "(" + KoNames.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek) + ")";
@@ -249,8 +249,8 @@ namespace UsageBar
             return "in " + text;
         }
 
-        // 마지막 갱신(결정 5)
-        private static string Ago(Lang lang, long seconds)
+        // 마지막 갱신(결정 5). 패널 아래 줄과 오래됨 칩도 쓴다(6.7).
+        internal static string Ago(Lang lang, long seconds)
         {
             if (seconds < 60) return lang == Lang.Ko ? "방금" : "just now";
             if (seconds < 3600) return lang == Lang.Ko ? seconds / 60 + "분 전" : seconds / 60 + " min ago";
