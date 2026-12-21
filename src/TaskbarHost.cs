@@ -87,6 +87,7 @@ namespace UsageBar
         }
 
         public event Action<BarWindow> RightClick;
+        public event Action<BarWindow> Pressed;   // 미니 창의 왼쪽·오른쪽 단추를 누름(툴팁을 닫고, 메뉴도 닫는다, D5)
         public event Action<BarWindow> LeftClick;   // 6.1: 패널 열기·닫기(D6에서 GuiApp이 받는다)
         public event Action<string> Traced;   // 확인용 기록(HostCheck). 창 제목·경로는 넣지 않는다
 
@@ -280,7 +281,10 @@ namespace UsageBar
         // 6.4: 미니 창을 누르면 툴팁을 닫는다.
         private void OnPressed(BarWindow window)
         {
-            if (!disposed) tooltip.Press(window);
+            if (disposed) return;
+            tooltip.Press(window);
+            Action<BarWindow> handler = Pressed;
+            if (handler != null) handler(window);
         }
 
         // 6.4 툴팁 자리와 내용. 그 미니 창이 보이지 않거나 그릴 값이 없으면 null(띄우지 않음).

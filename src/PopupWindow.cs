@@ -41,6 +41,15 @@ namespace UsageBar
         {
             return light ? TooltipLight : TooltipDark;
         }
+
+        // 6.5 메뉴. 다크는 시안 `_2`, 라이트는 시안이 없어 패널 라이트 색(6.7)이다(툴팁 라이트와 같다).
+        public static readonly PopupStyle MenuDark = new PopupStyle(
+            BarTheme.Alpha(0.94, 0x262626), BarTheme.Alpha(0.10, 0xFFFFFF), BarTheme.Alpha(0.08, 0xFFFFFF), 8, 14, 32, BarTheme.Alpha(0.55, 0x000000));
+
+        public static PopupStyle Menu(bool light)
+        {
+            return light ? TooltipLight : MenuDark;
+        }
     }
 
     // 위쪽 창 자리(순수 로직, 6.4·6.7). 카드 오른쪽 끝을 미니 창 오른쪽 끝에 맞추고, 작업표시줄 반대쪽에
@@ -266,20 +275,32 @@ namespace UsageBar
     }
 
     // 위쪽 창(결정 9). 우리 주인 창이 주인인 최상위 레이어드 창이다(다른 프로세스 창을 주인으로 쓰지 않는다, 13장 10).
-    // 눌러도 활성 창을 바꾸지 않고(NOACTIVATE), clickThrough면 마우스를 받지 않고 아래 창으로 통과시킨다(툴팁, 6.4).
-    // 비트맵 크기가 창 크기다(그림자 포함). UI 스레드에서만 쓴다.
+    // 보통은 눌러도 활성 창을 바꾸지 않고(NOACTIVATE), clickThrough면 마우스를 받지 않고 아래 창으로 통과시킨다(툴팁, 6.4).
+    // activate면 뜰 때 활성 창이 되어 키보드를 받는다(메뉴, 6.5). 비트맵 크기가 창 크기다(그림자 포함). UI 스레드에서만 쓴다.
     internal sealed class PopupWindow : NativeWindow, IDisposable
     {
+        // 메시지를 처리했으면 true(기본 처리를 하지 않는다).
+        public delegate bool MessageHandler(ref Message m);
+
+        private readonly bool activate;
         private string paintKey;
         private PxRect shown;
         private bool visible;
 
-        public PopupWindow(OwnerWindow owner, bool clickThrough)
+        public MessageHandler Handler;
+
+        public PopupWindow(OwnerWindow owner, bool clickThrough) : this(owner, clickThrough, false)
         {
+        }
+
+        public PopupWindow(OwnerWindow owner, bool clickThrough, bool activate)
+        {
+            this.activate = activate;
             var cp = new CreateParams();
             cp.Caption = "UsageBar.Popup";
             cp.Style = unchecked((int)Native.WS_POPUP);
-            uint exStyle = Native.WS_EX_LAYERED | Native.WS_EX_TOOLWINDOW | Native.WS_EX_TOPMOST | Native.WS_EX_NOACTIVATE;
+            uint exStyle = Native.WS_EX_LAYERED | Native.WS_EX_TOOLWINDOW | Native.WS_EX_TOPMOST;
+            if (!activate) exStyle |= Native.WS_EX_NOACTIVATE;
             if (clickThrough) exStyle |= Native.WS_EX_TRANSPARENT;
             cp.ExStyle = (int)exStyle;
             cp.Parent = owner.Handle;   // WS_POPUP이면 주인 창이 된다
@@ -315,11 +336,13 @@ namespace UsageBar
             {
                 Native.SetWindowPos(Handle, IntPtr.Zero, rect.Left, rect.Top, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
             }
-            if (!visible) Native.ShowWindow(Handle, Native.SW_SHOWNOACTIVATE);
+            bool appearing = !visible;
+            if (appearing) Native.ShowWindow(Handle, activate ? Native.SW_SHOW : Native.SW_SHOWNOACTIVATE);
             // 작업표시줄도 최상위 창이라, 보일 때마다 최상위 무리의 맨 앞으로 올린다.
             Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
             shown = rect;
             visible = true;
+            if (appearing && activate) Native.SetForegroundWindow(Handle);
             return true;
         }
 
@@ -332,7 +355,9 @@ namespace UsageBar
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == Native.WM_MOUSEACTIVATE)
+            MessageHandler handler = Handler;
+            if (handler != null && handler(ref m)) return;
+            if (m.Msg == Native.WM_MOUSEACTIVATE && !activate)
             {
                 m.Result = new IntPtr(Native.MA_NOACTIVATE);
                 return;

@@ -14,6 +14,7 @@ namespace UsageBarSpikes
     // 인자: --overlay(겹침 방식), --seconds N
     // D3: 우클릭 메뉴 "5h 100% (자물쇠)"(체크로 켜고 끔)로 자물쇠 폭 변화와 다시 배치를, 마우스 올림으로 호버를 본다. 왼쪽 클릭은 기록에 남는다.
     // D4: 마우스를 올리면 직접 그린 툴팁(6.4)이 뜬다. 우클릭 메뉴로 툴팁 상태(8장), 영어, 다크·라이트를 바꿔 본다.
+    // D5: 우클릭 메뉴는 앱과 같은 직접 그린 메뉴(MenuWindow, 6.5)다. 메뉴 테마는 "테마" 항목을 따른다.
     internal static class HostCheck
     {
         private static StreamWriter log;
@@ -42,20 +43,23 @@ namespace UsageBarSpikes
             var owner = new OwnerWindow();
             var host = new TaskbarHost(owner, overlay);
             host.Traced += Write;
-            host.RightClick += delegate
+            var menu = new MenuWindow(owner);
+            host.Pressed += delegate { menu.Close(); };   // 앱(GuiApp)과 같다: 미니 창을 누르면 메뉴를 닫는다
+            host.RightClick += async delegate
             {
-                var items = new List<PopupMenu.Item>();
-                items.Add(new PopupMenu.Item(2, "5h 100% (자물쇠)", limit));
-                items.Add(PopupMenu.Item.Line());
-                for (int i = 0; i < SampleNames.Length; i++) items.Add(new PopupMenu.Item(10 + i, "상태: " + SampleNames[i], sample == i));
-                items.Add(PopupMenu.Item.Line());
-                items.Add(new PopupMenu.Item(3, "영어", english));
-                items.Add(new PopupMenu.Item(4, "테마: " + ThemeNames[theme] + " (누르면 바뀜)", false));
-                items.Add(PopupMenu.Item.Line());
-                items.Add(new PopupMenu.Item(1, "종료", false));
+                var items = new List<MenuRow>();
+                items.Add(new MenuRow(2, "5h 100% (자물쇠)", limit));
+                items.Add(MenuRow.Line());
+                for (int i = 0; i < SampleNames.Length; i++) items.Add(new MenuRow(10 + i, "상태: " + SampleNames[i], sample == i));
+                items.Add(MenuRow.Line());
+                items.Add(new MenuRow(3, "영어", english));
+                items.Add(new MenuRow(4, "테마: " + ThemeNames[theme] + " (누르면 바뀜)", false));
+                items.Add(MenuRow.Line());
+                items.Add(new MenuRow(1, "종료", false));
                 host.TooltipBlocked = true;   // 실제 앱처럼 메뉴가 떠 있는 동안 툴팁을 띄우지 않는다(6.4)
-                int picked = PopupMenu.Show(owner, items);
+                int picked = await menu.ShowAsync(items, theme == 0 ? IsLight() : theme == 2);
                 host.TooltipBlocked = false;
+                Write("menu picked=" + picked);
                 if (picked == 1) Application.Exit();
                 if (picked == 2) limit = !limit;
                 if (picked == 3) english = !english;
@@ -79,6 +83,7 @@ namespace UsageBarSpikes
             stop.Tick += delegate { Application.Exit(); };
             stop.Start();
             Application.Run();
+            menu.Dispose();
             host.Dispose();
             owner.Dispose();
             Write("exit");

@@ -39,7 +39,9 @@ namespace UsageBarSpikes
             snapshot.SevenDay = new LimitWindow(Number(args, "--seven", 59), now + 3 * 86400 + 4 * 3600);
             BarModel model = BarModel.From(snapshot, now, 80, 30);
             bool hover = Array.IndexOf(args, "--hover") >= 0;
-            BarTheme theme = BarTheme.For(IsLight());
+            bool light = IsLight();
+            BarTheme theme = BarTheme.For(light);
+            var menu = new MenuWindow(owner);   // 6.5 직접 그린 메뉴(D5)
 
             var bars = new List<BarWindow>();
             foreach (IntPtr taskbar in Native.FindTaskbars())
@@ -70,11 +72,12 @@ namespace UsageBarSpikes
                     PxRect window = placement.Window;
                     bar.Show(window, "check", () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height, hover));
                 }
-                bar.RightClick += delegate
+                bar.Pressed += delegate { menu.Close(); };
+                bar.RightClick += async delegate
                 {
-                    var items = new List<PopupMenu.Item>();
-                    items.Add(new PopupMenu.Item(1, "종료", false));
-                    int command = PopupMenu.Show(owner, items);
+                    var items = new List<MenuRow>();
+                    items.Add(new MenuRow(1, "종료", false));
+                    int command = await menu.ShowAsync(items, light);
                     log.WriteLine("menu command=" + command);
                     if (command == 1) Application.Exit();
                 };
@@ -85,6 +88,7 @@ namespace UsageBarSpikes
             stop.Tick += delegate { Application.Exit(); };
             stop.Start();
             Application.Run();
+            menu.Dispose();
             foreach (BarWindow bar in bars) bar.Dispose();
             owner.Dispose();
             log.WriteLine("exit");

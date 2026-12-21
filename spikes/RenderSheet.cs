@@ -14,6 +14,7 @@ namespace UsageBarSpikes
     // D2: 새 미니 창(넓음·보통·좁음) × 8장 상태 × 다크·라이트를 배율마다 한 장씩 그린다(render-100.png 등, 작업표시줄 30px은 render-30px.png).
     // 시안 렌더 폴더를 주면 시안과 같은 값으로 그린 미니 창을 시안 옆에 2배로 놓는다(compare.png).
     // 글자가 칸을 넘는지, 낮은 작업표시줄에서 알약 안에 들어가는지도 잰다(fit.txt, 콘솔).
+    // D5: 메뉴(6.5) × 상태 × 다크·라이트를 배율마다 그린다(menu-100.png 등). 첫 줄은 시안 항목으로 그린 비교용이다.
     // D4: 툴팁 카드(6.4) × 상태 × 다크·라이트를 배율마다 그린다(tooltip-100.png 등). 툴팁 시안 렌더 폴더를 주면
     // 제목을 뺀 시안(tt-notitle.png)과 같은 바탕(tt-background.png) 위에 그린 우리 카드를 2배로 나란히 놓는다(compare-tooltip.png).
     // 화면에 창을 띄우지 않는다. 인자: <출력 폴더> [<시안 렌더 폴더: case_1.png 등이 있는 곳>] [<툴팁 시안 렌더 폴더>]
@@ -145,6 +146,11 @@ namespace UsageBarSpikes
             }
             string tooltipMockDir = args.Length > 2 ? args[2] : null;
             if (tooltipMockDir != null) CompareTooltip(tooltipMockDir, Path.Combine(outDir, "compare-tooltip.png"));
+            foreach (double scale in new[] { 1.0, 1.25, 1.5, 1.75 })
+            {
+                string name = "menu-" + (scale * 100).ToString("0", CultureInfo.InvariantCulture) + ".png";
+                MenuSheet(scale, scale < 1.2 ? 2 : 1, Path.Combine(outDir, name));
+            }
             string fit = Fit();
             File.WriteAllText(Path.Combine(outDir, "fit.txt"), fit, new UTF8Encoding(false));
             Console.Write(fit);
@@ -332,6 +338,72 @@ namespace UsageBarSpikes
                             g.FillRectangle(desktop, x, y, column, heights[i]);
                         }
                         using (Bitmap card = TooltipPainter.Paint(tips[i].Value, BarTheme.For(light), scale))
+                        {
+                            g.DrawImage(card, new Rectangle(x, y, card.Width, card.Height), 0, 0, card.Width, card.Height, GraphicsUnit.Pixel);
+                        }
+                        x += column + pad;
+                    }
+                    y += heights[i] + pad;
+                }
+                Save(sheet, zoom, path);
+            }
+        }
+
+        // D5: 메뉴(6.5) 표. 줄마다 메뉴 상태(고른 항목 포함), 왼쪽 다크·오른쪽 라이트. 첫 줄은 시안 `_2`의 항목으로 그려
+        // 시안 그림과 모양을 비교한다(시안의 ●는 ✓로, 흐린 글자는 기본 글자색으로 그린다. 시안 항목은 앱에 넣지 않는다, 결정 5·6).
+        private static void MenuSheet(double scale, int zoom, string path)
+        {
+            const int labelWidth = 200;
+            const int pad = 12;
+            var menus = new List<KeyValuePair<string, KeyValuePair<List<MenuRow>, int>>>();
+            Action<string, List<MenuRow>, int> add = (name, rows, selected) => menus.Add(new KeyValuePair<string, KeyValuePair<List<MenuRow>, int>>(name, new KeyValuePair<List<MenuRow>, int>(rows, selected)));
+            var mock = new List<MenuRow>
+            {
+                new MenuRow(1, "지금 새로고침", false), new MenuRow(2, "임계치 알림", true), MenuRow.Line(),
+                new MenuRow(3, "표시: 자동 축약", true), new MenuRow(4, "표시: 항상 세로 막대", false), MenuRow.Line(),
+                new MenuRow(5, "설정...", false), new MenuRow(6, "종료", false),
+            };
+            add("시안 항목(비교용)", mock, -1);
+            add("연결됨, 자동 실행 켬", MenuRow.From(MenuModel.Build(ConnectionState.Connected, true, Strings.For(Lang.Ko))), -1);
+            add("미연결, 자동 실행 끔, 고름 2", MenuRow.From(MenuModel.Build(ConnectionState.NotConnected, false, Strings.For(Lang.Ko))), 2);
+            add("경로 불일치, 고름 0", MenuRow.From(MenuModel.Build(ConnectionState.PathMismatch, true, Strings.For(Lang.Ko))), 0);
+            add("영어, 고름 8", MenuRow.From(MenuModel.Build(ConnectionState.Connected, true, Strings.For(Lang.En))), 8);
+            int column = 0;
+            var heights = new List<int>();
+            foreach (var menu in menus)
+            {
+                int rowHeight = 0;
+                foreach (bool light in new[] { false, true })
+                {
+                    MenuGeometry geometry = MenuPainter.Arrange(menu.Value.Key, scale);
+                    System.Windows.Forms.Padding margin = PopupPainter.ShadowMargin(PopupStyle.Menu(light), scale);
+                    column = Math.Max(column, geometry.Card.Width + margin.Horizontal);
+                    rowHeight = Math.Max(rowHeight, geometry.Card.Height + margin.Vertical);
+                }
+                heights.Add(rowHeight);
+            }
+            int width = labelWidth + 2 * (column + pad);
+            int height = 26;
+            foreach (int h in heights) height += h + pad;
+            using (var sheet = new Bitmap(width, height, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(sheet))
+            using (var labelFont = new Font("Malgun Gothic", 11f, FontStyle.Regular, GraphicsUnit.Pixel))
+            {
+                g.Clear(Color.White);
+                g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                g.DrawString("메뉴(6.5), 배율 " + (scale * 100).ToString("0", CultureInfo.InvariantCulture) + "% (왼쪽 다크, 오른쪽 라이트. 바탕은 시험용 바탕화면 색)", labelFont, Brushes.Black, 4, 6);
+                int y = 26;
+                for (int i = 0; i < menus.Count; i++)
+                {
+                    g.DrawString(menus[i].Key, labelFont, Brushes.Black, 4, y + 8);
+                    int x = labelWidth;
+                    foreach (bool light in new[] { false, true })
+                    {
+                        using (var desktop = new SolidBrush(light ? LightDesktop : DarkDesktop))
+                        {
+                            g.FillRectangle(desktop, x, y, column, heights[i]);
+                        }
+                        using (Bitmap card = MenuPainter.Paint(menus[i].Value.Key, menus[i].Value.Value, light, scale))
                         {
                             g.DrawImage(card, new Rectangle(x, y, card.Width, card.Height), 0, 0, card.Width, card.Height, GraphicsUnit.Pixel);
                         }

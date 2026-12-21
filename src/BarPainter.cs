@@ -699,7 +699,7 @@ namespace UsageBar
         }
 
         // 글자 칸(ascent + descent)을 줄 높이 안에서 세로 가운데에 둔다(시안의 CSS line-height·align-items: center와 같은 방식).
-        private static float DrawCentered(Graphics g, string text, Font font, Color color, float x, float lineTop, float lineHeight)
+        internal static float DrawCentered(Graphics g, string text, Font font, Color color, float x, float lineTop, float lineHeight)
         {
             return Draw(g, text, font, color, x, lineTop + (lineHeight - Cell(font)) / 2f);
         }

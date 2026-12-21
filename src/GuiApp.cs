@@ -261,7 +261,9 @@ namespace UsageBar
         // 6.5 두 번째 실행 알림. 고정 WM_APP 번호는 다른 프로그램의 방송과 겹칠 수 있어 이름으로 등록한다(실패하면 0).
         private static readonly uint ShowMenuMessage = Native.RegisterWindowMessage("UsageBar.ShowMenu.7d0c5e7a");
 
-        partial void ShowAppMenu(ref bool shown);       // T7: 6.5 메뉴
+        partial void ShowAppMenu();                     // T7: 6.5 메뉴(D5: 직접 그린 메뉴)
+        partial void CloseAppMenu();                    // D5: 미니 창을 누르면 메뉴를 닫는다
+        partial void DisposeAppMenu();
         partial void OnStarted(bool configCreated);      // T7: 6.6 첫 실행 안내(config.json을 새로 만들었는지)
 
         public static int Run(bool forceOverlay)
@@ -295,6 +297,7 @@ namespace UsageBar
             owner.AddHandler(OnOwnerMessage);
             host = new TaskbarHost(owner, forceOverlay);
             host.RightClick += delegate { ShowMenu(); };
+            host.Pressed += delegate { CloseAppMenu(); };   // 미니 창은 눌러도 활성 창을 바꾸지 않아 메뉴가 스스로 닫히지 않는다(D5)
             minuteTimer.Tick += delegate { OnMinute(); };
             stateTimer.Interval = StateIntervalMs;
             stateTimer.Tick += async delegate { await RefreshStateAsync(false); };
@@ -642,17 +645,7 @@ namespace UsageBar
 
         private void ShowMenu()
         {
-            bool shown = false;
-            ShowAppMenu(ref shown);
-            if (!shown) ShowExitOnlyMenu();
-        }
-
-        // T7 전까지 쓰는 임시 메뉴(종료만). T7에서 6.5 전체 메뉴(AppMenu)가 대신한다.
-        private void ShowExitOnlyMenu()
-        {
-            var items = new List<PopupMenu.Item>();
-            items.Add(new PopupMenu.Item(1, lang == Lang.Ko ? "종료" : "Exit", false));
-            if (PopupMenu.Show(owner, items) == 1) Exit();
+            ShowAppMenu();
         }
 
         public void Exit()
@@ -670,6 +663,7 @@ namespace UsageBar
             configDelay.Dispose();
             if (usageWatcher != null) usageWatcher.Dispose();
             if (configWatcher != null) configWatcher.Dispose();
+            DisposeAppMenu();
             host.Dispose();
             owner.Dispose();
         }

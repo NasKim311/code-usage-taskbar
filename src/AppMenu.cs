@@ -300,6 +300,7 @@ namespace UsageBar
     internal sealed partial class GuiApp
     {
         private bool menuBusy;
+        private MenuWindow menuWindow;   // 6.5 직접 그린 메뉴(D5). 처음 열 때 만든다
 
         // 메뉴·대화상자가 떠 있다. 떠 있는 동안 툴팁을 띄우지 않는다(6.4, D4 결정).
         private bool MenuBusy
@@ -312,11 +313,20 @@ namespace UsageBar
             }
         }
 
-        partial void ShowAppMenu(ref bool shown)
+        partial void ShowAppMenu()
         {
-            shown = true;
             if (!menuBusy) ShowMenuAsync();
             else TaskDialogs.BringToFront();   // 6.5: 대화상자가 떠 있으면 앞으로 가져온다. 메뉴가 열린 동안이면 아무것도 하지 않는다
+        }
+
+        partial void CloseAppMenu()
+        {
+            if (menuWindow != null) menuWindow.Close();
+        }
+
+        partial void DisposeAppMenu()
+        {
+            if (menuWindow != null) menuWindow.Dispose();
         }
 
         partial void OnStarted(bool configCreated)
@@ -330,12 +340,8 @@ namespace UsageBar
             try
             {
                 Strings t = Strings.For(lang);
-                var items = new List<PopupMenu.Item>();
-                foreach (MenuEntry entry in MenuModel.Build(connection, autoStart, t))
-                {
-                    items.Add(entry.IsSeparator ? PopupMenu.Item.Line() : new PopupMenu.Item((int)entry.Command, entry.Text, entry.Checked));
-                }
-                var command = (MenuCommand)PopupMenu.Show(owner, items);
+                if (menuWindow == null) menuWindow = new MenuWindow(owner);
+                var command = (MenuCommand)await menuWindow.ShowAsync(MenuRow.From(MenuModel.Build(connection, autoStart, t)), light);
                 if (command == MenuCommand.None || disposed) return;
                 await RunAsync(command);
             }

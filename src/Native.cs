@@ -67,7 +67,6 @@ namespace UsageBar
         public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         public const int SW_HIDE = 0;
         public const int SW_SHOWNOACTIVATE = 4;
-        public const int WM_NULL = 0x0000;
         public const int WM_MOUSEACTIVATE = 0x0021;
         public const int MA_NOACTIVATE = 3;
         public const int WM_CONTEXTMENU = 0x007B;
@@ -78,11 +77,14 @@ namespace UsageBar
         public const int WM_LBUTTONUP = 0x0202;
         public const int WM_MOUSELEAVE = 0x02A3;
         public const uint TME_LEAVE = 0x00000002;
-        public const uint MF_STRING = 0x0000;
-        public const uint MF_CHECKED = 0x0008;
-        public const uint MF_SEPARATOR = 0x0800;
-        public const uint TPM_RIGHTBUTTON = 0x0002;
-        public const uint TPM_RETURNCMD = 0x0100;
+        // 6.5 직접 그린 메뉴(D5)
+        public const int SW_SHOW = 5;
+        public const int WM_ACTIVATE = 0x0006;
+        public const int WA_INACTIVE = 0;
+        public const int WM_KEYDOWN = 0x0100;
+        public const int WM_SYSKEYDOWN = 0x0104;
+        public const int WM_SYSKEYUP = 0x0105;
+        public const int WM_SYSCHAR = 0x0106;
 
         [StructLayout(LayoutKind.Sequential)]
         public struct POINT
@@ -206,20 +208,6 @@ namespace UsageBar
         [DllImport("user32.dll", EntryPoint = "PostMessageW")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
-
-        [DllImport("user32.dll")]
-        public static extern IntPtr CreatePopupMenu();
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "AppendMenuW")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool AppendMenu(IntPtr menu, uint flags, IntPtr id, string text);
-
-        [DllImport("user32.dll")]
-        public static extern int TrackPopupMenuEx(IntPtr menu, uint flags, int x, int y, IntPtr hwnd, IntPtr tpm);
-
-        [DllImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool DestroyMenu(IntPtr menu);
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -543,6 +531,33 @@ namespace UsageBar
 
         [DllImport("user32.dll")]
         public static extern IntPtr MonitorFromPoint(POINT point, uint flags);
+
+        [DllImport("shcore.dll")]
+        private static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
+
+        // 점이 있는 모니터의 사각형과 DPI 배율(메뉴, 6.5). 실패하면 빈 사각형, 배율은 1이다.
+        public static void MonitorAt(POINT point, out PxRect monitorRect, out double scale)
+        {
+            monitorRect = new PxRect();
+            scale = 1.0;
+            var info = new MONITORINFO();
+            info.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+            IntPtr monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+            if (monitor == IntPtr.Zero) return;
+            if (GetMonitorInfo(monitor, ref info)) monitorRect = new PxRect(info.rcMonitor.Left, info.rcMonitor.Top, info.rcMonitor.Right, info.rcMonitor.Bottom);
+            uint dpiX;
+            uint dpiY;
+            try
+            {
+                if (GetDpiForMonitor(monitor, 0, out dpiX, out dpiY) == 0 && dpiX > 0) scale = dpiX / 96.0;   // MDT_EFFECTIVE_DPI
+            }
+            catch (EntryPointNotFoundException)
+            {
+            }
+            catch (DllNotFoundException)
+            {
+            }
+        }
 
         // 점이 있는 모니터의 작업 영역(작업표시줄을 뺀 사각형)
         public static PxRect WorkAreaAt(POINT point)
