@@ -83,7 +83,7 @@
 
 권장 노력: **medium**(정해진 표준 문구).
 
-- [ ] **Step 1: `LICENSE` 쓰기** — 아래 전문 그대로(MIT 표준 문구, 저작권자는 11.2).
+- [x] **Step 1: `LICENSE` 쓰기** (2026-12-21) — 아래 전문 그대로(MIT 표준 문구, 저작권자는 11.2).
 
 ```
 MIT License
@@ -109,7 +109,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-- [ ] **Step 2: 검토, 마무리** (공통)
+- [x] **Step 2: 검토, 마무리** (공통) — 정해진 표준 문구를 옮기는 일이라 3단계 예외로 Nas가 직접 확인(2026-12-21)
 
 ## R3. 앱 아이콘·버전 정보
 
