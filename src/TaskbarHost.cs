@@ -94,6 +94,7 @@ namespace UsageBar
             public string ScannedSignature;
             public BarForm? Previous;
             public bool? PreviousLock;   // 직전 배치의 자물쇠(7.2.2: 자물쇠가 바뀐 계산은 여유를 보지 않는다)
+            public bool PaintFailing;   // 그리기·갱신 실패 기록을 실패가 시작될 때 한 번만 쓰려고 미니 창마다 둔다(7.2.2, D8 검토)
             public PopupAnchor KeptAnchor;   // 자동 숨김만으로 숨은 동안 쓰는 직전 자리(패널이 그대로 남는다, 6.7 D6 검토 결정)
             public readonly Transition Hover = new Transition(Curve.Ease, HoverMs);   // 6.8 호버 배경 전환(0 보통 ~ 1 호버)
             public bool HoverAnimating;
@@ -121,7 +122,6 @@ namespace UsageBar
         // 7.2.1 기록은 주·보조 작업표시줄별로 한 번(창을 다시 만들어도 다시 쓰지 않게). [0] 주, [1] 보조
         private readonly BaselineSource[] loggedSource = { BaselineSource.SystemTray, BaselineSource.SystemTray };
         private readonly bool[] uiaFailing = new bool[2];
-        private readonly bool[] paintFailing = new bool[2];
         // 미니 창을 만들지 못한 작업표시줄. 2초 점검이 목록이 바뀐 것으로 보고 Rebuild를 되풀이하지 않게 기억한다(T5 검토).
         private readonly HashSet<IntPtr> failedTaskbars = new HashSet<IntPtr>();
         private int displayGeneration;
@@ -563,24 +563,36 @@ namespace UsageBar
             slot.HoverAnimating = slot.Hover.Running(now);
             if (slot.HoverAnimating && !hoverTimer.Enabled) hoverTimer.Start();
             string key = form + "|" + slot.Dpi + "|" + window.Width + "x" + window.Height + "|" + (theme.IsLight ? "light" : "dark") + "|" + hover.ToString("R", CultureInfo.InvariantCulture) + "|" + model.Key;
-            int i = slot.Primary ? 0 : 1;
+            bool shownOk;
+            Exception error = null;
             try
             {
-                slot.Window.Show(window, key, () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height, hover));
-                paintFailing[i] = false;
+                shownOk = slot.Window.Show(window, key, () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height, hover));
             }
             catch (Exception ex)
             {
-                // 그리기(GDI+·GetHbitmap)가 실패하면 예전 크기·자리로 남아 앱 단추와 겹치지 않게 그 창만 숨긴다(7.2).
+                shownOk = false;
+                error = ex;
+            }
+            if (!shownOk)
+            {
+                // 그리기(GDI+·GetHbitmap)나 레이어드 창 갱신이 실패하면 예전 그림이 앱 단추와 겹치지 않게 그 창만 숨긴다(7.2, D8 결정).
                 // 숨긴 창은 다음 Place에서 다시 그린다. 예외를 밖(훅 콜백·타이머)으로 내보내지 않고, 기록은 실패가 시작될 때 한 번만 쓴다(T5 검토).
-                if (!paintFailing[i]) ErrorLog.Write("Taskbar.Paint", ex);
-                paintFailing[i] = true;
+                if (!slot.PaintFailing)
+                {
+                    if (error != null) ErrorLog.Write("Taskbar.Paint", error);
+                    else ErrorLog.Note("Taskbar.Paint", "UpdateLayeredWindow failed");
+                }
+                slot.PaintFailing = true;
                 slot.Window.Hide();
                 slot.KeptAnchor = null;
+                slot.Hover.Jump(slot.Hover.Target);
+                slot.HoverAnimating = false;
                 tooltip.Forget(slot.Window);
                 Changed(slot.Window);
                 return;
             }
+            slot.PaintFailing = false;
             slot.KeptAnchor = null;
             tooltip.Refresh(slot.Window);   // 6.4: 떠 있으면 새 자리·값으로 다시 맞춘다
             Changed(slot.Window);           // 6.7: 패널도 새 자리로 따라간다

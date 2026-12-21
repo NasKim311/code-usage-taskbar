@@ -12,13 +12,15 @@
 |---|---|---|
 | `src/Fonts.cs` | 역할·굵기별 Windows 기본 글꼴 고르기, 글자 묶음 나눠 그리기 도우미 | D1 |
 | `src/BarPainter.cs` | 미니 창 3종 그리기, 6.3 색, 8장 상태 | D2 |
-| `src/BarPlacement.cs`, `src/TaskbarHost.cs`, `src/BarWindow.cs` | 새 폭·높이 규칙, 자물쇠 폭 변화, 호버·왼쪽 클릭 | D3 |
-| `src/PopupWindow.cs` | 툴팁·메뉴·패널이 함께 쓰는 위쪽 창(직접 그리는 레이어드 창, 그림자 포함), 위치 잡기, 바깥 클릭 닫기 | D4 |
+| `src/BarPlacement.cs`, `src/TaskbarHost.cs`, `src/BarWindow.cs` | 새 폭·높이 규칙, 자물쇠 폭 변화, 호버·왼쪽 클릭(이후 툴팁 띄우기, 패널 자리, 호버 전환, 갱신 실패 숨김) | D3, D4, D6~D8 |
+| `src/UsageFormatter.cs` | 툴팁 줄 구성(`TooltipFor`) | D4 |
+| `src/GuiApp.cs` | 패널 열기·닫기·다시 그리기, 툴팁 막기 | D6, D7 |
+| `src/PopupWindow.cs` | 툴팁·메뉴·패널이 함께 쓰는 위쪽 창(직접 그리는 레이어드 창, 그림자 포함), 위치 잡기, 바깥 클릭 닫기, 마우스가 통과하는 그림자 창(`ShadowedPopup`), 움직이는 장면(`PopupFrames`) | D4, D6, D7 |
 | `src/TooltipCard.cs` | 툴팁 내용과 그리기(6.4) | D4 |
 | `src/MenuWindow.cs` | 직접 그린 메뉴(6.5), 키보드 조작 | D5 |
 | `src/PanelModel.cs`, `src/PanelWindow.cs` | 패널 상태별 내용(순수 로직)과 그리기·열기·닫기(6.7) | D6 |
-| `src/Animation.cs` | 시간 곡선, 애니메이션 효과 설정 확인(6.8) | D7 |
-| `src/Localization.cs` | 패널·툴팁 한/영 문구 | D4~D6 |
+| `src/Animation.cs` | 시간 곡선, 전환(도중 반전), 패널 장면, 애니메이션 효과 설정 확인(6.8) | D7 |
+| `src/Localization.cs` | 패널·툴팁 한/영 문구 | D4~D6, D8 |
 | `spikes/RenderSheet.cs` 등 | 형태 × 상태 × 테마 × 배율 그림 확인 도구 | D2, D4~D6 |
 
 **방식:** 순수 로직(색 단계, 폭, 상태별 문구, 패널 상태 우선순위, 시간 곡선)은 테스트를 먼저 쓴다. 화면은 RenderSheet 그림과 실제 작업표시줄에서 Nas와 함께 확인한다.
@@ -280,18 +282,26 @@
 
 권장 노력: **medium**.
 
-- [ ] **Step 1:** 영어 문구를 점검한다(`language: en`으로 화면 확인).
-- [ ] **Step 2:** 설계서 3장 소스 표, 12장 테스트 목록, 이 문서를 실제 파일에 맞춘다.
+- [x] **Step 1:** 영어 문구를 점검한다(`language: en`으로 화면 확인).
+  - 결과(2026-12-21): 112개 대조. Nas 결정으로 패널 부제 `{limit} limit reached`·`{limit} usage reached {danger}%`, 정보 칸 `Resets`로 고치고 나머지는 그대로(6.7). HostCheck 영어 화면(패널 상태별, 툴팁) 정상.
+- [x] **Step 2:** 설계서 3장 소스 표, 12장 테스트 목록, 이 문서를 실제 파일에 맞춘다.
+  - 결과(2026-12-21): 3장에 PopupWindow·TooltipCard·MenuWindow·PanelModel·PanelWindow·Animation 줄 추가, BarWindow·AppMenu·TaskbarHost·GuiApp·BarPainter 줄 수정. 12.1에 Tooltip·Menu·PanelModel·PanelWindow·PopupWindow·Animation·TaskbarHost 줄 추가. 이 문서 파일 표 수정.
+  - Nas 결정: 미니 창 레이어드 창 갱신이 실패하면 숨기고 한 번만 기록(7.2.2). `BarWindow.Show`가 성공 여부를 돌려주고 TaskbarHost가 예외와 같게 처리. 테스트 235개 3번 연속 통과, 확인 도구 빌드 됨.
   - D4 검토에서 넘긴 것: 3장 표에 `PopupWindow`·`TooltipCard` 줄을 넣고 BarWindow의 "툴팁"을 뺀다. 12.1에 툴팁 줄(줄 구성, 위치, 그림자, 카드 크기, 값 칸 글꼴)을 넣는다.
   - D5 검토에서 넘긴 것: 3장 표에 `MenuWindow` 줄을 넣고, BarWindow의 "팝업 메뉴"를 빼고, AppMenu 의존을 "BarWindow(주인 창·팝업 메뉴)"에서 MenuWindow로 바꾼다. 12.1에 메뉴 줄(배치, 위치, 키보드·마우스 규칙, 틀 색, 체크·호버 그리기, 배율별 ✓ 간격)을 넣는다.
   - D6 검토에서 넘긴 것: 3장 표에 `PanelModel`·`PanelWindow` 줄을 넣고, `PopupWindow` 줄에 그림자 창(`ShadowedPopup`)을, `TaskbarHost`에 `ActiveBar`·`AnchorFor`·`WindowChanged`를 적는다. 12.1에 패널 줄(상태 우선순위·문구, 색, 배치·넘침, 줄바꿈, 톱니·Esc 입력)과 위쪽 창 줄(활성 창 키 받기, 그림자 창이 마우스 통과, 나눠 그린 그림 = 한 장)을 넣는다(`PanelModelTests`·`PanelWindowTests`·`PopupWindowTests`).
   - 미니 창(`BarWindow`)도 레이어드 창 갱신이 실패하면 예전 그림을 새 자리에 띄운다(D4 검토 참고). 위쪽 창(`PopupWindow.Show`)처럼 실패하면 숨길지 Nas에게 묻는다.
-- [ ] **Step 3:** 예전 시안 `mockup/index.html`을 남길지 Nas에게 묻는다.
-- [ ] **Step 4:** 4단계 R1(README)로 돌아간다. 먼저 `git stash list`의 "R1 README 작업 (새 디자인 끝나고 재개)"를 `git stash pop`으로 꺼낸다(2026-12-17에 넣음: README 두 개, `docs/images/preview.png`, `spikes/ReadmePreview.cs`, `spikes/build.cmd` 한 줄, 4단계 계획 R1 Step 1 문구). `spikes/build.cmd`가 충돌하면 두 쪽 줄을 모두 남긴다. 그다음 아래를 새 디자인에 맞춘다.
+- [x] **Step 3:** 예전 시안 `mockup/index.html`을 남길지 Nas에게 묻는다.
+  - Nas 결정(2026-12-21): 지운다(`git rm`, git 기록에 있음). 설계서 15장·`CLAUDE.md`의 시안 위치를 `mockup/v2/stitch_claude_usage_taskbar_ui/`로, 6장 문장을 "레포에서 지웠다"로 고쳤다.
+- [ ] **Step 4:** (Step 5 검토·커밋 뒤에 따로 한다. D8 변경과 README 작업이 한 커밋에 섞이지 않게, 2026-12-21 Nas 결정) 4단계 R1(README)로 돌아간다. 먼저 `git stash list`의 "R1 README 작업 (새 디자인 끝나고 재개)"를 `git stash pop`으로 꺼낸다(2026-12-17에 넣음: README 두 개, `docs/images/preview.png`, `spikes/ReadmePreview.cs`, `spikes/build.cmd` 한 줄, 4단계 계획 R1 Step 1 문구). `spikes/build.cmd`가 충돌하면 두 쪽 줄을 모두 남긴다. 그다음 아래를 새 디자인에 맞춘다.
   - README 그림(`spikes/ReadmePreview.cs`, 출력 경로 인자를 필수로)
   - "보이는 것" 절, 색 이름
   - R1 검토 지적 사항 1~9와 상표 문장 결정
-- [ ] **Step 5: 검토, 마무리**
+- [x] **Step 5: 검토, 마무리** (2026-12-21, Step 1~3 대상)
+  - reviewer 9건(모두 낮음), review-checker 판단. 정책·statusline 문제 없음.
+  - 고친 것(Nas 결정, 추천대로): 3장 의존 열(틀린 항목 삭제, 이번에 손댄 줄의 누락 보충, PanelWindow에 `PopupAnchor`), 툴팁 줄 구성을 UsageFormatter 줄로, 12.1 새 줄 세 개 보충·괄호 삭제, 이 문서 파일 표(UsageFormatter·GuiApp 줄, D3 줄 작업 항목), 그리기 실패 기록 상태를 미니 창마다(`Slot.PaintFailing`, 보조 작업표시줄이 여럿이면 반복 기록되던 버그), 6.7 영어 표 머리.
+  - 고치지 않은 것: `AppInfo.cs` 줄(R3 예정), `BarWindow.Show`의 빈 경우 false(도달하지 않음), Hide 두 번(해 없음), UIA 실패·대체 방식 기록 상태(주·보조 두 칸, 다시 만들어도 다시 쓰지 않게 하려는 의도라 그대로).
+  - 결과: 빌드 경고 없음, 테스트 235개 3번 연속 통과, 확인 도구 빌드 됨.
 
 ## D 단계 끝
 

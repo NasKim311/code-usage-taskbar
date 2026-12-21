@@ -22,6 +22,9 @@
 - D2 결정: 2026-12-18 — 좁음의 세로 막대는 라벨·강조 색(6.3), 두 한도가 모두 값 없음·N/A일 때만 회색 알약(6.3), 보통·좁음의 N/A는 사용률 글자보다 0.5px 작게(6.1), 한도 도달이면 다크의 5시간 남은 시간은 `#FFD1D1`(6.1). 모두 추천안대로(Nas 결정)
 - D4 결정: 2026-12-20 — 툴팁 남은 시간은 `68% (1h20m)`, 위치는 패널과 같게(오른쪽 끝 맞춤, 작업표시줄에서 10px), 기본 툴팁과 같은 지연 뒤에 뜨고 벗어나거나 클릭할 때까지 유지, 상태별 카드 구성, 라이트 그림자·구분선, 이름과 값 사이 최소 12px, 새 문구(6.4). 모두 추천안대로(Nas 결정)
 - D4 검토 결정: 2026-12-20 — 툴팁 흐림 값은 문구 글꼴, N/A + 경로 불일치는 구분선 없이 문구 줄 두 개로 확정(6.4, 8장). 모두 추천안대로(Nas 결정)
+- D8 시안 결정: 2026-12-21 — 예전 시안 `mockup/index.html`을 지우고 15장·CLAUDE.md의 시안 위치를 v2 폴더로 고침. 추천안대로(Nas 결정)
+- D8 결정: 2026-12-21 — 미니 창 레이어드 창 갱신이 실패하면 그 창을 숨기고 한 번만 기록(7.2.2). 추천안대로(Nas 결정)
+- D8 영어 결정: 2026-12-21 — 패널 부제 `{limit} limit reached`·`{limit} usage reached {danger}%`, 정보 칸 `Resets`, 나머지 영어는 그대로(6.7). 추천안대로(Nas 결정)
 - D7 검토 결정: 2026-12-21 — 이미 닫히는 중에 미니 창이 숨으면 남은 움직임을 마친다(6.8). 추천안대로(Nas 결정)
 - D7 결정: 2026-12-21 — 미니 창 호버 곡선 `ease`, 패널 닫기는 열기를 거꾸로, 도중 반전, 바로 닫는 경우, 열린 동안 바뀜은 바로, 닫히는 중 입력 무시, 크기 기준점은 작업표시줄 쪽 오른쪽 모서리(6.8). 모두 추천안대로(Nas 결정)
 - D6 검토 결정: 2026-12-21 — 메뉴·패널 그림자는 마우스가 통과하는 별도 창(6.5, 6.7), 경로 불일치 + 데이터 없음은 미연결 머리와 다시 연결 띠 하나(6.7), 자동 숨김만으로는 패널을 닫지 않음(6.7), 구현 중 해석 6개 확정(6.7), 겹침 창 자동 숨김 움직임은 미정(16장 11번). 모두 추천안대로(Nas 결정)
@@ -124,20 +127,26 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
 |---|---|---|
 | `src/Program.cs` | 인자 분기(브리지 모드는 WinForms·UIA 코드와 분리, 4.3), 단일 인스턴스와 두 번째 실행 알림, 전역 예외 처리 | 전부 |
 | `src/UsageData.cs` | statusline 입력·usage.json 파싱/직렬화, 병합 규칙(4.2), 모델 | Json, AppPaths(SharedFile), ErrorLog |
-| `src/UsageFormatter.cs` | 표시 정수·남은 시간·시각 문자열, 색상 단계, 오래됨 판정 (순수 로직) | UsageData |
+| `src/UsageFormatter.cs` | 표시 정수·남은 시간·시각 문자열, 색상 단계, 오래됨 판정, 툴팁 줄 구성(`TooltipFor`, 6.4) (순수 로직) | UsageData, Localization |
 | `src/StatusLineBridge.cs` | `--tee` / `--statusline` 모드 | UsageData, UsageFormatter, AppPaths, ErrorLog |
 | `src/ClaudeSettings.cs` | settings.json 읽기·백업·감싸기·원복, 연결 명령 해석, Git Bash 확인 | Json, AppPaths(SharedFile) |
 | `src/Json.cs` | JSON 들여쓰기 출력기 (키 순서 유지), 파싱 도우미, 엄격 문법 검사(5.1 2) | JavaScriptSerializer |
 | `src/AppConfig.cs` | config.json 로드/저장, 기본값, 값 검증 | Json, AppPaths(SharedFile), ErrorLog |
 | `src/AppPaths.cs` | 경로 계산, 공유 모드 읽기·원자적 쓰기 도우미(`SharedFile`) | — |
 | `src/ErrorLog.cs` | error.log 기록(입력 원문 제외), 크기 초과 시 이름 바꾸기, 쓰기 실패 무시 | AppPaths |
-| `src/GuiApp.cs` | GUI 흐름: 시작, usage.json·config.json 감시, 1분 타이머, 연결·자동 실행 상태 확인, 테마 변경, 두 번째 실행 메뉴 | TaskbarHost, UsageData, AppConfig, ClaudeSettings, AutoStart |
-| `src/AppMenu.cs` | 우클릭 메뉴 동작(6.5), 연결·해제 흐름(5.1·5.2), 대화상자(TaskDialog), 첫 실행(6.6) | GuiApp, ClaudeSettings, AutoStart, Localization, BarWindow(주인 창·팝업 메뉴), Win32(TaskDialog) |
-| `src/TaskbarHost.cs` | 작업표시줄 목록 관리(주·보조), 작업표시줄마다 미니 창 생성·제거, 자식 창 붙이기, 재연결, 다시 계산하는 시점 | Win32, TaskbarScanner, BarPlacement, BarWindow |
+| `src/GuiApp.cs` | GUI 흐름: 시작, usage.json·config.json 감시, 1분 타이머, 연결·자동 실행 상태 확인, 테마 변경, 두 번째 실행 메뉴, 패널 열기·닫기·다시 그리기와 툴팁 막기(6.7) | TaskbarHost, PanelWindow, PanelModel, AppMenu, UsageData, UsageFormatter, AppConfig, ClaudeSettings, AutoStart, Localization, BarWindow(주인 창), ErrorLog |
+| `src/AppMenu.cs` | 우클릭 메뉴 동작(6.5), 연결·해제 흐름(5.1·5.2), 대화상자(TaskDialog), 첫 실행(6.6) | GuiApp, ClaudeSettings, AutoStart, Localization, MenuWindow, BarWindow(주인 창), Win32(TaskDialog) |
+| `src/TaskbarHost.cs` | 작업표시줄 목록 관리(주·보조), 작업표시줄마다 미니 창 생성·제거, 자식 창 붙이기, 재연결, 다시 계산하는 시점, 미니 창 호버 전환(6.8), 툴팁 띄우기(6.4), 패널을 연 미니 창(`ActiveBar`)·위쪽 창 자리(`AnchorFor`)·미니 창 변화 알림(`WindowChanged`), 자동 숨김 때 직전 자리 유지(6.7) | Win32, TaskbarScanner, BarPlacement, BarWindow, BarPainter, TooltipCard, PanelWindow(`PopupAnchor`), Animation, ErrorLog |
 | `src/TaskbarScanner.cs` | 작업표시줄 한 개의 버튼·알림 영역·시계 사각형 수집(UI Automation, 실패 시 Win32) | UIAutomationClient, Win32 |
 | `src/BarPlacement.cs` | 장애물 사각형·작업표시줄 높이 → 빈 자리·표시 단계 결정 (순수 로직) | — |
-| `src/BarPainter.cs` | 형태(넓음·보통·좁음)·치수·색(6.1·6.3), 알약 단계·자물쇠(`BarModel`), 미니 창 그리기 함수(System.Drawing), 글자 넘침 재기. 패널·툴팁·메뉴 그리기 파일은 새 계획 문서에서 정한다 | UsageFormatter, Fonts |
-| `src/BarWindow.cs` | 레이어드 창 하나(작업표시줄 하나당), 툴팁, 팝업 메뉴, 툴팁·메뉴의 주인 창 | BarPainter, Win32 |
+| `src/BarPainter.cs` | 형태(넓음·보통·좁음)·치수·색(6.1·6.3), 알약 단계·자물쇠(`BarModel`), 미니 창 그리기 함수(System.Drawing), 글자 넘침 재기, 호버 전환의 중간 색(6.8) | UsageFormatter, Fonts |
+| `src/BarWindow.cs` | 레이어드 창 하나(작업표시줄 하나당), 호버·누름·왼쪽/오른쪽 클릭 알림, 위쪽 창의 주인 창(`OwnerWindow`) | BarPlacement(`PxRect`), Win32 |
+| `src/PopupWindow.cs` | 툴팁·메뉴·패널이 함께 쓰는 위쪽 창: 틀 색·그림자(`PopupStyle`), 자리(`PopupLayout`), 카드·그림자 그리기(`PopupPainter`), 레이어드 창(`PopupWindow`, 활성 창이면 모든 키 받기), 마우스가 통과하는 그림자 창(`ShadowedPopup`, 메뉴·패널), 움직이는 장면 줄여 그리기(`PopupFrames`) | BarPainter, BarWindow(주인 창), Animation, Win32 |
+| `src/TooltipCard.cs` | 툴팁 그리기(`TooltipPainter`, 줄 구성은 UsageFormatter)와 띄우기·닫기 흐름(지연, 클릭 뒤 안 띄움, 막힘, 6.4) | PopupWindow, UsageFormatter, BarPainter, BarWindow(주인 창), Fonts, ErrorLog |
+| `src/MenuWindow.cs` | 직접 그린 우클릭 메뉴(6.5): 배치·자리(`MenuLayout`), 키보드·마우스 규칙(`MenuState`), 그리기(`MenuPainter`), 띄우고 닫기 | PopupWindow, AppMenu(`MenuEntry`), BarPainter, BarWindow(주인 창), Fonts, ErrorLog |
+| `src/PanelModel.cs` | 패널 상태 우선순위와 상태별 머리·칩·띠·사용량 카드·정보 칸·아래 줄 문구와 색(6.7, 순수 로직) | UsageData, UsageFormatter, Localization, AppConfig |
+| `src/PanelWindow.cs` | 패널 색(`PanelColors`), 띠 줄바꿈(`PanelText`), 배치·넘침·그리기(`PanelPainter`), 아이콘, 톱니·Esc 입력(`PanelInput`), 패널 창 열기·닫기·따라가기와 움직임(6.7·6.8), 위쪽 창 자리(`PopupAnchor`) | PanelModel, PopupWindow, TooltipCard(값 칸 글자), TaskbarHost(장면 간격), UsageFormatter, BarPainter, BarWindow(주인 창), Animation, Fonts, ErrorLog |
+| `src/Animation.cs` | 시간 곡선(`Curve`), 도중 반전하는 전환(`Transition`), 패널 장면(`PanelMotion`), 시계와 애니메이션 효과 설정(6.8) | Win32 |
 | `src/AutoStart.cs` | HKCU Run 등록/해제 | Registry |
 | `src/Fonts.cs` | 역할·굵기별 Windows 기본 글꼴 고르기(11.1), 한글 묶음 나누기 | — |
 | `src/AppInfo.cs` | 버전·저장소 주소(11.2), exe 속성 값(파일 버전·제품 버전·저작권) | — |
@@ -291,7 +300,7 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
 
 ### 6.1 미니 창 (새 시안, 2026-12-17)
 
-새 시안의 형태 3종을 쓴다. 기준 시안 파일은 넓음 `case_1`·`_1`, 보통 `case_2`, 좁음 `case_3`, 라이트 3종 `3_2`다(모두 `mockup/v2/stitch_claude_usage_taskbar_ui/` 아래). 시안끼리 값이 다르면 가장 많은 파일이 쓰는 값을 따른다(디자인 변경 결정 14). 치수는 100% 배율 기준이고 배율을 곱한다. 예전 시안 A·B·E(`mockup/index.html`)는 쓰지 않는다.
+새 시안의 형태 3종을 쓴다. 기준 시안 파일은 넓음 `case_1`·`_1`, 보통 `case_2`, 좁음 `case_3`, 라이트 3종 `3_2`다(모두 `mockup/v2/stitch_claude_usage_taskbar_ui/` 아래). 시안끼리 값이 다르면 가장 많은 파일이 쓰는 값을 따른다(디자인 변경 결정 14). 치수는 100% 배율 기준이고 배율을 곱한다. 예전 시안 A·B·E(`mockup/index.html`)는 쓰지 않고 레포에서 지웠다(git 기록에 있음, D8 결정).
 
 **공통**
 
@@ -598,13 +607,13 @@ Windows 기본 툴팁 대신 직접 그린 카드를 미니 창 위(작업표시
   - 오래됨이 다른 상태와 겹치면 칩과 띠는 표의 우선순위를 따르고(예: 위험이 이긴다), 사용량 카드의 55% 불투명은 오래됨이면 언제나 적용한다(미니 창 50%와 같은 기준, 8장).
   - 한쪽 한도만 값이 없으면 그 정보 칸 값은 `—`(흐림 색)이다. 한도 도달의 세 번째 칸도 다른 한도가 값 없음이거나 추정값이면 `—`(흐림 색)이다.
   - 오래됨 칩은 `마지막 갱신`과 같은 형식(분·시간·일)이다: `34분 전 데이터`, 60분이 넘으면 `1시간 전 데이터`.
-- 영어 문구는 `src/Localization.cs`에 둔다. 아래 영어는 툴팁 영어와 같은 말투로 쓴 초안이고, D6 Step 4 확인과 D8 Step 1(영어 점검)에서 Nas가 고친다(D6 결정).
+- 영어 문구는 `src/Localization.cs`에 둔다. 아래 영어는 툴팁 영어와 같은 말투로 썼고(D6 결정), D8 Step 1(영어 점검)에서 부제 두 개(`reached`)와 정보 칸 `Resets`를 고쳐 확정했다(D8 결정).
 
-| 자리 | 한국어 | 영어 (초안) |
+| 자리 | 한국어 | 영어 |
 |---|---|---|
 | 제목 | `UsageBar 모니터` | `UsageBar Monitor` |
 | 부제 | `사용량 정보 제공 안 됨` / `statusline 연결 필요` / `첫 응답을 기다리는 중` | `Usage info not available` / `Statusline not connected` / `Waiting for the first response` |
-| 부제 | `{한도} 한도 초과` / `{한도} 사용량 {danger}% 임계치 도달` / `{한도} 한도 초기화 · 새 값 대기` | `{limit} limit exceeded` / `{limit} usage hit {danger}%` / `{limit} limit reset · awaiting data` |
+| 부제 | `{한도} 한도 초과` / `{한도} 사용량 {danger}% 임계치 도달` / `{한도} 한도 초기화 · 새 값 대기` | `{limit} limit reached` / `{limit} usage reached {danger}%` / `{limit} limit reset · awaiting data` |
 | 부제 | `갱신 후 {staleMinutes}분 이상 경과` / `5시간 · 7일 구독 한도` | `No update for {staleMinutes}+ min` / `5-hour · 7-day subscription limits` |
 | 칩 | `비구독 환경` / `연결 안 됨` / `연결 대기` / `일시 중지됨` / `한도 임박` | `No subscription` / `Not connected` / `Waiting` / `Paused` / `Near limit` |
 | 칩 | `새 응답 대기` / `{N}분 전 데이터` / `정상` / `주의 단계` | `Awaiting response` / `Data from {ago}` / `Normal` / `Caution` |
@@ -618,7 +627,7 @@ Windows 기본 툴팁 대신 직접 그린 카드를 미니 창 위(작업표시
 | 카드 | `5시간 한도` / `7일 한도` | `5-hour limit` / `7-day limit` (툴팁과 같다) |
 | 카드 | `· 1h20m 남음` / `· — (새 값 기다림)` / `· 1h14m 후 재개` | `· 1h20m left` / `· — (awaiting new value)` / `· resumes in 1h14m` |
 | 정보 칸 | `5h 초기화 시각` / `7d 초기화 시각` / `5h 초기화` / `7d 초기화` | `5h reset time` / `7d reset time` / `5h resets` / `7d resets` |
-| 정보 칸 | `초기화 예정` / `남은 대기` / `{다른 한도} 초기화` / `사용률 단계` `위험` | `Resets at` / `Resumes in` / `{5h·7d} resets in` / `Usage level` `Danger` |
+| 정보 칸 | `초기화 예정` / `남은 대기` / `{다른 한도} 초기화` / `사용률 단계` `위험` | `Resets` / `Resumes in` / `{5h·7d} resets in` / `Usage level` `Danger` |
 | 정보 칸 | `{5h·7d} 초기화 상태` `방금 초기화됨` | `{5h·7d} reset status` `Just reset` |
 | 아래 줄 | `마지막 갱신 {3분 전}` / `구독 계정 로그인 시 자동 활성화` | `Last updated {3 min ago}` / `Activates automatically on subscription sign-in` |
 
@@ -696,6 +705,7 @@ Windows 기본 툴팁 대신 직접 그린 카드를 미니 창 위(작업표시
 - 깜빡임 방지: 더 큰 단계로 돌아갈 때는 필요한 폭보다 12px × DPI 배율 이상 여유가 있을 때만 돌아간다. 숨김에서 좁음으로 돌아갈 때도 같다. 처음 계산할 때는 여유를 보지 않는다. 자물쇠가 생기거나 없어져 다시 배치할 때도 여유를 보지 않는다(빈 자리가 흔들린 것이 아니라 폭이 한 번 바뀐 것이라 깜빡임이 생기지 않는다. 2026-12-20 Nas 결정, D3 검토).
 - config `offsetX`(0 이상)는 기준선에서 왼쪽으로 더 띄우는 값으로 쓰고, 빈 자리 계산에도 반영한다.
 - 세로 작업표시줄이면 그 작업표시줄에서는 숨긴다(다른 작업표시줄은 그대로). 작업영역 구석에 띄우면 최대화한 앱 내용(스크롤바, 상태 표시줄)을 가리기 때문이다.
+- 미니 창 그리기(GDI+)나 레이어드 창 갱신이 실패하면, 예전 그림이 새 자리·크기로 남아 아이콘과 겹치지 않게 그 미니 창만 숨기고 error.log에 실패가 시작될 때 한 번만 기록한다. 다음 배치 때 다시 그린다(D8 결정).
 
 #### 7.2.3 다시 계산하는 시점
 
@@ -841,6 +851,13 @@ Windows 기본 툴팁 대신 직접 그린 카드를 미니 창 위(작업표시
 - **AppConfig**: 허용 값이 아닌 키는 그 키만 기본값, 손상 시 `config.json.broken` 보관.
 - **Fonts**: 역할·굵기별 글꼴 이름과 굵게 여부(Consolas·맑은 고딕 600 이상 굵게), 실제 라벨 글꼴이 대체되지 않고 만들어짐, Windows 11/10의 라벨 글꼴 고르기, 없는 글꼴이면 숫자는 고정폭 대체, 한글 묶음 나누기.
 - **BarPainter**: 형태별 폭(171/191, 122/140, 61)과 알약 높이(40px 미만이면 −6px), 알약 단계(더 나쁜 한도, 두 한도 모두 값 없음·N/A일 때만 회색)와 자물쇠, 6.3 색 값, 상태별 글자색, 막대 그라데이션·좁음의 세로 막대, 값 없음·N/A 값의 오른쪽 맞춤, 오래됨 50%, 호버, 모든 픽셀 알파 1 이상, 글자가 칸을 넘지 않음(넓음·좁음).
+- **Tooltip**: 상태별 줄 구성(한/영), 위치(오른쪽 끝 맞춤, 작업표시줄에서 10px, 위쪽 작업표시줄이면 아래, 작업 영역 안으로 당기기), 그림자 여백·카드 밖에만 그림자, 카드 크기, 값 칸 글꼴, 이름과 값 사이 최소 12px.
+- **Menu**: MenuModel과 같은 항목, 배치(최소 폭 186, 체크 칸 늘 확보), 배율별 `✓` 간격, 위치(뒤집기, 모니터 안으로 당기기), 키보드·마우스 규칙, 틀 색, 체크·호버 그리기.
+- **PanelModel**: 상태 우선순위, 상태별 머리·칩·띠·정보 칸·아래 줄 문구(한/영), 경로 불일치 띠(데이터가 없으면 다시 연결 띠 하나), 사용률·값 색.
+- **PanelWindow**: 패널 색, 배치·넘침(모든 상태·배율), 띠 줄바꿈(띄어쓰기에서), 톱니·Esc 입력, 톱니 호버·오래됨 흐림 그리기.
+- **PopupWindow**: 활성 창(메뉴·패널)이 WinForms 메시지 루프를 지나도 Esc·화살표·Enter를 받음, 그림자 창은 마우스 통과·카드 창만 활성, 그림자 창 자리, 나눠 그린 그림자·카드 = 한 장 그림.
+- **Animation**: 시간 곡선 값(CSS와 같음), 전환 진행·도중 반전·효과 꺼짐, 패널 투명도·위치·크기와 기준점, 장면 줄여 그리기, 호버 중간 색.
+- **TaskbarHost**: 겹침 방식 숨김 판정(전체 화면, 자동 숨김), 자동 숨김만으로 숨은 경우 판정(패널 유지), 앱 창 이벤트 거르기(7.2.3), 셸 창은 전체 화면 앱이 아님.
 - **BarPlacement**: 가운데 정렬·왼쪽 정렬 장애물 배치, 빈 자리 경계값(넓음·보통·좁음 폭과 같을 때/1px 모자랄 때), 높이 기준(30px 이상이면 표시, 29px이면 숨김. 배율을 곱한 값은 내림: 125%에서 37px 표시·36px 숨김), 자물쇠가 있을 때 폭(191/140, 좁음 61)으로 고르기와 자물쇠가 생기거나 없어질 때 다시 고르기(그 계산은 여유 없이, 그 뒤에는 자물쇠 폭 + 12px 여유), 숨김, 세로 작업표시줄 숨김, 되돌아갈 때 여유 폭(깜빡임 방지), `offsetX` 반영, DPI 150% 계산.
 
 ### 12.2 수동 테스트 체크리스트
@@ -937,7 +954,7 @@ Nas는 웹 프런트엔드(React/TypeScript) 개발자이므로 웹 기반 방�
 
 이 설계서는 완벽하지 않다. 수정이 필요한 부분은 Nas가 확인하고 결정한다. 정해지지 않은 값은 Claude Code가 지어내지 않고 설정값으로 비워 두거나 Nas에게 묻는다.
 
-- **설계서 위치:** 레포의 `docs/superpowers/specs/2026-12-14-usagebar-design.md`가 최신 설계서다. 화면 시안은 같은 폴더의 `mockup/index.html`이고, 설계서와 다르면 설계서를 따른다.
+- **설계서 위치:** 레포의 `docs/superpowers/specs/2026-12-14-usagebar-design.md`가 최신 설계서다. 화면 시안은 같은 폴더의 `mockup/v2/stitch_claude_usage_taskbar_ui/`이고, 설계서와 다르면 설계서를 따른다.
 - **작업 항목:** 구현 계획(`docs/superpowers/plans/`)의 단계 하나가 작업 항목 하나다. 계획은 시작 전 검토 결정을 반영한 뒤에 만들고, 13장 초기 검증 항목을 가장 먼저 둔다. 단계마다 체크박스를 달고, 끝나면 체크한다.
 - **시작 전 검토:** 구현 전에 이 설계서를 먼저 검토한다. 문제가 있거나 애매하거나 바꾸는 게 나은 부분을 이유와 함께 목록으로 정리하고, Nas가 하나씩 결정할 때까지 구현하지 않는다.
 - **3단계 진행:** 작업 항목 하나마다 다음 순서로 진행한다.

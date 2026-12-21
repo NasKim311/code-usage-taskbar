@@ -109,19 +109,26 @@ namespace UsageBar
         }
 
         // rect: 화면 좌표(BarPlacement 결과). key가 같으면 다시 그리지 않고, 사각형이 같으면 옮기지 않는다(7.2.3).
-        public void Show(PxRect rect, string key, Func<Bitmap> paint)
+        // 띄우면 true. 레이어드 창 갱신이 실패하면 예전 그림이 새 자리·크기로 보이지 않게(앱 단추와 겹침, 7장) 숨기고 false(D8 결정).
+        public bool Show(PxRect rect, string key, Func<Bitmap> paint)
         {
-            if (Handle == IntPtr.Zero || rect.IsEmpty) return;
+            if (Handle == IntPtr.Zero || rect.IsEmpty) return false;
             bool resized = !visible || rect.Width != shown.Width || rect.Height != shown.Height;
             if (resized || key != paintKey)
             {
                 using (Bitmap bitmap = paint())
                 {
-                    // 실패하면 key를 비워 다음 Show에서 다시 그린다.
-                    paintKey = Native.UpdateLayered(Handle, bitmap) ? key : null;
+                    if (!Native.UpdateLayered(Handle, bitmap))
+                    {
+                        // key를 비워 다음 Show에서 다시 그린다.
+                        paintKey = null;
+                        Hide();
+                        return false;
+                    }
+                    paintKey = key;
                 }
             }
-            if (visible && rect.Equals(shown)) return;
+            if (visible && rect.Equals(shown)) return true;
             int x = rect.Left;
             int y = rect.Top;
             if (attached)
@@ -137,6 +144,7 @@ namespace UsageBar
                 Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
             shown = rect;
             visible = true;
+            return true;
         }
 
         public void Hide()

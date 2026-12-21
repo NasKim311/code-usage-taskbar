@@ -412,7 +412,7 @@ namespace UsageBar.Tests
                 "state Danger\n" +
                 "badge Warning Amber\n" +
                 "title UsageBar Monitor\n" +
-                "sub 5-hour usage hit 80%\n" +
+                "sub 5-hour usage reached 80%\n" +
                 "chip Near limit Amber\n" +
                 "band Danger You've used 86% of the 5-hour limit. Resets in 28m.\n" +
                 "meter 5-hour limit | 86% #F7B93E bar 86 | · 28m left\n" +
@@ -431,12 +431,12 @@ namespace UsageBar.Tests
                 "state Limit\n" +
                 "badge Lock Red\n" +
                 "title UsageBar Monitor\n" +
-                "sub 5-hour limit exceeded\n" +
+                "sub 5-hour limit reached\n" +
                 "chip Paused Red\n" +
                 "band Limit You've reached the 5-hour limit / Resets automatically at 3:00 PM (in 1h 20m)\n" +
                 "meter 5-hour limit | 100% #FF6B6B bar 100 | · resumes in 1h20m\n" +
                 "meter 7-day limit | 54% #FFFFFF bar 54 | · 3d4h left\n" +
-                "cell Resets at | 3:00 PM #FFD1D1\n" +
+                "cell Resets | 3:00 PM #FFD1D1\n" +
                 "cell Resumes in | 1h20m #FFFFFF\n" +
                 "cell 7d resets in | 3d4h #6CCB5F\n" +
                 "foot Last updated | 3 min ago",
