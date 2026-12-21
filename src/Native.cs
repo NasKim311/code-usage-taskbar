@@ -69,6 +69,7 @@ namespace UsageBar
         public const int SW_SHOWNOACTIVATE = 4;
         public const int WM_MOUSEACTIVATE = 0x0021;
         public const int MA_NOACTIVATE = 3;
+        public const int MA_NOACTIVATEANDEAT = 4;
         public const int WM_CONTEXTMENU = 0x007B;
         public const int WM_RBUTTONDOWN = 0x0204;
         public const int WM_RBUTTONUP = 0x0205;
@@ -82,6 +83,8 @@ namespace UsageBar
         public const int WM_ACTIVATE = 0x0006;
         public const int WA_INACTIVE = 0;
         public const int WM_KEYDOWN = 0x0100;
+        public const int WM_KEYUP = 0x0101;
+        public const int WM_CHAR = 0x0102;
         public const int WM_SYSKEYDOWN = 0x0104;
         public const int WM_SYSKEYUP = 0x0105;
         public const int WM_SYSCHAR = 0x0106;
@@ -243,13 +246,24 @@ namespace UsageBar
         // 위쪽 창(D4): 비트맵을 올리면서 창 왼쪽 위를 화면 (x, y)로 옮긴다. 크기는 비트맵에 맞춘다.
         public static bool UpdateLayeredAt(IntPtr hwnd, System.Drawing.Bitmap bitmap, int x, int y)
         {
+            return UpdateLayeredAt(hwnd, bitmap, x, y, 255);
+        }
+
+        // alpha: 창 전체 투명도(0~255). 비트맵 알파에 곱해진다(6.8 패널 열기·닫기).
+        public static bool UpdateLayeredAt(IntPtr hwnd, System.Drawing.Bitmap bitmap, int x, int y, byte alpha)
+        {
             var destination = new POINT();
             destination.X = x;
             destination.Y = y;
-            return UpdateLayered(hwnd, bitmap, destination);
+            return UpdateLayered(hwnd, bitmap, destination, alpha);
         }
 
         private static bool UpdateLayered(IntPtr hwnd, System.Drawing.Bitmap bitmap, POINT? destination)
+        {
+            return UpdateLayered(hwnd, bitmap, destination, 255);
+        }
+
+        private static bool UpdateLayered(IntPtr hwnd, System.Drawing.Bitmap bitmap, POINT? destination, byte alpha)
         {
             // GetHbitmap만 예외를 낼 수 있으므로 DC보다 먼저 얻어, 예외가 나도 풀 자원이 없게 한다.
             IntPtr hBitmap = bitmap.GetHbitmap(System.Drawing.Color.FromArgb(0));
@@ -264,7 +278,7 @@ namespace UsageBar
                 var source = new POINT();
                 var blend = new BLENDFUNCTION();
                 blend.BlendOp = 0;                // AC_SRC_OVER
-                blend.SourceConstantAlpha = 255;
+                blend.SourceConstantAlpha = alpha;
                 blend.AlphaFormat = 1;            // AC_SRC_ALPHA
                 if (!destination.HasValue) return UpdateLayeredWindow(hwnd, screen, IntPtr.Zero, ref size, memory, ref source, 0, ref blend, 2 /* ULW_ALPHA */);
                 POINT point = destination.Value;
@@ -453,6 +467,16 @@ namespace UsageBar
             IntPtr monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
             if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info)) return new PxRect();
             return new PxRect(info.rcMonitor.Left, info.rcMonitor.Top, info.rcMonitor.Right, info.rcMonitor.Bottom);
+        }
+
+        // 6.8: Windows 설정의 "애니메이션 효과"(SPI_GETCLIENTAREAANIMATION). 읽지 못하면 켜진 것으로 본다.
+        [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+        private static extern bool SystemParametersInfoBool(uint action, uint param, out bool value, uint winIni);
+
+        public static bool ClientAreaAnimation()
+        {
+            bool enabled;
+            return !SystemParametersInfoBool(0x1042 /* SPI_GETCLIENTAREAANIMATION */, 0, out enabled, 0) || enabled;
         }
 
         // 7.1 2의 보조 판단. 실패하면 0.

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -76,6 +77,8 @@ namespace UsageBar
     {
         public const int ScanTimeoutMs = 1000;    // 7.2.1: 작업표시줄당 1초
         public const int CheckIntervalMs = 2000;  // 7.2.3: 2초 점검
+        public const int HoverMs = 180;           // 6.8: 미니 창 호버 전환
+        public const int FrameMs = 15;            // 6.8: 움직이는 동안만 도는 그리기 타이머(약 60fps)
         public const int EventDelayMs = 300;      // 7.2.3: 최상위 창 이벤트를 300ms 모아서 한 번
         public const int RecreateDelayMs = 1000;  // 7.3: TaskbarCreated 1초 뒤
 
@@ -92,6 +95,8 @@ namespace UsageBar
             public BarForm? Previous;
             public bool? PreviousLock;   // 직전 배치의 자물쇠(7.2.2: 자물쇠가 바뀐 계산은 여유를 보지 않는다)
             public PopupAnchor KeptAnchor;   // 자동 숨김만으로 숨은 동안 쓰는 직전 자리(패널이 그대로 남는다, 6.7 D6 검토 결정)
+            public readonly Transition Hover = new Transition(Curve.Ease, HoverMs);   // 6.8 호버 배경 전환(0 보통 ~ 1 호버)
+            public bool HoverAnimating;
         }
 
         public event Action<BarWindow> RightClick;
@@ -105,6 +110,7 @@ namespace UsageBar
         private readonly TooltipCard tooltip;   // 6.4: 작업표시줄이 여럿이어도 마우스는 하나라 툴팁도 하나다
         private readonly Timer checkTimer = new Timer();
         private readonly Timer eventTimer = new Timer();
+        private readonly Timer hoverTimer = new Timer();   // 6.8: 호버 전환 중에만 돈다
         private readonly Native.WinEventProc winEventProc;   // 대리자를 필드에 둬 GC가 거두지 않게 한다
         private readonly uint taskbarCreated;
         private IntPtr objectHook;
@@ -139,7 +145,23 @@ namespace UsageBar
                 appWindows = apps;
                 ScanAll("event");
             };
+            hoverTimer.Interval = FrameMs;
+            hoverTimer.Tick += delegate { HoverFrame(); };
             winEventProc = OnWinEvent;
+        }
+
+        // 6.8: 호버 전환 중인 창만 다시 그린다. 모두 끝나면 타이머를 멈춘다(평소에는 아무것도 돌지 않는다).
+        private void HoverFrame()
+        {
+            if (disposed) return;
+            bool any = false;
+            foreach (Slot slot in new List<Slot>(slots.Values))
+            {
+                if (!slot.HoverAnimating) continue;
+                Place(slot);
+                any |= slot.HoverAnimating;
+            }
+            if (!any) hoverTimer.Stop();
         }
 
         public void Start()
@@ -522,6 +544,9 @@ namespace UsageBar
                 PopupAnchor kept = autoHide ? (slot.KeptAnchor ?? AnchorFor(slot.Window)) : null;
                 slot.Window.Hide();
                 slot.KeptAnchor = kept;
+                // 숨은 창은 그릴 것이 없으므로 호버 전환을 바로 끝낸다(숨어 있는 동안 타이머가 돌지 않게, D7 검토). 다시 나타날 때도 바로 맞춘다.
+                slot.Hover.Jump(slot.Hover.Target);
+                slot.HoverAnimating = false;
                 tooltip.Forget(slot.Window);
                 Changed(slot.Window);
                 return;
@@ -530,12 +555,17 @@ namespace UsageBar
             PxRect window = placement.Window;
             BarModel model = state.Model;
             BarTheme theme = state.Theme;
-            bool hover = slot.Window.Hover || slot.Window == activeBar;
-            string key = form + "|" + slot.Dpi + "|" + window.Width + "x" + window.Height + "|" + (theme.IsLight ? "light" : "dark") + "|" + (hover ? "hover" : "") + "|" + model.Key;
+            // 6.8: 호버 배경은 0.18초 동안 바뀐다. 숨어 있던 창이 나타날 때와 애니메이션 효과가 꺼져 있으면 바로 바뀐다.
+            double target = slot.Window.Hover || slot.Window == activeBar ? 1 : 0;
+            long now = AnimationClock.Now;
+            if (slot.Hover.Target != target) slot.Hover.To(target, now, slot.Window.Visible && AnimationClock.Enabled);
+            double hover = slot.Hover.Value(now);
+            slot.HoverAnimating = slot.Hover.Running(now);
+            if (slot.HoverAnimating && !hoverTimer.Enabled) hoverTimer.Start();
+            string key = form + "|" + slot.Dpi + "|" + window.Width + "x" + window.Height + "|" + (theme.IsLight ? "light" : "dark") + "|" + hover.ToString("R", CultureInfo.InvariantCulture) + "|" + model.Key;
             int i = slot.Primary ? 0 : 1;
             try
             {
-                // 호버는 바로 바뀐다. 0.18초 전환(6.8)은 D7에서 넣는다.
                 slot.Window.Show(window, key, () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height, hover));
                 paintFailing[i] = false;
             }
@@ -611,8 +641,10 @@ namespace UsageBar
             disposed = true;
             checkTimer.Stop();
             eventTimer.Stop();
+            hoverTimer.Stop();
             checkTimer.Dispose();
             eventTimer.Dispose();
+            hoverTimer.Dispose();
             if (objectHook != IntPtr.Zero) Native.UnhookWinEvent(objectHook);
             if (foregroundHook != IntPtr.Zero) Native.UnhookWinEvent(foregroundHook);
             tooltip.Dispose();

@@ -59,7 +59,7 @@ namespace UsageBarSpikes
             {
                 if (!panel.Visible) return;
                 PopupAnchor anchor = host.AnchorFor(panel.Bar);
-                if (anchor == null) panel.Close();
+                if (anchor == null) panel.CloseNow();
                 else panel.Show(panel.Bar, anchor, PanelSample(), CurrentLight());
             };
             host.Pressed += delegate { menu.Close(); };   // 앱(GuiApp)과 같다: 미니 창을 누르면 메뉴를 닫는다
@@ -125,7 +125,7 @@ namespace UsageBarSpikes
             {
                 if (!panel.Visible || panel.Bar != bar) return;
                 PopupAnchor anchor = host.AnchorFor(bar);
-                if (anchor == null) panel.Close();
+                if (anchor == null) panel.CloseNow();
                 else panel.Follow(anchor);
             };
             host.Start();

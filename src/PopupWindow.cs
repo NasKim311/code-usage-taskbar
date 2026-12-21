@@ -59,8 +59,7 @@ namespace UsageBar
     {
         public static PxRect Place(PxRect anchor, PxRect taskbar, PxRect monitor, PxRect work, int width, int height, int gap)
         {
-            // 작업표시줄이 모니터 아래쪽 절반에 있으면 위에 띄운다. 세로 작업표시줄에서는 미니 창을 숨기므로(7.2.2) 위·아래만 본다.
-            bool taskbarAtBottom = taskbar.Top + taskbar.Bottom >= monitor.Top + monitor.Bottom;
+            bool taskbarAtBottom = TaskbarAtBottom(taskbar, monitor);
             int left = anchor.Right - width;
             int top = taskbarAtBottom ? taskbar.Top - gap - height : taskbar.Bottom + gap;
             if (!work.IsEmpty)
@@ -69,6 +68,12 @@ namespace UsageBar
                 top = Clamp(top, work.Top, work.Bottom - height);
             }
             return new PxRect(left, top, left + width, top + height);
+        }
+
+        // 작업표시줄이 모니터 아래쪽 절반에 있으면 위에 띄운다. 세로 작업표시줄에서는 미니 창을 숨기므로(7.2.2) 위·아래만 본다.
+        public static bool TaskbarAtBottom(PxRect taskbar, PxRect monitor)
+        {
+            return taskbar.Top + taskbar.Bottom >= monitor.Top + monitor.Bottom;
         }
 
         // 작업 영역보다 크면 왼쪽·위를 맞춘다.
@@ -327,6 +332,9 @@ namespace UsageBar
 
         public MessageHandler Handler;
 
+        // 참이면 눌러도 활성 창이 되지 않고 클릭을 버린다(6.8 D7 결정: 닫히는 동안 패널을 눌러도 아무 일이 없다).
+        public bool Inert;
+
         public PopupWindow(OwnerWindow owner, bool clickThrough) : this(owner, clickThrough, false)
         {
         }
@@ -374,14 +382,35 @@ namespace UsageBar
             {
                 Native.SetWindowPos(Handle, IntPtr.Zero, rect.Left, rect.Top, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
             }
+            Present(rect, true);
+            return true;
+        }
+
+        // 움직이는 동안의 한 장면(6.8): 비트맵을 늘 다시 올리고, 창 전체 투명도 alpha(0~255)를 곱한다.
+        // 다음 Show는 key가 같아도 다시 그린다. 실패하면 Show처럼 숨기고 false.
+        public bool ShowFrame(PxRect rect, Bitmap bitmap, byte alpha)
+        {
+            if (Handle == IntPtr.Zero || rect.IsEmpty) return false;
+            paintKey = null;
+            if (!Native.UpdateLayeredAt(Handle, bitmap, rect.Left, rect.Top, alpha))
+            {
+                Hide();
+                return false;
+            }
+            // 장면마다 맨 앞으로 올리면 닫히는 패널이 막 연 메뉴를 덮으므로, 처음 나타날 때만 올린다(D7 검토). 끝나면 Show가 다시 올린다.
+            Present(rect, !visible);
+            return true;
+        }
+
+        private void Present(PxRect rect, bool raise)
+        {
             bool appearing = !visible;
             if (appearing) Native.ShowWindow(Handle, activate ? Native.SW_SHOW : Native.SW_SHOWNOACTIVATE);
             // 작업표시줄도 최상위 창이라, 보일 때마다 최상위 무리의 맨 앞으로 올린다.
-            Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            if (raise) Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
             shown = rect;
             visible = true;
             if (appearing && activate) Native.SetForegroundWindow(Handle);
-            return true;
         }
 
         public void Hide()
@@ -395,6 +424,11 @@ namespace UsageBar
         {
             MessageHandler handler = Handler;
             if (handler != null && handler(ref m)) return;
+            if (m.Msg == Native.WM_MOUSEACTIVATE && Inert)
+            {
+                m.Result = new IntPtr(Native.MA_NOACTIVATEANDEAT);
+                return;
+            }
             if (m.Msg == Native.WM_MOUSEACTIVATE && !activate)
             {
                 m.Result = new IntPtr(Native.MA_NOACTIVATE);
@@ -472,6 +506,24 @@ namespace UsageBar
             return true;
         }
 
+        // 움직이는 동안의 한 장면(6.8): 그림자와 카드를 같은 투명도로 함께 올린다. 하나라도 실패하면 둘 다 숨기고 false.
+        public bool ShowFrame(PxRect cardRect, PopupStyle style, double scale, Bitmap cardFrame, Bitmap shadowFrame, byte alpha)
+        {
+            if (!shadow.ShowFrame(ShadowRect(cardRect, style, scale), shadowFrame, alpha) || !card.ShowFrame(cardRect, cardFrame, alpha))
+            {
+                Hide();
+                return false;
+            }
+            return true;
+        }
+
+        // 참이면 카드 창을 눌러도 아무 일이 없다(닫히는 동안, 6.8 D7 결정)
+        public bool Inert
+        {
+            get { return card.Inert; }
+            set { card.Inert = value; }
+        }
+
         public void Hide()
         {
             card.Hide();
@@ -482,6 +534,47 @@ namespace UsageBar
         {
             card.Dispose();
             shadow.Dispose();
+        }
+    }
+
+    // 움직이는 동안의 장면 그리기(6.8). 다 그린 비트맵을 같은 크기 비트맵에 origin을 기준으로 scale배 줄여 그린다.
+    public static class PopupFrames
+    {
+        public static Bitmap Scale(Bitmap source, PointF origin, double scale)
+        {
+            var frame = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
+            try
+            {
+                using (Graphics g = Graphics.FromImage(frame))
+                {
+                    g.Clear(Color.Transparent);
+                    g.CompositingMode = CompositingMode.SourceCopy;
+                    if (scale >= 1)
+                    {
+                        g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                        g.PixelOffsetMode = PixelOffsetMode.Half;
+                        g.DrawImage(source, new Rectangle(0, 0, source.Width, source.Height));
+                    }
+                    else
+                    {
+                        g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        using (var attributes = new ImageAttributes())
+                        {
+                            attributes.SetWrapMode(WrapMode.TileFlipXY);   // 가장자리가 투명 쪽으로 번지지 않게
+                            RectangleF dest = PanelMotion.ScaledRect(source.Size, origin, scale);
+                            g.DrawImage(source, new[] { dest.Location, new PointF(dest.Right, dest.Top), new PointF(dest.Left, dest.Bottom) },
+                                new RectangleF(0, 0, source.Width, source.Height), GraphicsUnit.Pixel, attributes);
+                        }
+                    }
+                }
+                return frame;
+            }
+            catch
+            {
+                frame.Dispose();
+                throw;
+            }
         }
     }
 }

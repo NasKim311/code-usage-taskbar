@@ -561,7 +561,7 @@ namespace UsageBar
         {
             if (panel == null || !panel.Visible) return;
             PopupAnchor anchor = host.AnchorFor(panel.Bar);
-            if (anchor == null) panel.Close();
+            if (anchor == null) panel.CloseNow();   // 미니 창이 숨으면 바로 닫는다(6.8 D7 결정)
             else panel.Show(panel.Bar, anchor, PanelContentAt(now), light);
         }
 
@@ -570,7 +570,7 @@ namespace UsageBar
         {
             if (rendering || panel == null || !panel.Visible || panel.Bar != bar) return;
             PopupAnchor anchor = host.AnchorFor(bar);
-            if (anchor == null) panel.Close();
+            if (anchor == null) panel.CloseNow();   // 미니 창이 숨으면 바로 닫는다(6.8 D7 결정)
             else panel.Follow(anchor);
         }
 

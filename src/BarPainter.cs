@@ -203,6 +203,20 @@ namespace UsageBar
             return (hover ? pillHover : pillBackground)[(int)level];
         }
 
+        // 6.8 호버 전환의 중간 색. amount 0이면 보통, 1이면 호버 색이다(채널마다 섞는다. 두 색은 알파만 다르다).
+        public Color PillBackground(PillLevel level, double amount)
+        {
+            if (amount <= 0) return PillBackground(level, false);
+            if (amount >= 1) return PillBackground(level, true);
+            Color a = pillBackground[(int)level], b = pillHover[(int)level];
+            return Color.FromArgb(Mix(a.A, b.A, amount), Mix(a.R, b.R, amount), Mix(a.G, b.G, amount), Mix(a.B, b.B, amount));
+        }
+
+        private static int Mix(int a, int b, double amount)
+        {
+            return (int)Math.Round(a + (b - a) * amount, MidpointRounding.AwayFromZero);
+        }
+
         public Color PillBorder(PillLevel level)
         {
             return pillBorder[(int)level];
@@ -321,6 +335,12 @@ namespace UsageBar
 
         public static Bitmap Paint(BarForm form, BarModel model, BarTheme theme, double scale, int width, int height, bool hover)
         {
+            return Paint(form, model, theme, scale, width, height, hover ? 1.0 : 0.0);
+        }
+
+        // hover: 호버 정도(0 보통 ~ 1 호버). 6.8 호버 전환의 중간 장면을 그린다.
+        public static Bitmap Paint(BarForm form, BarModel model, BarTheme theme, double scale, int width, int height, double hover)
+        {
             width = Math.Max(1, width);
             height = Math.Max(1, height);
             var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
@@ -420,7 +440,7 @@ namespace UsageBar
         }
 
         // 알약 배경을 칠하고 테두리를 안쪽으로 그린다(CSS처럼 배경이 테두리 아래까지 깔린다).
-        private static void DrawPill(Graphics g, Rectangle pill, PillLevel level, BarTheme theme, double scale, bool hover)
+        private static void DrawPill(Graphics g, Rectangle pill, PillLevel level, BarTheme theme, double scale, double hover)
         {
             float radius = (float)(PillRadius * scale);
             using (GraphicsPath path = Rounded(pill, radius))

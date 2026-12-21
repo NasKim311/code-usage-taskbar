@@ -959,11 +959,21 @@ namespace UsageBar
     }
 
     // 6.7 패널 창. 뜰 때 활성 창이 되어 Esc를 받고, 활성을 잃으면(바깥 클릭, 다른 창) 닫힌다(D6 결정).
-    // 활성 창이 되지 못하면 메뉴처럼 그대로 띄워 둔다(6.5). UI 스레드에서만 쓴다.
+    // 활성 창이 되지 못하면 메뉴처럼 그대로 띄워 둔다(6.5).
+    // 6.8 열기·닫기는 0.2초 움직인다(D7 결정): visible은 열린 상태(입력을 받음), shown은 창이 화면에 있음(닫히는 움직임 포함)이다.
+    // 다 그린 카드·그림자 비트맵을 한 번 만들어 두고, 장면마다 줄여 그려 같은 투명도로 올린다. UI 스레드에서만 쓴다.
     internal sealed class PanelWindow : IDisposable
     {
         private readonly ShadowedPopup window;
         private readonly PanelInput input = new PanelInput();
+        private readonly Transition motion = new Transition(Curve.Panel, PanelMotion.DurationMs);   // 열린 정도(0~1)
+        private readonly Timer frameTimer = new Timer();   // 움직이는 동안만 돈다
+        private bool shown;
+        private bool taskbarAtBottom;
+        private Bitmap cardImage;
+        private string cardImageKey;
+        private Bitmap shadowImage;
+        private string shadowImageKey;
         private BarWindow bar;
         private PopupAnchor anchor;
         private PanelContent content;
@@ -983,6 +993,8 @@ namespace UsageBar
         {
             window = new ShadowedPopup(owner);
             window.Handler = OnMessage;
+            frameTimer.Interval = TaskbarHost.FrameMs;
+            frameTimer.Tick += delegate { Frame(); };
         }
 
         public bool Visible
@@ -997,10 +1009,24 @@ namespace UsageBar
         }
 
         // 띄우거나, 떠 있으면 내용·자리를 다시 맞춘다(다른 미니 창이면 그 자리로 옮긴다). 그리지 못하면 닫는다.
+        // 6.8(D7 결정): 열기는 움직이며 나타난다. 닫히는 중에 같은 자리에서 다시 열면 지금 모습에서 거꾸로 돌아가고,
+        // 다른 미니 창으로 옮기면 예전 자리는 바로 없애고 새 자리에서 열기 움직임을 보인다. 열린 동안 바뀐 내용·자리는 바로 바뀐다.
         public void Show(BarWindow forBar, PopupAnchor at, PanelContent newContent, bool lightTheme)
         {
             if (forBar == null || at == null || newContent == null) return;
             bool appearing = !visible;
+            if (!appearing && forBar != bar)
+            {
+                visible = false;   // 활성 카드를 숨길 때 오는 WM_ACTIVATE가 닫기를 다시 부르지 않게 먼저 내린다(D7 검토)
+                Vanish();
+                appearing = true;
+            }
+            else if (appearing && shown && !at.SameAs(anchor))
+            {
+                Vanish();
+            }
+            if (appearing) motion.To(1, AnimationClock.Now, shown || AnimationClock.Enabled);
+            window.Inert = false;
             bar = forBar;
             anchor = at;
             content = newContent;
@@ -1014,10 +1040,12 @@ namespace UsageBar
             visible = true;
             if (!Repaint(true))
             {
-                Close();
+                CloseNow();
                 return;
             }
             if (!appearing) return;
+            // 닫히는 중에 다시 열면(반전) 카드 창이 이미 보이는 상태라 저절로 활성 창이 되지 않으므로 다시 요청한다(D7 검토).
+            if (Native.GetForegroundWindow() != window.Handle) Native.SetForegroundWindow(window.Handle);
             if (Native.GetForegroundWindow() != window.Handle)
             {
                 // 활성 창이 되지 못하면 패널을 누르기 전까지 Esc와 바깥 클릭 닫기가 되지 않는다. 패널은 그대로 둔다. 기록은 한 번만 쓴다.
@@ -1035,25 +1063,92 @@ namespace UsageBar
         {
             if (!visible || at == null || at.SameAs(anchor)) return;
             anchor = at;
-            if (!Repaint(true)) Close();
+            if (!Repaint(true)) CloseNow();
         }
 
+        // 움직이며 닫는다(Esc, 바깥 클릭, 미니 창 다시 누름, 메뉴 열기, 6.8 D7 결정). 닫히는 동안 눌러도 아무 일이 없다.
         public void Close()
         {
-            if (!visible) return;
+            Close(true);
+        }
+
+        // 움직임 없이 바로 닫는다(미니 창이 숨음, 앱 종료, 그리기 실패, 6.8 D7 결정). 닫히는 움직임도 바로 끝낸다.
+        public void CloseNow()
+        {
+            Close(false);
+        }
+
+        private void Close(bool animate)
+        {
+            if (!visible)
+            {
+                if (!animate) Vanish();
+                return;
+            }
             visible = false;   // 숨길 때 오는 WM_ACTIVATE가 다시 닫지 않게 먼저 내린다
-            window.Hide();
             bar = null;
+            if (animate && shown && AnimationClock.Enabled)
+            {
+                window.Inert = true;
+                motion.To(0, AnimationClock.Now, true);
+                if (!Repaint(false)) Vanish();
+            }
+            else
+            {
+                Vanish();
+            }
+            Action closed = Closed;
+            if (closed != null) closed();
+        }
+
+        // 창을 바로 없애고 움직임·그려 둔 비트맵을 버린다.
+        private void Vanish()
+        {
+            frameTimer.Stop();
+            window.Hide();
+            window.Inert = false;
+            shown = false;
+            motion.Jump(0);
             anchor = null;
             content = null;
             geometry = null;
-            Action closed = Closed;
-            if (closed != null) closed();
+            DropImages();
+        }
+
+        private void DropImages()
+        {
+            if (cardImage != null) cardImage.Dispose();
+            if (shadowImage != null) shadowImage.Dispose();
+            cardImage = null;
+            shadowImage = null;
+            cardImageKey = null;
+            shadowImageKey = null;
+        }
+
+        // 타이머 한 번: 지금 장면을 그리고, 움직임이 끝났으면 닫힌 쪽은 없애고 열린 쪽은 선명한 그림으로 바꾼다.
+        private void Frame()
+        {
+            if (!shown)
+            {
+                frameTimer.Stop();
+                return;
+            }
+            bool running = motion.Running(AnimationClock.Now);
+            if (!running && motion.Target == 0)
+            {
+                Vanish();
+                return;
+            }
+            if (!running) frameTimer.Stop();
+            if (Repaint(false)) return;
+            if (visible) CloseNow();
+            else Vanish();
         }
 
         private void Layout()
         {
             double scale = anchor.Scale;
+            taskbarAtBottom = PopupLayout.TaskbarAtBottom(anchor.Taskbar, anchor.Monitor);
             geometry = PanelPainter.Arrange(content, scale);
             card = PopupLayout.Place(anchor.Anchor, anchor.Taskbar, anchor.Monitor, anchor.Work, geometry.Card.Width, geometry.Card.Height,
                 BarSizes.Scaled(PanelPainter.Gap, scale));
@@ -1072,7 +1167,21 @@ namespace UsageBar
                 bool hover = input.GearHover;
                 bool paintLight = light;
                 string key = content.Key + "|" + (light ? "light" : "dark") + "|" + geometry.Scale.ToString("R", CultureInfo.InvariantCulture) + "|" + (hover ? "gear" : "");
-                if (!window.Show(card, PanelColors.Frame(content.State, light), geometry.Scale, key, () => PanelPainter.PaintCard(paintContent, paintGeometry, hover, paintLight)))
+                PopupStyle style = PanelColors.Frame(content.State, light);
+                long now = AnimationClock.Now;
+                bool ok;
+                if (!motion.Running(now) && motion.Target == 1)
+                {
+                    DropImages();
+                    ok = window.Show(card, style, geometry.Scale, key, () => PanelPainter.PaintCard(paintContent, paintGeometry, hover, paintLight));
+                }
+                else
+                {
+                    ok = ShowFrame(style, key, motion.Value(now));
+                    if (!frameTimer.Enabled) frameTimer.Start();
+                }
+                shown = ok;
+                if (!ok)
                 {
                     if (!paintFailing) ErrorLog.Note("Panel.Paint", "UpdateLayeredWindow failed");
                     paintFailing = true;
@@ -1087,6 +1196,42 @@ namespace UsageBar
             }
             paintFailing = false;
             return true;
+        }
+
+        // 움직이는 동안의 한 장면(6.8). 다 그린 카드·그림자 비트맵은 내용·크기가 바뀔 때만 다시 만들고,
+        // 장면마다 작업표시줄 쪽 오른쪽 모서리를 기준으로 줄여, 작업표시줄 쪽으로 옮긴 자리에 같은 투명도로 올린다.
+        private bool ShowFrame(PopupStyle style, string key, double v)
+        {
+            double scale = geometry.Scale;
+            Size size = geometry.Card;
+            if (cardImage == null || cardImageKey != key)
+            {
+                if (cardImage != null) cardImage.Dispose();
+                cardImage = null;
+                cardImage = PanelPainter.PaintCard(content, geometry, input.GearHover, light);
+                cardImageKey = key;
+            }
+            string shadowKey = size.Width + "x" + size.Height + "|" + style.Shadow.ToArgb() + "|" + style.ShadowY.ToString("R", CultureInfo.InvariantCulture)
+                + "|" + style.ShadowBlur.ToString("R", CultureInfo.InvariantCulture) + "|" + style.Radius.ToString("R", CultureInfo.InvariantCulture)
+                + "|" + scale.ToString("R", CultureInfo.InvariantCulture);
+            if (shadowImage == null || shadowImageKey != shadowKey)
+            {
+                if (shadowImage != null) shadowImage.Dispose();
+                shadowImage = null;
+                shadowImage = PopupPainter.PaintShadow(size, style, scale);
+                shadowImageKey = shadowKey;
+            }
+            PanelMotion m = PanelMotion.At(v, taskbarAtBottom, scale);
+            Padding margin = PopupPainter.ShadowMargin(style, scale);
+            PointF cardOrigin = PanelMotion.Origin(new Rectangle(0, 0, size.Width, size.Height), taskbarAtBottom);
+            var shadowOrigin = new PointF(cardOrigin.X + margin.Left, cardOrigin.Y + margin.Top);
+            var rect = new PxRect(card.Left, card.Top + m.OffsetY, card.Right, card.Bottom + m.OffsetY);
+            byte alpha = (byte)Math.Round(255 * Math.Max(0, Math.Min(1, m.Opacity)), MidpointRounding.AwayFromZero);
+            using (Bitmap cardFrame = PopupFrames.Scale(cardImage, cardOrigin, m.Scale))
+            using (Bitmap shadowFrame = PopupFrames.Scale(shadowImage, shadowOrigin, m.Scale))
+            {
+                return window.ShowFrame(rect, style, scale, cardFrame, shadowFrame, alpha);
+            }
         }
 
         private void Apply(int action)
@@ -1116,9 +1261,17 @@ namespace UsageBar
             return new Point((short)(value & 0xFFFF), (short)((value >> 16) & 0xFFFF));
         }
 
+        private static bool IsKey(int msg)
+        {
+            return msg == Native.WM_KEYDOWN || msg == Native.WM_KEYUP || msg == Native.WM_CHAR
+                || msg == Native.WM_SYSKEYDOWN || msg == Native.WM_SYSKEYUP || msg == Native.WM_SYSCHAR;
+        }
+
         private bool OnMessage(ref Message m)
         {
-            if (!visible) return false;
+            // 닫히는 동안 카드가 활성 창으로 남아 있어도 키 입력은 버린다(D7 결정: 닫히는 중 입력 무시).
+            // 기본 처리로 넘기면 Alt+F4가 카드 창을 없애 다시 열 수 없게 된다(D7 검토).
+            if (!visible) return shown && IsKey(m.Msg);
             switch (m.Msg)
             {
                 case Native.WM_MOUSEMOVE:
@@ -1164,7 +1317,8 @@ namespace UsageBar
 
         public void Dispose()
         {
-            Close();
+            CloseNow();
+            frameTimer.Dispose();
             window.Dispose();
         }
     }
