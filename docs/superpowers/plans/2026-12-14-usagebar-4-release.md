@@ -9,7 +9,7 @@
 | 파일 | 맡는 일 | 작업 항목 |
 |---|---|---|
 | `README.md`, `README.en.md` | 설치·연결·수동 설정·제거, 정책·개인정보, 알려진 한계, 비공식 고지(11.2, 11.3) | R1 |
-| `docs/images/preview.png` | README 예시 그림(RenderSheet 예시 값, 실제 화면 캡처 아님, 확인 9) | R1 |
+| `docs/images/preview.png`, `spikes/ReadmePreview.cs` | README 예시 그림과 그것을 그리는 도구(예시 값, 실제 화면 캡처 아님, 확인 9) | R1 |
 | `LICENSE` | MIT, `Copyright (c) 2026 NasKim311`(11.2) | R2 |
 | `src/AppInfo.cs`, `tests/AppInfoTests.cs` | 버전·저장소 주소 한 곳, exe 속성 값(확인 1) | R3 |
 | `src/Localization.cs`, `src/AppMenu.cs` | 정보 창에 버전·주소를 더한다(6.5, 확인 2) | R3 |
@@ -42,7 +42,7 @@
 | 6 | 태그 검사 | 태그의 `주.부.수`가 `AppInfo.Version`과 다르면 Release를 만들지 않고 실패한다. `-`가 붙은 태그(예: `v0.1.0-rc.1`)는 시험 배포(Pre-release)로 만든다. 11.2 |
 | 7 | R4 시험 배포 | `v0.1.0-rc.1` 태그로 시험 배포를 만들어 받은 exe와 해시를 확인한 뒤 Release와 태그를 지운다. 정식 `v0.1.0`은 R5 마지막에 Nas가 푸시한다. 11.2 |
 | 8 | Release 설명 | 고정 문구 파일 `.github/release-notes.md`(한/영): README 안내, SmartScreen 경고 넘기는 법, `certutil`로 SHA256 확인하는 법. 11.2 |
-| 9 | README 그림 | 실제 화면 캡처 대신 RenderSheet로 그린 예시 값 그림 한 장(`docs/images/preview.png`). 개인 화면(열린 앱·알림 아이콘)이 드러나지 않는다. 11.2 |
+| 9 | README 그림 | 실제 화면 캡처 대신 제품 그리기 코드(`BarPainter`)로 그린 예시 값 그림 한 장(`docs/images/preview.png`, 도구 `spikes/ReadmePreview.cs`, 2026-12-21 문구 맞춤). 개인 화면(열린 앱·알림 아이콘)이 드러나지 않는다. 11.2 |
 | 10 | 공개 저장소에 남길 폴더 | `spikes/`(확인 도구)와 `docs/superpowers/`(설계서·계획)를 그대로 남긴다. 계획 문서가 확인 도구를 가리키고, exe에는 들어가지 않는다. README 개발 부분에 한 줄로 알린다. 11.2 |
 
 ---
@@ -50,12 +50,13 @@
 ## R1. README
 
 **Files:**
-- Create: `README.md`(한국어), `README.en.md`(영어), `docs/images/preview.png`
+- Create: `README.md`(한국어), `README.en.md`(영어), `docs/images/preview.png`, `spikes/ReadmePreview.cs`
+- Modify: `spikes/build.cmd`(ReadmePreview 한 줄)
 
 권장 노력: **high**(정책 설명이 들어가 3단계 검토를 거친다).
 
-- [ ] **Step 1: 예시 그림 만들기** — `spikes/bin/RenderSheet.exe`의 예시 값 그림에서 다크·라이트 A형 한 쌍을 잘라 `docs/images/preview.png`로 저장한다. 실제 사용량·화면 캡처를 쓰지 않는다(확인 9). Nas가 그림을 본다.
-- [ ] **Step 2: `README.md` 쓰기** — 아래 차례. 값은 설계서에서 그대로 가져오고 지어내지 않는다.
+- [x] **Step 1: 예시 그림 만들기** (2026-12-21 새 디자인 넓음 형태로 다시 만듦, Nas 확인) — `spikes/ReadmePreview.cs`가 RenderSheet와 같은 제품 그리기 코드(`BarPainter`)로 다크(81%·59%)·라이트(32%·12%) 넓음 형태를 배율 200%로 그려 `docs/images/preview.png`에 저장한다. 다시 만들 때는 `(cd spikes && cmd //c .\\build.cmd)` 뒤 `spikes/bin/ReadmePreview.exe docs/images/preview.png`(레포 루트에서, 출력 경로는 꼭 준다). 실제 사용량·화면 캡처를 쓰지 않는다(확인 9). Nas가 그림을 본다.
+- [x] **Step 2: `README.md` 쓰기** (2026-12-17 작성, 2026-12-21 새 디자인·R1 검토 결정 반영: "보이는 것" 절과 패널, 색 단계와 `warn`·`danger` 뜻, 지적 1~8) — 아래 차례. 값은 설계서에서 그대로 가져오고 지어내지 않는다.
   1. 한 줄 소개, 예시 그림, 비공식 고지("Anthropic과 관계없는 비공식 프로그램", 2장 5)
   2. 보이는 것: 5시간·7일 사용률과 남은 시간, 색 단계(6.2, 6.3), 툴팁(6.4)
   3. 요구 사항: Windows 10 22H2 / Windows 11 22H2 이상 x64(1장), 내장 .NET Framework 4.8, Claude Code 구독 로그인(API 키·Bedrock 등은 값이 없음), Git for Windows(statusline 실행 셸, 5.1)
@@ -69,9 +70,11 @@
   11. 제거(11.3): 연결 해제 → 자동 실행 해제 → 종료 → exe와 `%LOCALAPPDATA%\UsageBar` 삭제
   12. 직접 빌드: `build.cmd`(PowerShell·SDK 불필요), `dist\tests.exe`, `spikes/`와 `docs/superpowers/`는 개발 기록(확인 10)
   13. 라이선스(MIT), 상표 고지
-- [ ] **Step 3: `README.en.md` 쓰기** — 같은 차례와 내용의 영어판. 두 파일 맨 위에 서로 가는 링크를 둔다.
-- [ ] **Step 4: 대조** — 두 README의 모든 값(경로, 메뉴 이름, 명령, config 키와 기본값)을 설계서·`src/Localization.cs`와 대조한다. 메뉴·대화상자 이름은 실제 문자열과 같아야 한다.
-- [ ] **Step 5: 검토, 마무리** (공통)
+- [x] **Step 3: `README.en.md` 쓰기** (2026-12-21 한국어판과 같은 내용으로 고침, 줄 수 같음) — 같은 차례와 내용의 영어판. 두 파일 맨 위에 서로 가는 링크를 둔다.
+- [x] **Step 4: 대조** (2026-12-21: 툴팁 예시는 TooltipTests 기대값, 패널 상태 이름은 Localization, config 뜻은 9장·6.3과 맞춤) — 두 README의 모든 값(경로, 메뉴 이름, 명령, config 키와 기본값)을 설계서·`src/Localization.cs`와 대조한다. 메뉴·대화상자 이름은 실제 문자열과 같아야 한다.
+- [x] **Step 5: 검토, 마무리** (공통)
+  - 1차(2026-12-17, 예전 디자인): reviewer 지적 1~9와 상표 문장. 2026-12-21 Nas 결정(추천대로): 1~8은 README 문구로, 9는 그림 도구 출력 경로 필수·새 디자인 그림, 상표 문장 유지(2장 5), exe 이름 거부는 R3 Step 8-1.
+  - 2차(2026-12-21, 새 디자인 반영 뒤): reviewer 10건(모두 낮음), review-checker 판단. statusline·정책 문제 없음. Nas 결정(추천대로): README 링크·"statusline 연결" 표현·수동 설정 첫머리·`language` 뜻·"보이는 것" 조건(좁음 자물쇠, 흐림, 패널 위치)·빌드 실패 문장 수정, R5 Step 4에 README 사전 기재 대조, R3 Step 8-1 테스트 보강, Windows 설정 이름을 Windows 11 한국어 문구로(README·설계서 7.4·12.2), 설계서 2장 5 따옴표 정리. 시작 직후 잠깐 보일 수 있는 N/A는 README에 넣지 않음(미확인, 실사용에서 길면 4.2와 함께).
 
 ## R2. LICENSE
 
@@ -112,7 +115,7 @@ SOFTWARE.
 
 **Files:**
 - Create: `src/AppInfo.cs`, `tests/AppInfoTests.cs`, `spikes/IconMaker.cs`, `assets/app.ico`
-- Modify: `src/Localization.cs`(정보 문구), `src/AppMenu.cs`(주석), `spikes/build.cmd`(IconMaker 한 줄)
+- Modify: `src/Localization.cs`(정보 문구, exe 이름 거부 문구), `src/AppMenu.cs`(주석, exe 이름 거부 안내), `src/ClaudeSettings.cs`(exe 이름 검사), `tests/ClaudeSettingsTests.cs`, `spikes/build.cmd`(IconMaker 한 줄)
 
 권장 노력: **medium**(코드는 작고, 아이콘은 Nas가 그림을 보고 정한다).
 
@@ -196,6 +199,7 @@ AboutContent = "An unofficial program that shows Claude Code subscription usage 
 - [ ] **Step 6: 아이콘 도구** — `spikes/IconMaker.cs`(확인 3). 어두운 둥근 사각형 바탕에 가로 막대 두 줄(위 5시간 파랑 `#58A6FF`, 아래 7일 호박 `#E3B341`, 빈 부분은 6.3 다크 막대 바탕)을 그린다. 16~32px는 막대와 테두리를 정수 픽셀에 맞춰 흐려지지 않게 한다. 256px는 PNG, 나머지는 32비트 BMP로 한 `.ico`에 담아 `assets/app.ico`로 저장하고, 미리보기(크기별 1배·4배, 다크·라이트 바탕)를 `spikes/bin/icon-preview.png`로 저장한다. 별·꽃 모양과 Claude 주황색은 쓰지 않는다(2장 5, 11.1).
 - [ ] **Step 7: Nas 확인** — 미리보기를 Nas가 보고 정한다. 고칠 점이 있으면 Step 6을 다시 한다.
 - [ ] **Step 8: exe 확인** — `cmd //c .\\build.cmd` → `[build] ok`(아이콘이 들어간 빌드. 구식 `csc.exe`가 PNG 항목을 거부하면 256px도 BMP로 바꾼다). Nas가 탐색기에서 `dist\UsageBar.exe`의 아이콘과 속성 → 자세히(파일 버전 0.1.0.0, 제품 버전 0.1.0, 저작권)를 보고, 실행해 정보 창에 버전·주소가 보이는지 본다.
+- [ ] **Step 8-1: exe 이름 검사** (R1 검토 결정, 2026-12-21, 5.1 표) — 실행 중인 exe의 파일 이름이 `UsageBar.exe`가 아니면 연결·다시 연결을 거부하고 "파일 이름을 UsageBar.exe로 바꾼 뒤 다시 실행하세요"를 안내한다(`$`·백틱 경로 거부와 같은 방식). 실패하는 테스트를 먼저 쓴다: `UsageBar (1).exe` 경로로 연결 → 거부, 이미 연결된 상태에서 다시 연결(`PathUpdated` 상황) → 거부, 소문자 `usagebar.exe` → 받아들임(기존 인식 `IsOurExe`와 같은 대소문자 무시 비교를 쓴다). 설계서 12.1 ClaudeSettings 줄에 이 경우를 더한다.
 - [ ] **Step 9: 검토, 마무리** (공통)
 
 ## R4. GitHub Actions
@@ -309,7 +313,7 @@ jobs:
 - [ ] **Step 1: 개인 정보 점검** — 추적되는 모든 파일에서 회사 메일·회사 이름·실명·PC 사용자 폴더 이름이 없는지 `git grep`으로 찾는다(찾을 낱말은 출력하지 않고 개수만 보고). `git log`의 작성자·커미터가 모두 `NasKim311`과 noreply 주소인지 본다.
 - [ ] **Step 2: 남길 폴더 점검** — `spikes/`·`docs/superpowers/`를 남기고(확인 10), `spikes/bin/`·`dist/`가 커밋되지 않았는지 본다.
 - [ ] **Step 3: 최종 빌드·테스트** — 로컬 `build.cmd`·`tests.exe` 통과, main의 Actions `build` 초록색.
-- [ ] **Step 4: 문서 점검** — README 두 개의 링크(Releases, LICENSE, 서로 가는 링크)와 버전 표기가 `AppInfo.Version`과 맞는지 본다.
+- [ ] **Step 4: 문서 점검** — README 두 개의 링크(Releases, LICENSE, 서로 가는 링크)와 버전 표기가 `AppInfo.Version`과 맞는지 본다. README가 미리 적은 R2~R4 내용(exe 이름 거부 안내와 문구, 정보 창 구성, LICENSE, Releases 파일 이름 `UsageBar.exe`·`SHA256SUMS.txt`)이 실제와 같은지도 본다(R1 검토 결정, 2026-12-21).
 - [ ] **Step 5: 정식 배포 (Nas가 태그 푸시)** — `git tag v0.1.0 && git push origin v0.1.0`. Release(Pre-release 아님)가 생기면 Nas가 `UsageBar.exe`를 받아 해시를 확인하고, 한 번 실행해 SmartScreen 안내가 README와 맞는지, 정보 창 버전이 `0.1.0`인지 본다.
 - [ ] **Step 6: 검토, 마무리** (공통)
 

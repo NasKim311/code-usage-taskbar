@@ -293,7 +293,7 @@
   - 미니 창(`BarWindow`)도 레이어드 창 갱신이 실패하면 예전 그림을 새 자리에 띄운다(D4 검토 참고). 위쪽 창(`PopupWindow.Show`)처럼 실패하면 숨길지 Nas에게 묻는다.
 - [x] **Step 3:** 예전 시안 `mockup/index.html`을 남길지 Nas에게 묻는다.
   - Nas 결정(2026-12-21): 지운다(`git rm`, git 기록에 있음). 설계서 15장·`CLAUDE.md`의 시안 위치를 `mockup/v2/stitch_claude_usage_taskbar_ui/`로, 6장 문장을 "레포에서 지웠다"로 고쳤다.
-- [ ] **Step 4:** (Step 5 검토·커밋 뒤에 따로 한다. D8 변경과 README 작업이 한 커밋에 섞이지 않게, 2026-12-21 Nas 결정) 4단계 R1(README)로 돌아간다. 먼저 `git stash list`의 "R1 README 작업 (새 디자인 끝나고 재개)"를 `git stash pop`으로 꺼낸다(2026-12-17에 넣음: README 두 개, `docs/images/preview.png`, `spikes/ReadmePreview.cs`, `spikes/build.cmd` 한 줄, 4단계 계획 R1 Step 1 문구). `spikes/build.cmd`가 충돌하면 두 쪽 줄을 모두 남긴다. 그다음 아래를 새 디자인에 맞춘다.
+- [x] **Step 4:** (2026-12-21 R1 작업 항목으로 마침. 배포 계획 R1 Step 5 참고) (Step 5 검토·커밋 뒤에 따로 한다. D8 변경과 README 작업이 한 커밋에 섞이지 않게, 2026-12-21 Nas 결정) 4단계 R1(README)로 돌아간다. 먼저 `git stash list`의 "R1 README 작업 (새 디자인 끝나고 재개)"를 `git stash pop`으로 꺼낸다(2026-12-17에 넣음: README 두 개, `docs/images/preview.png`, `spikes/ReadmePreview.cs`, `spikes/build.cmd` 한 줄, 4단계 계획 R1 Step 1 문구). `spikes/build.cmd`가 충돌하면 두 쪽 줄을 모두 남긴다. 그다음 아래를 새 디자인에 맞춘다.
   - README 그림(`spikes/ReadmePreview.cs`, 출력 경로 인자를 필수로)
   - "보이는 것" 절, 색 이름
   - R1 검토 지적 사항 1~9와 상표 문장 결정
@@ -306,4 +306,4 @@
 ## D 단계 끝
 
 D0~D8이 끝나면 4단계 R1부터 다시 진행한다. 첫 배포 전에 할 일로 남겨 둔 것은 다음과 같다.
-- R1 검토에서 나온 exe 이름 문제(`UsageBar (1).exe`면 연결 거부): 어느 작업 항목에서 할지 R1 보고 때 정한다.
+- R1 검토에서 나온 exe 이름 문제(`UsageBar (1).exe`면 연결 거부): R3 Step 8-1에서 한다(2026-12-21 Nas 결정, 5.1 표).

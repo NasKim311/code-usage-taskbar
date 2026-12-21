@@ -1,0 +1,281 @@
+# UsageBar for Claude Code
+
+English | [한국어](README.md)
+
+A small program that keeps your Claude Code subscription usage (5-hour and 7-day limit usage) on the Windows taskbar.
+
+![UsageBar on the taskbar (left: dark taskbar, right: light taskbar)](docs/images/preview.png)
+
+> **This is an unofficial program.** It is a personal project, not affiliated with, made by, or endorsed by Anthropic. "Claude" and "Claude Code" are trademarks of Anthropic.
+
+## Contents
+
+- [What it shows](#what-it-shows)
+- [Requirements](#requirements)
+- [Install](#install)
+- [Connect the statusline](#connect-the-statusline)
+- [Manual setup](#manual-setup)
+- [Usage](#usage)
+- [Policy and privacy](#policy-and-privacy)
+- [Known limitations](#known-limitations)
+- [Troubleshooting](#troubleshooting)
+- [Uninstall](#uninstall)
+- [Build it yourself](#build-it-yourself)
+- [License](#license)
+
+## What it shows
+
+A mini window sits in the free space just left of the notification area (clock) on the taskbar of every monitor. It picks a spot that does not overlap taskbar icons. On other monitors it appears when "Show my taskbar on all displays" is on in Windows Settings.
+
+```
+┌──────────────────────────────────┐
+│ 5h 68%      1h20m │ 7d       41% │   ← 5-hour usage · time until reset │ 7-day usage
+│ ━━━━━━━━━━━━░░░░░ │ ━━━━━━░░░░░░ │
+└──────────────────────────────────┘
+```
+
+- **Colors:** normally the 5-hour limit is blue and the 7-day limit is green. From 80% (`thresholds.danger`) a limit turns amber, and at 100% it turns red with a lock icon at the far left (the narrow form has no lock icon). The color of the whole mini window follows the worse of the two limits. A limit whose reset time has passed and has no new value yet shows gray `0%`.
+- **Usage:** a whole number with the fraction dropped. It shows `100%` only when the limit is really used up.
+- **Time left:** rounded down, such as `<1m`, `42m`, `1h20m`, `3d4h`. The mini window shows the time left only for the 5-hour limit; see the tooltip or panel for the 7-day limit.
+- **When space is short:** it shrinks to a two-line medium form, then to a narrow form with two vertical bars and only the 5-hour usage. If there is still no room, it hides on that taskbar (other taskbars are not affected).
+- **Tooltip (hover):**
+
+  ```
+  5-hour limit          68% (1h20m)
+  Resets                    3:00 PM
+  7-day limit            41% (3d4h)
+  Resets             Fri 12/18 9:00 AM
+  ──────────────────────────────────
+  Last updated: 3 min ago
+  ```
+
+- **Panel (left-click):** clicking the mini window opens a usage panel above it (below it if the taskbar is at the top of the screen). It shows the usage and time left for both limits, reset times, the last update, the current state (Normal, Caution, Near limit, Paused, and so on), and any notice. Click the mini window again, click outside, or press Esc to close it. The gear button at the bottom of the panel opens the right-click menu.
+- **Old values:** 30 minutes (`staleMinutes`) after the last update, the whole mini window is dimmed to half (only when there are usage values).
+- **No values:** before connecting or before the first response it shows `5h --` / `7d --`. Where subscription usage is not provided, such as API keys or Bedrock, it shows `5h N/A` / `7d N/A`. The tooltip and panel say why.
+- **Language:** menus, tooltips, the panel and dialogs are in Korean if the Windows display language is Korean, and in English otherwise. The mini window text (`5h`, `7d`, `m`·`h`·`d`, `N/A`) is the same in both.
+
+## Requirements
+
+- Windows 10 22H2 or Windows 11 22H2 or later, 64-bit (x64). ARM64 is not supported.
+- .NET Framework 4.8: built into Windows 10/11. Nothing else to install.
+- Claude Code **signed in with a subscription account** (Pro, Max, and so on). With API keys, Bedrock, and similar, Claude Code does not provide usage values, so it shows `N/A`.
+- **Git for Windows (Git Bash).** On Windows, Claude Code runs the statusline with Git Bash if it is installed, and with PowerShell otherwise. UsageBar supports only the Git Bash case, so it does not connect automatically if it cannot find Git Bash.
+- No administrator rights or PowerShell needed.
+
+## Install
+
+1. Download `UsageBar.exe` and `SHA256SUMS.txt` from [Releases](https://github.com/NasKim311/code-usage-taskbar/releases).
+2. (Recommended) Check the download. In Command Prompt:
+
+   ```
+   certutil -hashfile UsageBar.exe SHA256
+   ```
+
+   The value must match the one in `SHA256SUMS.txt`.
+3. Move `UsageBar.exe` to a folder. It runs from any folder without an installer, but **`%LOCALAPPDATA%\Programs\UsageBar\` is recommended.** Moving it later means reconnecting, so putting it there from the start is easiest. It cannot be connected from a path containing `$` or `` ` ``. **Keep the file name `UsageBar.exe`.** If your browser renamed it to something like `UsageBar (1).exe`, rename it back before running it. It cannot be connected under another name.
+4. Run `UsageBar.exe`. It is not code-signed, so a "Windows protected your PC" window may appear. Click **More info → Run anyway**. If you would rather not, you can [build it yourself](#build-it-yourself).
+5. On the first run, a "Connect the Claude Code statusline?" window appears.
+   - **Connect** goes straight to [connecting the statusline](#connect-the-statusline).
+   - **Later** leaves settings.json unchanged. You can connect later by right-clicking the mini window.
+   - The **"Start with Windows"** check box at the bottom is on by default and applies whichever button you press. Turn it off first if you do not want it.
+
+## Connect the statusline
+
+UsageBar shows the usage values that Claude Code passes to the statusline command. So UsageBar has to be added to `statusLine` in the Claude Code settings file (`settings.json`). Right-click the mini window and choose **Connect statusline** to let UsageBar do this for you.
+
+- **Target file:** `%USERPROFILE%\.claude\settings.json`, or `settings.json` in the `CLAUDE_CONFIG_DIR` folder if that environment variable is set.
+- **Confirmation:** it shows the full path of the target file, the current command, and the new command, and changes nothing until you confirm.
+- **What changes:**
+  - If there was no statusline, UsageBar becomes the statusline. It shows one line such as `5h 81% · 7d 59%`.
+
+    ```json
+    "statusLine": { "type": "command", "command": "\"C:/Users/<you>/AppData/Local/Programs/UsageBar/UsageBar.exe\" --statusline" }
+    ```
+
+  - If there is already a statusline command, UsageBar is put **in front of** it. Your statusline still shows as before. Other entries such as `padding` are kept.
+
+    ```
+    { "C:/Users/<you>/AppData/Local/Programs/UsageBar/UsageBar.exe" --tee || cat; } | <original command>
+    ```
+
+    UsageBar passes its input unchanged to the original command. If the exe cannot run because it was deleted or moved, `|| cat` passes the input instead, so your statusline keeps working (only the usage updates stop).
+- **Backups:** before any change it makes a backup in `%LOCALAPPDATA%\UsageBar\backups\`.
+  - `settings.json.original`: the file as it was before the first connection. Kept for good.
+  - `settings.json.YYYYMMDD-HHmmss`: a backup for each connect and disconnect. Only the latest 10 are kept.
+- No notification appears after connecting. If no values are saved yet, the tooltip changes to "Connected — shown after Claude Code gets a response", and values appear after Claude Code's next response. Running Claude Code sessions pick up the change right away.
+- When the file is rewritten, JSON formatting (2-space indentation, number notation, escapes, duplicate keys) may be normalized. The values mean the same.
+
+**Disconnect:** right-click → **Disconnect statusline**. It removes only the part it added and restores the original command (if the statusline only ran UsageBar, the `statusLine` entry is removed). If you edited the original command part while connected, your edits stay. A backup is made before disconnecting too.
+
+**Reconnect:** if you move the exe to another folder, settings.json still has the old path. The tooltip then shows "Reconnect needed" and the menu shows **Reconnect statusline**, which updates the path to the current location. If Start with Windows was on, **Start with Windows** in the menu also shows as off because the registry still has the old path; turn it on again. See [Uninstall](#uninstall) for what to do before moving it.
+
+**When it does not connect automatically** (it shows a message and changes nothing):
+
+- Git for Windows (Git Bash) was not found. If you installed it somewhere other than the default location, add `CLAUDE_CODE_GIT_BASH_PATH` to settings.json as described in [Tell Claude Code where Git Bash is](#tell-claude-code-where-git-bash-is) and connect again.
+- settings.json is not valid JSON or not UTF-8 (including loose JSON such as single quotes, and an empty file), or it cannot be opened because another program is using it or access is denied.
+- The original command chains commands (`&&`, `||`, `;`, `&`, `|`, newline).
+- The original command uses syntax UsageBar cannot check (`$(`, `${`, backtick, `$'`, `#`).
+- `statusLine` is not an object, has a `type` other than `command`, or the command is empty.
+- The exe path contains `$` or `` ` `` (move it to another folder and run it again).
+- The exe file name is not `UsageBar.exe` (rename it and run it again).
+- The path in the `CLAUDE_CONFIG_DIR` environment variable is not valid.
+
+## Manual setup
+
+If automatic connection was refused, you can edit `settings.json` yourself. Copy the file first. If it was refused because of the exe path (`$` or `` ` ``) or file name, fix that instead of setting it up by hand. Writing it by hand anyway leaves usage not updating or the connection unrecognized.
+
+> This also **needs Git Bash**. Without Git Bash, Claude Code runs the statusline in PowerShell, where the form below is a syntax error and breaks the statusline. If it was refused because Git Bash was not found, see [Tell Claude Code where Git Bash is](#tell-claude-code-where-git-bash-is) first.
+
+1. Write the path of `UsageBar.exe` with **forward slashes (`/`)**, for example `C:/Users/<you>/AppData/Local/Programs/UsageBar/UsageBar.exe`. Git Bash treats unquoted backslashes differently.
+2. Wrap the original command in `{ ` and `; }`, and put UsageBar in front of it.
+
+   ```
+   { "<exe path>" --tee || cat; } | { <original command>; }
+   ```
+
+   Remove any `;`, `&`, newline, or `#` comment **at the end of** the original command before wrapping it. Otherwise they clash with the `; }` after it, or the comment swallows the `; }`, and the command breaks. Write the front part `{ "<exe path>" --tee || cat; } | ` exactly as above, spaces included, so UsageBar recognizes it as connected.
+
+3. Inside a JSON string, write double quotes as `\"`. For example, if the original command is `node a.js && node b.js`:
+
+   ```json
+   "statusLine": {
+     "type": "command",
+     "command": "{ \"C:/Users/<you>/AppData/Local/Programs/UsageBar/UsageBar.exe\" --tee || cat; } | { node a.js && node b.js; }"
+   }
+   ```
+
+4. Claude Code reloads the file when you save it. UsageBar recognizes this form as connected, and **Disconnect statusline** in the menu leaves just `{ node a.js && node b.js; }`.
+
+### Tell Claude Code where Git Bash is
+
+If Git Bash is installed somewhere other than the default location, put its path in `env` in settings.json. This helps in two cases:
+
+- UsageBar could not find Git Bash and refused to connect: add the path, then connect again from the menu. UsageBar reads this value first too.
+- UsageBar found Git Bash but Claude Code did not: the statusline runs in PowerShell and breaks. Adding the path fixes it.
+
+Add the line below inside `env` (adjust the path to your installation). If `env` already exists, add just the line inside it; do not create a second `"env"`. If there is no `env`, create one as `"env": { … }`.
+
+```json
+"CLAUDE_CODE_GIT_BASH_PATH": "C:\\Program Files\\Git\\bin\\bash.exe"
+```
+
+## Usage
+
+**Left-click** the mini window to open the [panel](#what-it-shows), or **right-click** it to open the menu. The gear button at the bottom of the panel also opens the menu.
+
+| Menu | What it does |
+|---|---|
+| Connect statusline / Disconnect statusline / Reconnect statusline | Only the one that fits the current state is shown ([Connect the statusline](#connect-the-statusline)) |
+| Start with Windows | When checked, it runs when you sign in (the `UsageBar` value in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`). If you disabled it in Task Manager, the check mark shows that too |
+| Open settings file | Opens `config.json` in its default editor (Notepad if none) |
+| Reset display | Deletes the stored usage (`usage.json`). New values show from the next response. **Use it after switching accounts with `/login` in Claude Code** |
+| Open data folder | Opens `%LOCALAPPDATA%\UsageBar` |
+| About | Version, repository address, and the note about moving the exe |
+| Exit | Closes UsageBar |
+
+**Opening the menu when the mini window is hidden:** run `UsageBar.exe` again. The running UsageBar opens the menu at the mouse position (the second one exits right away).
+
+### Settings file (config.json)
+
+`%LOCALAPPDATA%\UsageBar\config.json`. Changes apply as soon as you save, without restarting.
+
+```json
+{
+  "language": "auto",
+  "thresholds": { "warn": 50, "danger": 80 },
+  "staleMinutes": 30,
+  "offsetX": 0
+}
+```
+
+| Key | Meaning | Allowed values | Default |
+|---|---|---|---|
+| `language` | Language of menus, tooltips, the panel and dialogs (mini window text is the same) | `auto`, `ko`, `en` | `auto` |
+| `thresholds.warn` | Where the panel state changes from "Normal" to "Caution" (does not change colors) | Integer 0–100, `warn` < `danger` | 50 |
+| `thresholds.danger` | From this value a limit turns amber (danger) | Integer 0–100, `warn` < `danger` | 80 |
+| `staleMinutes` | Dim after this many minutes without an update | Integer 1 or more | 30 |
+| `offsetX` | Extra gap to the left of the notification area's left edge (the clock on other taskbars), in px at 100% scale | Integer 0 or more | 0 |
+
+- A value that is not allowed falls back to its default and is recorded in `error.log`. If `warn` is not less than `danger`, both use their defaults.
+- The colors themselves and the layout cannot be changed.
+- If the file is broken, at startup it is kept as `config.json.broken` and a new file with defaults is created.
+
+## Policy and privacy
+
+- **Reads only official values.** It uses only `rate_limits` (5-hour and 7-day) in the input Claude Code passes to the statusline command. It does not call undocumented APIs or read credential files (such as `.credentials.json`).
+- **No network communication.** It talks to no outside server. The repository address in the About window is plain text; it does not open a browser.
+- **Stores the minimum.** Only the following is kept in `%LOCALAPPDATA%\UsageBar\`. Other statusline input values, such as working paths, session names, or cost, are not stored.
+
+  | File | Contents |
+  |---|---|
+  | `usage.json` | 5-hour and 7-day usage, reset times, last update time |
+  | `config.json` | The settings above |
+  | `config.json.broken` | The original file kept at startup when config.json was broken (only if that happened) |
+  | `backups\` | settings.json backups. Each is a **full copy** of the file, so values you put in `env` in settings.json are in it too. `settings.json.original` is kept for good |
+  | `error.log` | Only the kind of error and where it happened (never the input itself). Over 256 KB it is renamed to `error.log.1` and a new one starts |
+
+- **Protects your settings.** settings.json is always backed up before a change, and disconnecting restores the original command.
+- Turning on Start with Windows writes one `UsageBar` value in the registry `HKCU\...\Run`. If it had been set to Disabled in Task Manager, turning it on also sets the `UsageBar` value in `StartupApproved\Run` (used by Task Manager) back to Enabled. Turning it off removes that value and the `UsageBar` value in `StartupApproved\Run` used by Task Manager.
+
+## Known limitations
+
+- A `statusLine` in project settings (`.claude/settings.json`, `.claude/settings.local.json`) or managed settings takes priority over user settings. While you work in such a project, usage does not update.
+- claude.ai web and app usage counts toward the same limits, but shows up only when Claude Code gets its next response.
+- The official documentation does not say whether the statusline runs in IDE extensions or the desktop app. This README assumes Claude Code in a terminal.
+- Switching accounts with `/login` in the same settings folder can leave the previous account's values or mix them. Press **Reset display** after switching.
+- If you set `CLAUDE_CONFIG_DIR` only in a shell profile (such as `.bashrc`), UsageBar does not know it (it sees only environment variables set at sign-in). Check the target path in the connect confirmation.
+- Not supported: vertical taskbars (hidden on that taskbar), setups where the statusline runs in PowerShell without Git Bash, Claude Code running in WSL or over SSH, showing several accounts at once, limits other than 5-hour and 7-day, automatic updates.
+- If several Claude Code sessions save at the same moment, a lower value may show. It corrects itself at the next response of any session.
+- Tested on the developer's PC (Windows 11 23H2). Not yet checked on other versions (Windows 11 22H2, 24H2 or later, Windows 10). Please open an issue if something goes wrong.
+
+## Troubleshooting
+
+**The statusline broke, or you want settings.json back**
+
+1. First try **Disconnect statusline** in the menu.
+2. If that does not help, check the **latest backup** (`settings.json.YYYYMMDD-HHmmss`) in `%LOCALAPPDATA%\UsageBar\backups\` and copy it over settings.json.
+3. If you need the state before UsageBar was first connected, use `settings.json.original`. Any changes you made since then are lost, so be careful.
+
+**The mini window is not visible**
+
+- It hides when there is no room left of the clock because of many app buttons. Close a few apps or check `offsetX`.
+- It hides on vertical taskbars.
+- It hides together with the taskbar when the taskbar auto-hides or while a full-screen app is in use.
+- In any case, run `UsageBar.exe` again to open the menu.
+
+**Values stay at `--`**
+
+- If the tooltip says "Right-click → Connect statusline", it is not connected yet.
+- If it says "Connected — …", get one response in Claude Code.
+- If it still does not change, check project settings priority in [Known limitations](#known-limitations) and [Tell Claude Code where Git Bash is](#tell-claude-code-where-git-bash-is).
+
+**`error.log`:** errors are recorded in the data folder. It helps when you open an issue (it never contains the input itself).
+
+## Uninstall
+
+> Do steps 1 and 2 **before** deleting or moving the exe. Otherwise the old path stays in settings.json and in the Start with Windows registry value (if UsageBar wrapped an existing statusline, that statusline keeps working).
+
+1. Right-click → **Disconnect statusline**
+2. Uncheck **Start with Windows** → **Exit**
+3. Delete `UsageBar.exe` and the `%LOCALAPPDATA%\UsageBar` folder (including backups).
+
+## Build it yourself
+
+It uses only the C# compiler (`csc.exe`) of .NET Framework 4.8 that comes with Windows. No SDK, Visual Studio, PowerShell, or administrator rights needed. In Command Prompt (cmd):
+
+```
+git clone https://github.com/NasKim311/code-usage-taskbar.git
+cd code-usage-taskbar
+build.cmd
+dist\tests.exe
+```
+
+- Output: `dist\UsageBar.exe` (the app) and `dist\tests.exe` (automated tests).
+- If it occasionally fails with `CS1583` or `CVT1108` because of a temporary-file problem, run it again (probably caused by antivirus scanning or similar).
+- `spikes/` holds tools used during development to check screens and behavior, and `docs/superpowers/` holds the design spec and implementation plans. Neither goes into `UsageBar.exe`.
+
+## License
+
+[MIT](LICENSE) © 2026 NasKim311
+
+This is an unofficial program not affiliated with Anthropic. "Claude" and "Claude Code" are trademarks of Anthropic; this project uses the names only to describe what it works with.
