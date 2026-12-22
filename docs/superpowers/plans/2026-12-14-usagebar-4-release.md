@@ -318,10 +318,10 @@ jobs:
 
 권장 노력: **medium**(점검 위주).
 
-- [ ] **Step 1: 개인 정보 점검** — 추적되는 모든 파일에서 회사 메일·회사 이름·실명·PC 사용자 폴더 이름이 없는지 `git grep`으로 찾는다(찾을 낱말은 출력하지 않고 개수만 보고). `git log`의 작성자·커미터가 모두 `NasKim311`과 noreply 주소인지 본다.
-- [ ] **Step 2: 남길 폴더 점검** — `spikes/`·`docs/superpowers/`를 남기고(확인 10), `spikes/bin/`·`dist/`가 커밋되지 않았는지 본다.
-- [ ] **Step 3: 최종 빌드·테스트** — 로컬 `build.cmd`·`tests.exe` 통과, main의 Actions `build` 초록색.
-- [ ] **Step 4: 문서 점검** — README 두 개의 링크(Releases, LICENSE, 서로 가는 링크)와 버전 표기가 `AppInfo.Version`과 맞는지 본다. README가 미리 적은 R2~R4 내용(exe 이름 거부 안내와 문구, 정보 창 구성, LICENSE, Releases 파일 이름 `UsageBar.exe`·`SHA256SUMS.txt`)이 실제와 같은지도 본다(R1 검토 결정, 2026-12-21).
+- [x] **Step 1: 개인 정보 점검** — 추적되는 모든 파일에서 회사 메일·회사 이름·실명·PC 사용자 폴더 이름이 없는지 `git grep`으로 찾는다(찾을 낱말은 출력하지 않고 개수만 보고). `git log`의 작성자·커미터가 모두 `NasKim311`과 noreply 주소인지 본다. (2026-12-22: 회사 메일·회사 이름·실명·PC 사용자 폴더·개인 메일 등 13가지 낱말 0건(그림·아이콘 안도 0건, PNG 메타데이터 없음), 커밋 메시지 0건, 사용자 경로는 예시 값(`C:\Users\nas`, `C:/Users/사용자`)뿐, 작성자·커미터는 모두 NasKim311·noreply 한 종류.)
+- [x] **Step 2: 남길 폴더 점검** — `spikes/`·`docs/superpowers/`를 남기고(확인 10), `spikes/bin/`·`dist/`가 커밋되지 않았는지 본다. (2026-12-22: `spikes/`·`docs/superpowers/` 남김, `dist/`·`spikes/bin/`·exe 추적 없음. 시안 HTML의 바깥 주소는 글꼴·CDN뿐.)
+- [x] **Step 3: 최종 빌드·테스트** — 로컬 `build.cmd`·`tests.exe` 통과, main의 Actions `build` 초록색. (2026-12-22: 로컬 `[build] ok`, 239개 3번 연속 통과, `[spikes] ok`. main Actions는 `4452a6d`에서 초록색, 이후 커밋은 푸시 때 확인.)
+- [x] **Step 4: 문서 점검** — README 두 개의 링크(Releases, LICENSE, 서로 가는 링크)와 버전 표기가 `AppInfo.Version`과 맞는지 본다. README가 미리 적은 R2~R4 내용(exe 이름 거부 안내와 문구, 정보 창 구성, LICENSE, Releases 파일 이름 `UsageBar.exe`·`SHA256SUMS.txt`)이 실제와 같은지도 본다(R1 검토 결정, 2026-12-21). (2026-12-22: README 두 개의 링크 깨짐 없음(안쪽 앵커·LICENSE·서로 가는 링크·그림·Releases), 버전 숫자는 README에 없어 어긋날 곳 없음, exe 경로·이름 거부 안내가 앱 문구와 같음, 정보 창 구성(버전·주소·옮기기 전 안내), Releases 파일 이름은 R4 시험 배포에서 확인.)
 - [ ] **Step 5: 정식 배포 (Nas가 태그 푸시)** — `git tag v0.1.0 && git push origin v0.1.0`. Release(Pre-release 아님)가 생기면 Nas가 `UsageBar.exe`를 받아 해시를 확인하고, 한 번 실행해 SmartScreen 안내가 README와 맞는지, 정보 창 버전이 `0.1.0`인지 본다.
 - [ ] **Step 6: 검토, 마무리** (공통)
 
