@@ -190,7 +190,7 @@ UsageBar shows the usage values that Claude Code passes to the statusline comman
 - `statusLine` is not an object, has a `type` other than `command`, or the command is empty.
 - The exe path contains `$` or `` ` `` (exit UsageBar, move it to another folder and run it again; if you turned on Start with Windows, turn it on again from the menu).
 - The exe file name is not `UsageBar.exe` (exit UsageBar, rename it and run it again; if you turned on Start with Windows, turn it on again from the menu).
-- The path in the `CLAUDE_CONFIG_DIR` environment variable is not valid.
+- The path in the `CLAUDE_CONFIG_DIR` environment variable is not valid (it must be a full path starting with `C:\…` or `\\server\…`; `~` and relative paths are not supported).
 
 ## Manual setup
 

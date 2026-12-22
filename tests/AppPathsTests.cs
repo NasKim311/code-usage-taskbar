@@ -17,6 +17,25 @@ namespace UsageBar.Tests
             Assert.Equal(@"D:\cfg\claude", AppPaths.ClaudeConfigDir(Env("D:/cfg/claude")), "forward slashes normalized");
         }
 
+        // 전체 검토 B6(3장): CLAUDE_CONFIG_DIR가 완전한 경로가 아니면 현재 폴더 기준으로 엉뚱한 곳을 가리키므로 예외(→ 연결·해제 거부와 안내).
+        // USERPROFILE이 없으면 Windows가 알려 주는 사용자 폴더를 쓴다.
+        [Test]
+        public static void ClaudeConfigDirNeedsAFullPath()
+        {
+            foreach (string bad in new[] { "cfg", @".\cfg", "~/.claude", @"C:cfg", @"\cfg", "C:", "\"C:\\x\"" })
+                Assert.Throws<ArgumentException>(() => AppPaths.ClaudeConfigDir(Env(bad)), "not a full path: " + bad);
+            Assert.Equal(@"\\server\share\claude", AppPaths.ClaudeConfigDir(Env(@"\\server\share\claude")), "UNC path");
+            Assert.Equal(@"D:\cfg", AppPaths.ClaudeConfigDir(Env(@"  D:\cfg  ")), "trimmed");
+            Assert.Equal(@"\\server\share\x", AppPaths.ClaudeConfigDir(Env("//server/share/x")), "slash UNC path");
+            Func<string, string> noProfile = name => null;
+            Assert.Equal(@"C:\Users\win\.claude", AppPaths.ClaudeConfigDir(noProfile, () => @"C:\Users\win"), "no USERPROFILE: Windows user folder");
+            Assert.Throws<ArgumentException>(() => AppPaths.ClaudeConfigDir(noProfile, () => ""), "no user folder at all");
+            Func<string, string> blankProfile = name => name == "USERPROFILE" ? "   " : null;
+            Assert.Equal(@"C:\Users\win\.claude", AppPaths.ClaudeConfigDir(blankProfile, () => @"C:\Users\win"), "blank USERPROFILE: Windows user folder");
+            Func<string, string> profile = name => name == "USERPROFILE" ? @"C:\Users\env" : null;
+            Assert.Equal(@"C:\Users\env\.claude", AppPaths.ClaudeConfigDir(profile, () => { throw new InvalidOperationException("must not ask Windows"); }), "USERPROFILE comes first");
+        }
+
         [Test]
         public static void ClaudeConfigDirFallsBackToUserProfile()
         {

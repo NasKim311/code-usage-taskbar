@@ -562,14 +562,7 @@ namespace UsageBar
         {
             if (value == null) return null;
             value = value.Trim().Trim('"').Trim();
-            return IsFullPath(value) ? value : null;
-        }
-
-        // C:\…, C:/…, \\서버\…, //서버/… 만 완전한 경로다(Path.IsPathRooted는 C:rel·\rel도 참으로 본다).
-        private static bool IsFullPath(string value)
-        {
-            if (value.Length >= 3 && char.IsLetter(value[0]) && value[1] == ':' && (value[2] == '\\' || value[2] == '/')) return true;
-            return value.StartsWith(@"\\", StringComparison.Ordinal) || value.StartsWith("//", StringComparison.Ordinal);
+            return AppPaths.IsFullPath(value) ? value : null;
         }
 
         // 경로에 쓸 수 없는 글자가 있으면 null(Path.Combine 예외를 막는다).

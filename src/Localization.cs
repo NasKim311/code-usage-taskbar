@@ -227,7 +227,7 @@ namespace UsageBar
             DisconnectInstruction = "settings.json의 statusline에서 UsageBar를 뺍니다",
 
             BadConfigDirInstruction = "Claude 설정 폴더 경로가 올바르지 않습니다",
-            BadConfigDirContent = "CLAUDE_CONFIG_DIR 환경변수 값을 확인하세요.",
+            BadConfigDirContent = "CLAUDE_CONFIG_DIR 환경변수 값을 확인하세요. C:\\…처럼 전체 경로여야 합니다.",
             UnreadableInstruction = "settings.json을 열 수 없습니다",
             UnreadableContent = "다른 프로그램이 쓰고 있거나 권한이 없습니다. 잠시 뒤 다시 시도하세요.",
             InvalidJsonInstruction = "settings.json을 고칠 수 없습니다",
@@ -352,7 +352,7 @@ namespace UsageBar
             DisconnectInstruction = "Remove UsageBar from the statusline in settings.json",
 
             BadConfigDirInstruction = "The Claude settings folder path is not valid",
-            BadConfigDirContent = "Check the CLAUDE_CONFIG_DIR environment variable.",
+            BadConfigDirContent = "Check the CLAUDE_CONFIG_DIR environment variable. It must be a full path, such as C:\\….",
             UnreadableInstruction = "Cannot open settings.json",
             UnreadableContent = "Another program may be using it, or access is denied. Try again in a moment.",
             InvalidJsonInstruction = "Cannot change settings.json",

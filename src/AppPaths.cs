@@ -23,12 +23,35 @@ namespace UsageBar
             get { return Path.GetFullPath(Assembly.GetEntryAssembly().Location); }
         }
 
-        // 설정 폴더: CLAUDE_CONFIG_DIR, 없으면 %USERPROFILE%\.claude
+        // 설정 폴더: CLAUDE_CONFIG_DIR, 없으면 %USERPROFILE%\.claude(3장 파일 위치).
         public static string ClaudeConfigDir(Func<string, string> getEnv)
         {
+            return ClaudeConfigDir(getEnv, () => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        }
+
+        // CLAUDE_CONFIG_DIR가 완전한 경로가 아니면(상대 경로, ~ 등) UsageBar의 현재 폴더 기준으로 엉뚱한 곳을 가리키므로
+        // ArgumentException을 낸다: 부르는 쪽이 연결·해제를 거부하고 "설정 폴더 경로가 올바르지 않음"을 안내한다.
+        // USERPROFILE이 없으면 Windows가 알려 주는 사용자 폴더(userProfile)를 쓴다(전체 검토 B6). 그것도 없으면 예외.
+        public static string ClaudeConfigDir(Func<string, string> getEnv, Func<string> userProfile)
+        {
             string configured = getEnv("CLAUDE_CONFIG_DIR");
-            if (!string.IsNullOrWhiteSpace(configured)) return Path.GetFullPath(configured.Trim());
-            return Path.Combine(getEnv("USERPROFILE") ?? "", ".claude");
+            if (!string.IsNullOrWhiteSpace(configured))
+            {
+                configured = configured.Trim();
+                if (!IsFullPath(configured)) throw new ArgumentException("CLAUDE_CONFIG_DIR is not a full path");
+                return Path.GetFullPath(configured);
+            }
+            string home = getEnv("USERPROFILE");
+            if (string.IsNullOrWhiteSpace(home)) home = userProfile();
+            if (string.IsNullOrWhiteSpace(home) || !IsFullPath(home.Trim())) throw new ArgumentException("user profile folder is unknown");
+            return Path.Combine(home.Trim(), ".claude");
+        }
+
+        // C:\…, C:/…, \\서버\…, //서버/… 만 완전한 경로다(Path.IsPathRooted는 C:rel·\rel도 참으로 본다).
+        public static bool IsFullPath(string value)
+        {
+            if (value.Length >= 3 && char.IsLetter(value[0]) && value[1] == ':' && (value[2] == '\\' || value[2] == '/')) return true;
+            return value.StartsWith(@"\\", StringComparison.Ordinal) || value.StartsWith("//", StringComparison.Ordinal);
         }
 
         public static string ClaudeSettingsPath()
