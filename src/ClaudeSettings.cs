@@ -282,12 +282,59 @@ namespace UsageBar
         // 저장 직전으로 줄이고, 백업이 실제로 교체된 내용과 같게 한다. 백업 복사에 실패하면 저장하지 않는다.
         public static void Apply(string settingsPath, string expectedOldText, string newText, string backupsDir, bool isConnect, DateTime now)
         {
+            Apply(settingsPath, expectedOldText, newText, backupsDir, isConnect, now, null);
+        }
+
+        // replace: 테스트가 File.Replace의 실패를 흉내 낼 때만 넘긴다(null이면 File.Replace).
+        internal static void Apply(string settingsPath, string expectedOldText, string newText, string backupsDir, bool isConnect, DateTime now,
+            Action<string, string> replace)
+        {
             string current = ReadOrNull(settingsPath);
             if (!string.Equals(current, expectedOldText, StringComparison.Ordinal)) throw new SettingsChangedException();
             string kept = current != null ? Backup(settingsPath, backupsDir, isConnect, now) : null;
             if (!string.Equals(ReadOrNull(settingsPath), expectedOldText, StringComparison.Ordinal)) throw new SettingsChangedException();
-            SharedFile.WriteAtomic(settingsPath, newText, settingsPath + ".usagebar.tmp");
+            string tmp = settingsPath + ".usagebar.tmp";
+            bool existed = expectedOldText != null;
+            try
+            {
+                // 읽을 때 없었으면 새로 만들기만, 있었으면 교체만 한다(A1).
+                if (replace == null) SharedFile.WriteAtomic(settingsPath, newText, tmp, existed);
+                else SharedFile.WriteAtomic(settingsPath, newText, tmp, existed, replace);
+            }
+            catch (ReplacementLostException)
+            {
+                // 교체가 1176·1177로 settings.json을 비웠고 되살리지도 못했다(5.1 6). 방금 만든 백업(두 번째 읽기로 확인한 내용)으로
+                // 되돌려 "파일은 바뀌지 않았습니다"가 사실이 되게 한다. 그새 다른 프로그램이 만들었으면 덮지 않는다.
+                // 되돌리기도 실패하면 원본은 백업 폴더에 남는다(5.1 한계). 어느 쪽이든 저장 실패로 안내한다.
+                if (kept != null)
+                {
+                    try
+                    {
+                        File.Copy(kept, settingsPath, false);
+                        TryDelete(tmp);
+                    }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+                throw;
+            }
+            catch (IOException)
+            {
+                // 그새 생겼거나 지워졌으면 다른 프로그램이 바꾼 것이다(바뀜 안내). 그 밖은 저장 실패.
+                if (File.Exists(settingsPath) != existed) throw new SettingsChangedException();
+                throw;
+            }
             if (kept != null) PruneBackups(backupsDir, kept);
+        }
+
+        private static void TryDelete(string path)
+        {
+            try
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         // 만든 시각 백업의 경로를 돌려준다.

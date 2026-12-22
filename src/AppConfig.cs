@@ -95,7 +95,7 @@ namespace UsageBar
             {
                 result.Config = new AppConfig();
                 result.Created = true;
-                TryWrite(path, result.Config);
+                TryWrite(path, result.Config, false);
                 return result;
             }
             string text;
@@ -121,6 +121,7 @@ namespace UsageBar
                 result.Config = new AppConfig();
                 // 복사로 보관한다. 보관에 성공했을 때만 새로 만든다. 실패하면 사용자 내용을 잃지 않게 파일은 그대로 두고
                 // 이번 실행만 기본값을 쓴다. 옮기지 않으므로 새로 쓰기가 실패해도 config.json이 사라지지 않는다(6.6 첫 실행 오판 방지).
+                // 예외: 교체가 1176·1177로 대상 이름을 비우고 되살리지도 못하면 config.json.tmp만 남는다(드묾, 다음 시작은 첫 실행처럼 보임).
                 bool kept = false;
                 try
                 {
@@ -131,14 +132,15 @@ namespace UsageBar
                 {
                     ErrorLog.Write("Config.KeepBroken", copyEx);
                 }
-                if (kept) TryWrite(path, result.Config);
+                if (kept) TryWrite(path, result.Config, true);
             }
             return result;
         }
 
-        private static void TryWrite(string path, AppConfig config)
+        // existed: 읽을 때 파일이 있었는지(손상 보관 뒤 새로 쓰기). 그새 바뀌었으면 쓰지 않고 기록만 한다(A1).
+        private static void TryWrite(string path, AppConfig config, bool existed)
         {
-            try { SharedFile.WriteAtomic(path, config.Serialize(), path + ".tmp"); }
+            try { SharedFile.WriteAtomic(path, config.Serialize(), path + ".tmp", existed); }
             catch (Exception ex) { ErrorLog.Write("Config.Write", ex); }
         }
 

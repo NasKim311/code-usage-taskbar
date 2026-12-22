@@ -272,7 +272,8 @@ namespace UsageBar
             UsageSnapshot merged = UsageData.Merge(stored, input, now);
             if (merged == null) return stored;
             string tmp = path + "." + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture) + ".tmp";
-            SharedFile.WriteAtomic(path, UsageData.SerializeUsage(merged), tmp);
+            // 읽을 때 없었으면 새로 만들기만, 있었으면 교체만 한다. 그새 바뀌었으면 IOException → SaveMerged가 다시 읽어 병합한다(A1).
+            SharedFile.WriteAtomic(path, UsageData.SerializeUsage(merged), tmp, current.Status != LoadStatus.Missing);
             return merged;
         }
     }

@@ -235,6 +235,47 @@ namespace UsageBar.Tests
             }
         }
 
+        // 전체 검토 A1·B2(5.1 6): 교체가 1176·1177로 settings.json을 비우고 되살리지도 못하면 방금 만든 백업으로 되돌리고 저장 실패로 안내한다
+        // ("다시 시도" 안내를 따라 다시 연결하면 statusLine만 든 settings.json이 만들어졌다). 읽은 뒤 정말 지워졌으면 되살리지 않고 바뀜 안내.
+        [Test]
+        public static void ApplyRestoresTheBackupWhenTheReplacementIsLost()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                string tmp = path + ".usagebar.tmp";
+                string old = "{\n  \"permissions\": {\"allow\": [\"Bash\"]}\n}\n";
+                File.WriteAllText(path, old);
+                FileStream holder = null;   // 백신처럼 임시 파일을 잡아 되살리기(Move)를 막는다
+                Action<string, string> lost = (source, target) =>
+                {
+                    File.Delete(target);
+                    holder = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    throw new IOException("Unable to move the replacement file", SharedFile.UnableToMoveReplacement);
+                };
+                try
+                {
+                    Exception error = Assert.Throws<ReplacementLostException>(
+                        () => ClaudeSettings.Apply(path, old, ClaudeSettings.PlanConnect(old, Exe).NewText, dir.PathOf("backups"), true, DateTime.Now, lost),
+                        "replacement lost");
+                    Assert.Equal(FlowProblem.SaveFailed, SettingsFlow.ProblemForApply(error), "save failed (the file is unchanged), not 'changed, try again'");
+                    Assert.Equal(old, File.ReadAllText(path), "restored from the backup");
+                }
+                finally
+                {
+                    if (holder != null) holder.Dispose();
+                }
+
+                // 읽은 뒤 다른 프로그램이 정말 지웠으면(1176이 아님) 되살리지 않고 바뀜 안내
+                Action<string, string> deleted = (source, target) => { File.Delete(target); File.Replace(source, target, null); };
+                Exception changed = Assert.Throws<SettingsChangedException>(
+                    () => ClaudeSettings.Apply(path, old, "{\"a\": 1}\n", dir.PathOf("backups"), false, DateTime.Now, deleted), "deleted after read");
+                Assert.Equal(FlowProblem.Changed, SettingsFlow.ProblemForApply(changed), "changed");
+                Assert.False(File.Exists(path), "a deleted file is not brought back");
+                Assert.False(File.Exists(tmp), "no temp left");
+            }
+        }
+
         [Test]
         public static void ApplyCreatesFileWhenMissingWithoutBackup()
         {

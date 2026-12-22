@@ -47,12 +47,85 @@ namespace UsageBar.Tests
             {
                 string path = dir.PathOf("a.json");
                 File.WriteAllText(path, "old");
-                SharedFile.WriteAtomic(path, "{\"새\": 1}\n", path + ".tmp");
+                SharedFile.WriteAtomic(path, "{\"새\": 1}\n", path + ".tmp", true);
                 Assert.Equal((byte)'{', File.ReadAllBytes(path)[0], "no BOM");
                 Assert.Equal("{\"새\": 1}\n", SharedFile.ReadAllText(path), "content");
                 Assert.False(File.Exists(path + ".tmp"), "no temp left");
-                SharedFile.WriteAtomic(dir.PathOf("new.json"), "{}", dir.PathOf("new.json.tmp"));
+                SharedFile.WriteAtomic(dir.PathOf("new.json"), "{}", dir.PathOf("new.json.tmp"), false);
                 Assert.Equal("{}", File.ReadAllText(dir.PathOf("new.json")), "first write moves into place");
+            }
+        }
+
+        // 전체 검토 A1: 쓰는 방식은 읽을 때의 상태로 고른다. 읽은 뒤 다른 프로세스가 파일을 만들거나 지웠으면 덮거나 되살리지 않고
+        // IOException을 낸다(부르는 쪽이 다시 읽는다). 예: usage.json이 없다고 읽은 뒤 다른 세션이 값을 쓰면 available:false로 덮었다.
+        [Test]
+        public static void WriteAtomicUsesTheStateAtReadTime()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("usage.json");
+                File.WriteAllText(path, "other session");   // 없다고 읽은 뒤 다른 세션이 만듦
+                Assert.Throws<IOException>(() => SharedFile.WriteAtomic(path, "stale", path + ".tmp", false), "appeared after read");
+                Assert.Equal("other session", File.ReadAllText(path), "not overwritten");
+                Assert.False(File.Exists(path + ".tmp"), "no temp left (appeared)");
+
+                File.Delete(path);   // 있다고 읽은 뒤 다른 쪽이 지움(표시 초기화 등)
+                Assert.Throws<IOException>(() => SharedFile.WriteAtomic(path, "stale", path + ".tmp", true), "deleted after read");
+                Assert.False(File.Exists(path), "not brought back");
+                Assert.False(File.Exists(path + ".tmp"), "no temp left (deleted)");
+            }
+        }
+
+        // 전체 검토 B2: File.Replace가 1176(대상은 지웠는데 새 파일을 옮기지 못함)으로 실패하면 새 내용이 임시 파일에만 남는다.
+        // 임시 파일을 대상 이름으로 되살리고, 되살리지 못하면 임시 파일을 남긴다(지우면 settings.json이 사라진다).
+        [Test]
+        public static void WriteAtomicRecoversFromUnableToMoveReplacement()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                string tmp = path + ".usagebar.tmp";
+                Action<string, string> lostTarget = (source, target) =>
+                {
+                    File.Delete(target);
+                    throw new IOException("Unable to move the replacement file", SharedFile.UnableToMoveReplacement);
+                };
+
+                File.WriteAllText(path, "old");
+                SharedFile.WriteAtomic(path, "new", tmp, true, lostTarget);
+                Assert.Equal("new", File.ReadAllText(path), "recovered from the temp file");
+                Assert.False(File.Exists(tmp), "temp moved into place");
+
+                // 1177: 대상은 다른 이름으로 남고 대상 이름은 빔 → 같은 방법으로 되살린다
+                Action<string, string> renamedTarget = (source, target) =>
+                {
+                    File.Move(target, target + ".renamed");
+                    throw new IOException("Unable to move the replacement file", SharedFile.UnableToMoveReplacement2);
+                };
+                SharedFile.WriteAtomic(path, "new2", tmp, true, renamedTarget);
+                Assert.Equal("new2", File.ReadAllText(path), "1177 recovered from the temp file");
+                Assert.False(File.Exists(tmp), "1177 temp moved into place");
+
+                // 되살리기도 실패하면(대상 이름을 막음) 새 내용을 담은 임시 파일을 남기고 예외를 넘긴다
+                Action<string, string> blocked = (source, target) =>
+                {
+                    File.Delete(target);
+                    Directory.CreateDirectory(target);
+                    throw new IOException("Unable to move the replacement file", SharedFile.UnableToMoveReplacement);
+                };
+                ReplacementLostException lostError = Assert.Throws<ReplacementLostException>(() => SharedFile.WriteAtomic(path, "newer", tmp, true, blocked), "recovery failed");
+                Assert.Equal(tmp, lostError.TempPath, "names the temp file");
+                Assert.Equal(SharedFile.UnableToMoveReplacement, lostError.HResult, "keeps the 1176 code");
+                Assert.Equal("newer", File.ReadAllText(tmp), "temp kept with the new content");
+                Directory.Delete(path);
+                File.Delete(tmp);
+
+                // 다른 실패는 대상이 그대로이므로 임시 파일을 지우고 넘긴다
+                File.WriteAllText(path, "old");
+                Action<string, string> busy = (source, target) => { throw new IOException("sharing violation", unchecked((int)0x80070020)); };
+                Assert.Throws<IOException>(() => SharedFile.WriteAtomic(path, "new", tmp, true, busy), "other failure");
+                Assert.Equal("old", File.ReadAllText(path), "target untouched");
+                Assert.False(File.Exists(tmp), "temp removed on other failures");
             }
         }
     }
