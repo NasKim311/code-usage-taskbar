@@ -50,6 +50,27 @@ namespace UsageBar.Tests
                 Assert.Equal(CommandKind.Compound, StatusLineCommand.Parse(command).Kind, command);
         }
 
+        // 전체 검토 B3(5.1 표): time·!는 파이프라인 맨 앞에서만 예약어라 `| ` 뒤로 감싸면 깨진다 → 복합처럼 거부
+        [Test]
+        public static void PipelineKeywordsAtTheStartAreRejected()
+        {
+            foreach (string command in new[] {
+                "time node s.js", "  time\tnode s.js", "time", "time -p x", "time\t-p x", "! cat", "  ! cat", "!",
+                "time(cat)", "time<in cat", "time>out cat", "!(cat)", "!<in cat", "!>out cat" })
+                Assert.Equal(CommandKind.Compound, StatusLineCommand.Parse(command).Kind, command);
+            // 예약어가 아니어서 감싸도 동작이 같은 것(Git Bash로 확인)
+            foreach (string command in new[] {
+                "timer.sh", "node time.js", "\"time\" x", "!cat", "./time x", "echo !",
+                "\\time x", "TIME x", "A=1 time x", "( time x )", "time=1 cat" })
+                Assert.Equal(CommandKind.Single, StatusLineCommand.Parse(command).Kind, command);
+            Assert.Equal(SettingsOutcome.RejectedCompound, ClaudeSettings.PlanConnect(WithCommand("time node s.js"), Exe).Outcome, "connect is refused");
+            // README의 수동 설정 형태({ … ; }로 감쌈)는 해제하면 원래 명령으로 돌아간다(5.2)
+            string manual = "{ \"C:/Tools/UsageBar/UsageBar.exe\" --tee || cat; } | { time node s.js; }";
+            SettingsPlan off = ClaudeSettings.PlanDisconnect(WithCommand(manual.Replace("\"", "\\\"")));
+            Assert.Equal(SettingsOutcome.Disconnected, off.Outcome, "manual form disconnects");
+            Assert.Equal("{ time node s.js; }", off.NewCommand, "back to the wrapped original");
+        }
+
         [Test]
         public static void QuotedOrEscapedOperatorsAreSingle()
         {

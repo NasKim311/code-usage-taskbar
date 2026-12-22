@@ -64,8 +64,24 @@ namespace UsageBar
                 parsed.Original = m.Groups[2].Value;
                 return parsed;
             }
-            parsed.Kind = HasTopLevelOperator(command) ? CommandKind.Compound : CommandKind.Single;
+            parsed.Kind = HasTopLevelOperator(command) || StartsWithPipelineKeyword(command) ? CommandKind.Compound : CommandKind.Single;
             return parsed;
+        }
+
+        // 첫 단어가 time 또는 !인지. bash는 이 둘을 파이프라인 맨 앞에서만 예약어로 보므로 `| ` 뒤로 감싸면
+        // time: command not found·문법 오류로 깨진다. 복합 명령처럼 거부하고 수동 설정을 안내한다(5.1 표, 전체 검토 B3).
+        // 단어 끝은 bash 메타문자로 판단한다(공백·탭·( ) < >. | & ; 줄바꿈은 HasTopLevelOperator가 이미 거부한다).
+        // 다른 글자가 붙으면(time=1, time.sh, !x) 예약어가 아니어서 감싸도 동작이 같다.
+        public static bool StartsWithPipelineKeyword(string command)
+        {
+            string trimmed = command.TrimStart(' ', '\t');
+            foreach (string word in new[] { "time", "!" })
+            {
+                if (!trimmed.StartsWith(word, StringComparison.Ordinal)) continue;
+                if (trimmed.Length == word.Length) return true;
+                if (" \t()<>".IndexOf(trimmed[word.Length]) >= 0) return true;
+            }
+            return false;
         }
 
         internal static bool IsOurExe(string path)
@@ -127,7 +143,7 @@ namespace UsageBar
         AlreadyConnected,     // 바꿀 것 없음
         Disconnected,         // 해제
         AlreadyDisconnected,  // 연결되어 있지 않거나 사용자가 직접 바꿈: 건드리지 않음
-        RejectedCompound,     // 최상위 연산자가 있는 명령: 수동 설정 안내
+        RejectedCompound,     // 최상위 연산자·판별할 수 없는 문법이 있거나 time·!로 시작하는 명령(5.1 표): 수동 설정 안내
         RejectedUnsupported,  // statusLine이 객체가 아님, type이 command가 아님, 빈 명령
         RejectedInvalidJson,  // settings.json이 엄격한 JSON 객체가 아니거나 다시 쓸 수 없는 값이 있음: 중단하고 안내
         RejectedExePath,      // exe 경로에 $나 백틱이 있음(bash가 큰따옴표 안에서도 풀어 씀): exe를 다른 폴더로 옮기라고 안내
