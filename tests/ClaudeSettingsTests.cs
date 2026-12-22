@@ -288,6 +288,44 @@ namespace UsageBar.Tests
             }
         }
 
+        // 전체 검토 B1: 읽기 전용·숨김 settings.json의 백업은 보통 속성으로 만든다(정리가 지울 수 있게). 예전 버전이 남긴 읽기 전용 백업도 정리한다.
+        [Test]
+        public static void BackupsOfAReadOnlySettingsFileCanBePruned()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                string backups = dir.PathOf("backups");
+                File.WriteAllText(path, "{}\n");
+                File.SetAttributes(path, FileAttributes.ReadOnly | FileAttributes.Hidden);
+                try
+                {
+                    Assert.Throws<UnauthorizedAccessException>(
+                        () => ClaudeSettings.Apply(path, "{}\n", "{\"a\": 1}\n", backups, true, new DateTime(2026, 12, 22, 9, 0, 0)), "read-only settings.json is not saved");
+                }
+                finally
+                {
+                    File.SetAttributes(path, FileAttributes.Normal);
+                }
+                // 압축·암호화 폴더에서는 Compressed·Encrypted가 남으므로 문제가 되는 비트만 본다
+                const FileAttributes blocking = FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System;
+                Assert.Equal((FileAttributes)0, File.GetAttributes(Path.Combine(backups, "settings.json.original")) & blocking, "original is not read-only or hidden");
+                Assert.Equal((FileAttributes)0, File.GetAttributes(Path.Combine(backups, "settings.json.20261222-090000")) & blocking, "stamped backup is not read-only or hidden");
+
+                // 예전 버전이 남긴 읽기 전용 백업 11개 + 방금 것 → 저장에 성공하면 10개로 줄어든다
+                for (int i = 1; i <= 11; i++)
+                {
+                    string old = Path.Combine(backups, "settings.json.20261221-1000" + i.ToString("00"));
+                    File.WriteAllText(old, "{}\n");
+                    File.SetAttributes(old, FileAttributes.ReadOnly);
+                }
+                ClaudeSettings.Apply(path, "{}\n", "{\"a\": 1}\n", backups, true, new DateTime(2026, 12, 22, 9, 0, 1));
+                Assert.Equal(10, Directory.GetFiles(backups, "settings.json.2*").Length, "read-only backups pruned to ten");
+                Assert.True(File.Exists(Path.Combine(backups, "settings.json.20261222-090001")), "newest kept");
+                foreach (string f in Directory.GetFiles(backups)) File.SetAttributes(f, FileAttributes.Normal);   // 정리(TestDir)
+            }
+        }
+
         [Test]
         public static void ApplyKeepsOriginalAndTenStampedBackups()
         {
@@ -352,17 +390,14 @@ namespace UsageBar.Tests
                 Directory.CreateDirectory(backups);
                 for (int i = 0; i < 10; i++) File.WriteAllText(Path.Combine(backups, "settings.json.20261201-00000" + i), "{}");
                 string locked = Path.Combine(backups, "settings.json.20261201-000000");
-                File.SetAttributes(locked, FileAttributes.ReadOnly);
-                try
+                // 백신이 잡고 있는 것처럼 지우지 못하게 연다(읽기 전용은 이제 정리가 풀고 지운다, B1)
+                using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
                     File.WriteAllText(path, "{}");
                     ClaudeSettings.Apply(path, "{}", "{\"a\": 1}", backups, false, new DateTime(2026, 12, 16, 9, 0, 0));
                     Assert.Equal("{\"a\": 1}", File.ReadAllText(path), "saved although pruning failed");
                     Assert.True(File.Exists(Path.Combine(backups, "settings.json.20261216-090000")), "new backup made");
-                }
-                finally
-                {
-                    File.SetAttributes(locked, FileAttributes.Normal);
+                    Assert.True(File.Exists(locked), "the locked backup is left");
                 }
             }
         }

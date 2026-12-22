@@ -342,12 +342,27 @@ namespace UsageBar
         {
             Directory.CreateDirectory(backupsDir);
             string original = Path.Combine(backupsDir, "settings.json.original");
-            if (isConnect && !File.Exists(original)) File.Copy(settingsPath, original);   // 처음 연결 전 원본, 지우지 않음
+            if (isConnect && !File.Exists(original))
+            {
+                File.Copy(settingsPath, original);   // 처음 연결 전 원본, 지우지 않음
+                PlainAttributes(original);
+            }
             string stamp = "settings.json." + now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
             string target = Path.Combine(backupsDir, stamp);
             for (int n = 2; File.Exists(target); n++) target = Path.Combine(backupsDir, stamp + "-" + n.ToString(CultureInfo.InvariantCulture));
             File.Copy(settingsPath, target);
+            PlainAttributes(target);
             return target;
+        }
+
+        // File.Copy는 읽기 전용·숨김 속성까지 복사한다. 그러면 정리(PruneBackups)가 지우지 못해 백업이 10개를 넘어 쌓이고,
+        // 숨김이면 사용자가 백업을 찾기 어렵다(전체 검토 B1). 우리가 만든 백업은 읽기 전용·숨김·시스템 속성만 뺀다(Archive 등은 그대로).
+        // 실패해도 백업은 있으므로 넘어간다.
+        private static void PlainAttributes(string backup)
+        {
+            try { File.SetAttributes(backup, File.GetAttributes(backup) & ~(FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System)); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         // 최근 10개만 남긴다. 방금 만든 백업은 시계가 거꾸로 가도(이름이 더 이른 시각) 늘 남긴다.
@@ -363,7 +378,12 @@ namespace UsageBar
                     .ToList();
                 foreach (string old in others.Skip(StampedBackupsToKeep - 1))
                 {
-                    try { File.Delete(old); }
+                    try
+                    {
+                        // 고치기 전 버전이 읽기 전용으로 남긴 백업도 지운다(B1)
+                        if ((File.GetAttributes(old) & FileAttributes.ReadOnly) != 0) File.SetAttributes(old, FileAttributes.Normal);
+                        File.Delete(old);
+                    }
                     catch (IOException) { }
                     catch (UnauthorizedAccessException) { }
                 }

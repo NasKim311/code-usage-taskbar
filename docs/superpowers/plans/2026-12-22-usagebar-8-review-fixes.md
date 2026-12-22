@@ -15,7 +15,9 @@
 - [x] **Step 4: 파일 쓰기 경쟁과 1176 복구 (A1·B2, 낮음)** — `SharedFile.WriteAtomic`이 쓰는 순간의 `File.Exists` 대신 읽을 때의 상태로 Move/Replace를 고른다(그새 바뀌면 예외 → 기존 재시도가 다시 읽어 병합). `File.Replace`가 1176(0x80070498)으로 실패하고 대상이 없고 임시 파일이 있으면 임시 파일을 대상 이름으로 되살리고, 되살리지 못하면 임시 파일을 남긴다. 결정적 회귀 테스트.
   - 2026-12-22 구현: `WriteAtomic(path, text, tmp, existed)`(읽을 때 있었으면 Replace만, 없었으면 Move만), 1176이면 임시 파일을 대상 이름으로 되살리고 실패하면 남김(테스트용 replace 함수를 받는 internal 오버로드). 호출 3곳: usage.json은 `Load` 결과, config.json은 없을 때 false·손상 보관 뒤 true, settings.json은 `expectedOldText != null`(그새 생겼거나 지워졌으면 `SettingsChangedException`). 설계서 4.2 저장 줄에 "읽을 때 기준" 보충(Nas 확인 항목). 테스트 2개 추가.
   - 검토 반영(Nas 결정: 추천대로): ① 되살리기도 실패하면 `ReplacementLostException`(1176·1177 코드와 임시 파일 경로), `Apply`가 방금 만든 백업을 덮지 않게 복사해 되돌리고 임시 파일을 지운 뒤 저장 실패로 안내(되돌리기도 실패하면 5.1 한계) ② 1177도 같은 처리 ③ `Apply`에 replace 함수를 받는 internal 오버로드, "1176 + 되살리기 막힘 → 백업으로 되돌림·저장 실패"와 "읽은 뒤 지워짐 → 바뀜 안내·되살리지 않음" 테스트(usage.json 재시도 병합 테스트는 Step 11) ④ 설계서 4.2 "표시 초기화로 지워졌으면", 5.1 6 저장·한계 문장, 머리 기록, 주석 정정. 빌드 ok, 테스트 248개 3회 통과.
-- [ ] **Step 5: 읽기 전용 settings.json 백업 (B1, 낮음)** — 백업(`.original` 포함) 복사 뒤 속성을 Normal로, 정리할 때 읽기 전용을 풀고 지운다. 테스트.
+- [x] **Step 5: 읽기 전용 settings.json 백업 (B1, 낮음)** — 백업(`.original` 포함) 복사 뒤 속성을 Normal로, 정리할 때 읽기 전용을 풀고 지운다. 테스트.
+  - 2026-12-22 구현: `Backup`이 `.original`·시각 백업 복사 뒤 `PlainAttributes`(Normal, 실패해도 넘어감), `PruneBackups`가 읽기 전용이면 풀고 지움. 테스트 `BackupsOfAReadOnlySettingsFileCanBePruned` 추가, 읽기 전용으로 "지우지 못함"을 흉내 내던 `ApplyWritesEvenIfOldBackupCannotBeDeleted`는 파일을 열어 잡는 방식으로 바꿈.
+  - 검토 반영(Nas 결정: 추천대로): ① Normal 대신 읽기 전용·숨김·시스템 비트만 뺌(Archive 등 유지) ② 테스트는 그 비트가 없는지만 확인(압축·암호화 TEMP에서도 통과) ③ 정리 Delete의 권한 실패 경로 테스트는 그대로 ④ 설계서 5.1 4 한 문장과 머리 기록. 예전 버전의 숨김 `.original`과 되돌린 settings.json의 숨김 속성은 그대로. 빌드 ok, 테스트 249개 3회 통과.
 - [ ] **Step 6: 짝 없는 서로게이트 (A2=B4, 낮음)** — `Json.WriteString`에서 짝 없는 서로게이트만 `\uXXXX`로 쓴다. 테스트.
 - [ ] **Step 7: 첫 실행 안내 소실 (E1, 낮음)** — 첫 실행 안내가 아직 뜨기 전에 온 두 번째 실행·메뉴 요청은 메뉴 대신 안내를 띄운다(`firstRunPending`).
 - [ ] **Step 8: `time`·`!`로 시작하는 명령 거부 (B3, 낮음)** — 5.1 표 새 줄. 테스트.
