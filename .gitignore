@@ -1,2 +1,3 @@
 dist/
 spikes/bin/
+.claude/settings.local.json

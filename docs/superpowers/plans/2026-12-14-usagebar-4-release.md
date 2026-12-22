@@ -198,7 +198,7 @@ AboutContent = "An unofficial program that shows Claude Code subscription usage 
 - [x] **Step 5: 통과 확인** — `cmd //c .\\build.cmd` → `[build] ok`, `dist/tests.exe` → `N run, 0 failed`(모두 통과).
 - [x] **Step 6: 아이콘 도구** — `spikes/IconMaker.cs`(확인 3). 어두운 둥근 사각형 바탕에 가로 막대 두 줄(위 5시간 파랑 `#0078D4 → #60CDFF`, 아래 7일 초록 `#3A9634 → #6CCB5F`, 6.3 새 디자인 다크 막대 색. 작아서 그라데이션이 보이지 않는 크기는 라벨 색 단색 `#60CDFF`·`#6CCB5F`. 빈 부분은 미니 창 막대 바탕)을 그린다(2026-12-21, 새 디자인 색으로 바꿈). 16~32px는 막대와 테두리를 정수 픽셀에 맞춰 흐려지지 않게 한다. 256px는 PNG, 나머지는 32비트 BMP로 한 `.ico`에 담아 `assets/app.ico`로 저장하고, 미리보기(크기별 1배·4배, 다크·라이트 바탕)를 `spikes/bin/icon-preview.png`로 저장한다. 다시 만들 때는 `(cd spikes && cmd //c .\\build.cmd)` 뒤 레포 루트에서 `spikes/bin/IconMaker.exe assets/app.ico spikes/bin/icon-preview.png`(두 인자 필수). 별·꽃 모양과 Claude 주황색은 쓰지 않는다(2장 5, 11.1).
 - [x] **Step 7: Nas 확인** (2026-12-21: 막대를 얇고 길게 다듬은 두 번째 그림으로 확정) — 미리보기를 Nas가 보고 정한다. 고칠 점이 있으면 Step 6을 다시 한다.
-- [ ] **Step 8: exe 확인** — `cmd //c .\\build.cmd` → `[build] ok`(아이콘이 들어간 빌드. 구식 `csc.exe`가 PNG 항목을 거부하면 256px도 BMP로 바꾼다). Nas가 탐색기에서 `dist\UsageBar.exe`의 아이콘과 속성 → 자세히(파일 버전 0.1.0.0, 제품 버전 0.1.0, 저작권)를 보고, 실행해 정보 창에 버전·주소가 보이는지 본다.
+- [x] **Step 8: exe 확인** — `cmd //c .\\build.cmd` → `[build] ok`(아이콘이 들어간 빌드. 구식 `csc.exe`가 PNG 항목을 거부하면 256px도 BMP로 바꾼다). Nas가 탐색기에서 `dist\UsageBar.exe`의 아이콘과 속성 → 자세히(파일 버전 0.1.0.0, 제품 버전 0.1.0, 저작권)를 보고, 실행해 정보 창에 버전·주소가 보이는지 본다. (2026-12-22: 정식 배포 v0.1.0 exe로 Nas가 아이콘·속성 자세히 탭·정보 창 확인, 정상.)
 - [x] **Step 8-1: exe 이름 검사** (결과: `SettingsOutcome.RejectedExeName`·`FlowProblem.ExeName`, `$` 검사 다음에 `StatusLineCommand.IsOurExe`로 검사. R3 검토 결정으로 안내는 "UsageBar를 종료(미니 창 우클릭 → 종료)한 뒤 파일 이름을 UsageBar.exe로 바꾸고 다시 실행하세요. 자동 실행을 켰다면 메뉴에서 다시 켜세요"로, `$` 경로 안내도 같은 방식으로) (R1 검토 결정, 2026-12-21, 5.1 표) — 실행 중인 exe의 파일 이름이 `UsageBar.exe`가 아니면 연결·다시 연결을 거부하고 "파일 이름을 UsageBar.exe로 바꾼 뒤 다시 실행하세요"를 안내한다(`$`·백틱 경로 거부와 같은 방식). 실패하는 테스트를 먼저 쓴다: `UsageBar (1).exe` 경로로 연결 → 거부, 이미 연결된 상태에서 다시 연결(`PathUpdated` 상황) → 거부, 소문자 `usagebar.exe` → 받아들임(기존 인식 `IsOurExe`와 같은 대소문자 무시 비교를 쓴다). 설계서 12.1 ClaudeSettings 줄에 이 경우를 더한다.
 - [x] **Step 9: 검토, 마무리** (공통) — reviewer 4건(중간 1, 낮음 3), review-checker가 첫 실행 자동 실행 등록 문제를 더 찾음. 2026-12-21 Nas 결정(추천대로): exe 경로·이름 거부 안내에 종료 단계와 자동 실행 다시 켜기(한/영, README 119·120줄, 설계서 5.1), `build.cmd` 아이콘 주석, 설계서 12.1 AppInfo 줄, Step 6 다시 만드는 명령. Files에 `build.cmd`(주석)·README 두 개 추가.
 
@@ -209,7 +209,7 @@ AboutContent = "An unofficial program that shows Claude Code subscription usage 
 
 권장 노력: **high**(커밋 기록 다시 쓰기와 첫 원격 실행이 있다).
 
-- [x] **Step 1: 커밋 작성자 다시 쓰기 (Nas가 실행, 확인 4)** — 그 전에 푸시하지 않는다. (2026-12-22 회사 PC에서 완료: 커밋 43개 모두 NasKim311·noreply, 파일 트리 그대로, 강제 푸시 `cb78927...4452a6d`, 원격 참조는 main 하나. 집 PC는 5를 다음에 집에서 시작할 때 한다.)
+- [x] **Step 1: 커밋 작성자 다시 쓰기 (Nas가 실행, 확인 4)** — 그 전에 푸시하지 않는다. (2026-12-22 회사 PC에서 완료: 커밋 43개 모두 NasKim311·noreply, 파일 트리 그대로, 강제 푸시 완료, 결과 커밋 `4452a6d`, 원격 참조는 main 하나. 집 PC는 5를 다음에 집에서 시작할 때 한다.)
   0. 준비(다시 쓰기 전, R4 검토 결정 2026-12-22):
      - 집 PC: `git status`가 깨끗하고 `git fetch origin && git status`에 "앞섬"이 없는지 본다. 올리지 않은 커밋이 있으면 지금 푸시하고 회사 PC에서 받는다. 5가 끝날 때까지 집 PC에서는 작업하지 않는다.
      - 회사 PC: R4 변경(Step 2~4와 이 계획)을 먼저 커밋한다(푸시는 하지 않는다). `git status`에 고친 파일이 없어야 한다(되돌릴 때 쓰는 `reset --hard`가 고친 내용을 지우므로). `git rev-parse origin/main` 값을 적어 둔다.
@@ -320,11 +320,16 @@ jobs:
 
 - [x] **Step 1: 개인 정보 점검** — 추적되는 모든 파일에서 회사 메일·회사 이름·실명·PC 사용자 폴더 이름이 없는지 `git grep`으로 찾는다(찾을 낱말은 출력하지 않고 개수만 보고). `git log`의 작성자·커미터가 모두 `NasKim311`과 noreply 주소인지 본다. (2026-12-22: 회사 메일·회사 이름·실명·PC 사용자 폴더·개인 메일 등 13가지 낱말 0건(그림·아이콘 안도 0건, PNG 메타데이터 없음), 커밋 메시지 0건, 사용자 경로는 예시 값(`C:\Users\nas`, `C:/Users/사용자`)뿐, 작성자·커미터는 모두 NasKim311·noreply 한 종류.)
 - [x] **Step 2: 남길 폴더 점검** — `spikes/`·`docs/superpowers/`를 남기고(확인 10), `spikes/bin/`·`dist/`가 커밋되지 않았는지 본다. (2026-12-22: `spikes/`·`docs/superpowers/` 남김, `dist/`·`spikes/bin/`·exe 추적 없음. 시안 HTML의 바깥 주소는 글꼴·CDN뿐.)
-- [x] **Step 3: 최종 빌드·테스트** — 로컬 `build.cmd`·`tests.exe` 통과, main의 Actions `build` 초록색. (2026-12-22: 로컬 `[build] ok`, 239개 3번 연속 통과, `[spikes] ok`. main Actions는 `4452a6d`에서 초록색, 이후 커밋은 푸시 때 확인.)
+- [x] **Step 3: 최종 빌드·테스트** — 로컬 `build.cmd`·`tests.exe` 통과, main의 Actions `build` 초록색. (2026-12-22: 로컬 `[build] ok`, 239개 3번 연속 통과, `[spikes] ok`. main Actions는 `4452a6d`에서 초록색. `ff2cbc6`: v0.1.0 태그 실행에서 build·release 성공(Release 생성으로 확인).)
 - [x] **Step 4: 문서 점검** — README 두 개의 링크(Releases, LICENSE, 서로 가는 링크)와 버전 표기가 `AppInfo.Version`과 맞는지 본다. README가 미리 적은 R2~R4 내용(exe 이름 거부 안내와 문구, 정보 창 구성, LICENSE, Releases 파일 이름 `UsageBar.exe`·`SHA256SUMS.txt`)이 실제와 같은지도 본다(R1 검토 결정, 2026-12-21). (2026-12-22: README 두 개의 링크 깨짐 없음(안쪽 앵커·LICENSE·서로 가는 링크·그림·Releases), 버전 숫자는 README에 없어 어긋날 곳 없음, exe 경로·이름 거부 안내가 앱 문구와 같음, 정보 창 구성(버전·주소·옮기기 전 안내), Releases 파일 이름은 R4 시험 배포에서 확인.)
-- [ ] **Step 5: 정식 배포 (Nas가 태그 푸시)** — `git tag v0.1.0 && git push origin v0.1.0`. Release(Pre-release 아님)가 생기면 Nas가 `UsageBar.exe`를 받아 해시를 확인하고, 한 번 실행해 SmartScreen 안내가 README와 맞는지, 정보 창 버전이 `0.1.0`인지 본다.
-- [ ] **Step 6: 검토, 마무리** (공통)
+- [x] **Step 5: 정식 배포 (Nas가 태그 푸시)** — `git tag v0.1.0 && git push origin v0.1.0`. Release(Pre-release 아님)가 생기면 Nas가 `UsageBar.exe`를 받아 해시를 확인하고, 한 번 실행해 SmartScreen 안내가 README와 맞는지, 정보 창 버전이 `0.1.0`인지 본다. (2026-12-22: Nas가 v0.1.0 태그 푸시, Release에서 받은 `UsageBar.exe`(251,904바이트)의 certutil 해시가 `SHA256SUMS.txt`와 같음(`74972c0a…`), SmartScreen 안내·정보 창 버전 0.1.0·아이콘·속성 Nas 확인 정상.)
+- [x] **Step 6: 검토, 마무리** (공통) — reviewer 6건(중간 2, 낮음 4), review-checker 판단. 2026-12-22 Nas 결정(추천대로): 예전 커밋 번호를 결과 커밋으로 바꿈(GitHub 지원 요청은 Nas가 따로 정함, v0.1.0 태그는 그대로), 아래 "4단계 끝"에 열린 항목 두 개, 전체 계획 체크, 설계서 상태 줄, `.gitignore`에 `.claude/settings.local.json`, Step 3 CI 기록.
 
 ## 4단계 끝
 
 R1~R5가 끝나면 v1 배포가 끝난다. T8(12.2 수동 테스트)은 Nas가 실사용하며 확인하고, 문제가 보이면 개선 작업으로 고친다(12.2).
+
+v1 배포(2026-12-22) 뒤 남은 일:
+
+- [ ] **집 PC 맞추기** — 집 PC에서 처음 작업할 때 `git pull` 하지 않는다(작성자를 다시 쓰기 전 기록이 합쳐져 다시 올라간다). R4 Step 1의 5대로 `git fetch origin && git reset --hard origin/main`, 그 레포에 작성자 이름·noreply 메일 설정, `git log -1 --format='%an <%ae>'`로 확인.
+- [ ] **README 설치 안내 다듬기** (Nas 요청, 2026-12-22) — 해시 비교는 설치 순서에서 빼고 부가 설명으로 옮긴다. exe를 둘 위치를 더 자세히(실제 경로 `C:\Users\<사용자>\AppData\Local\Programs\UsageBar`, 탐색기 주소창이나 `Win + R`로 여는 법, 숨긴 항목 보기, `SHA256SUMS.txt`는 옮기지 않아도 됨). 명령 프롬프트 없이 탐색기로 하는 순서를 기본으로. 이미 사용한 PC에서는 첫 실행 창 없이 메뉴로 연결·다시 연결한다는 점도 검토. 한/영 함께, 3단계 검토를 거친다.
