@@ -10,18 +10,96 @@ A small program that keeps your Claude Code subscription usage (5-hour and 7-day
 
 ## Contents
 
-- [What it shows](#what-it-shows)
 - [Requirements](#requirements)
 - [Install](#install)
-- [Connect the statusline](#connect-the-statusline)
-- [Manual setup](#manual-setup)
+- [Update](#update)
+- [What it shows](#what-it-shows)
 - [Usage](#usage)
+- [Connecting the statusline in detail](#connecting-the-statusline-in-detail)
+- [Manual setup](#manual-setup)
+- [Settings file (config.json)](#settings-file-configjson)
 - [Policy and privacy](#policy-and-privacy)
 - [Known limitations](#known-limitations)
 - [Troubleshooting](#troubleshooting)
 - [Uninstall](#uninstall)
 - [Build it yourself](#build-it-yourself)
 - [License](#license)
+
+## Requirements
+
+- **Windows 10 22H2 or Windows 11 22H2 or later**, 64-bit (x64). ARM64 is not supported.
+- **Claude Code signed in with a subscription account** (Pro, Max, and so on). With API keys, Bedrock, and similar, Claude Code does not provide usage values, so it shows `N/A`.
+- **Git for Windows (Git Bash).** On Windows, Claude Code runs the statusline with Git Bash if it is installed and with PowerShell otherwise, and UsageBar supports only the Git Bash case. If searching for "Git Bash" in the Start menu finds it, it is installed. If not, install it from [git-scm.com](https://git-scm.com/).
+- .NET Framework 4.8 is built into Windows 10/11, so there is nothing else to install. No administrator rights needed.
+
+## Install
+
+There is no installer. Put the single file `UsageBar.exe` in a folder and run it.
+
+### 1. Download
+
+On [Releases](https://github.com/NasKim311/code-usage-taskbar/releases), expand **Assets** of the latest version and download `UsageBar.exe`. It goes to your browser's Downloads folder.
+
+- If the file name changed to something like `UsageBar (1).exe`, right-click it → **Rename** (F2) and change it back to `UsageBar.exe`. **It cannot be connected under another name.**
+- If your browser warns that the file "is not commonly downloaded", choose to **Keep** the file from the menu (…) next to the warning. The warning appears because it is a new, unsigned file.
+- **Do not open the file from the browser right away**; move it in step 2 below first, then run it. If you already ran it, right-click the mini window → **Exit**, then move it.
+- `SHA256SUMS.txt` next to it is for checking the download. Checking before you run it is recommended; see [Check the download (recommended)](#check-the-download-recommended) below.
+
+### 2. Move it to a folder
+
+It runs from any folder, but moving it later means reconnecting, so this folder is recommended from the start:
+
+```
+%LOCALAPPDATA%\Programs\UsageBar
+```
+
+This is usually `C:\Users\<you>\AppData\Local\Programs\UsageBar`.
+
+1. Open File Explorer, type `%LOCALAPPDATA%\Programs` in the address bar at the top, and press Enter (typing it in the `Win + R` box works too). If it says the `Programs` folder does not exist, open `%LOCALAPPDATA%` and create a `Programs` folder in it first.
+2. Right-click an empty area → **New → Folder** and name it `UsageBar`.
+3. Drag `UsageBar.exe` from the Downloads folder into this `UsageBar` folder. You do not need to move `SHA256SUMS.txt`.
+
+- `AppData` is a hidden folder, so it may not appear if you browse to it. Typing it in the address bar is easiest. To browse to it, turn on **View → Show → Hidden items** in File Explorer (on Windows 10, **Hidden items** on the **View** tab).
+- It cannot be connected from a folder path containing `$` or `` ` ``.
+
+### 3. Run it
+
+1. Double-click `UsageBar.exe` in the `UsageBar` folder.
+2. It is not code-signed, so a **"Windows protected your PC"** window may appear. Click **More info**, then **Run anyway**. If you would rather not, you can [build it yourself](#build-it-yourself).
+3. On the first run, a **"Connect the Claude Code statusline?"** window appears.
+   - **Connect** shows a confirmation of what will change in the Claude Code settings file (`settings.json`). When you confirm, it makes a backup and then changes it ([details](#connecting-the-statusline-in-detail)).
+   - **Later** changes nothing. You can connect later by right-clicking the mini window and choosing **Connect statusline**.
+   - The **"Start with Windows"** check box at the bottom is on by default and applies whichever button you press, even if you just close the window. Turn it off first if you do not want it.
+   - If this window does not appear, see [The first-run window does not appear](#the-first-run-window-does-not-appear).
+
+### 4. Check it
+
+A mini window appears just left of the clock on the taskbar. At first it shows `5h --` / `7d --`; ask Claude Code something and, after the response, the usage appears. Running Claude Code sessions pick up the change right away.
+
+### Check the download (recommended)
+
+`SHA256SUMS.txt` holds the fingerprint (SHA256 hash) of the `UsageBar.exe` built on GitHub. If the value you compute for your download matches it, the file is the same one, not corrupted or changed on the way. Checking before you run it is recommended. Skipping it does not affect running.
+
+1. In the File Explorer address bar of the folder that has `UsageBar.exe` (the Downloads folder, or the `UsageBar` folder if you already moved it), type `cmd` and press Enter. A Command Prompt opens in that folder.
+2. Type:
+
+   ```
+   certutil -hashfile UsageBar.exe SHA256
+   ```
+
+3. Compare the 64-character value with the one in `SHA256SUMS.txt` (opens in Notepad). The `*UsageBar.exe` after it is just the file name. If they differ, do not run it; download it again.
+
+The value differs for each version, so compare the two files from the same release.
+
+## Update
+
+Just replace the exe in the same folder with the new version. The path stays the same, so you do not need to reconnect or turn on Start with Windows again, and your settings and backups stay.
+
+1. Right-click the mini window → **Exit**. A running exe cannot be overwritten.
+2. Download the new `UsageBar.exe` and overwrite the old file in the same folder. If the downloaded file is named `UsageBar (1).exe`, rename it to `UsageBar.exe` first, then move it and choose **Replace the file in the destination** if asked.
+3. Run `UsageBar.exe`. Right-click → **About** shows the current version.
+
+There are no automatic updates. Check [Releases](https://github.com/NasKim311/code-usage-taskbar/releases) for new versions.
 
 ## What it shows
 
@@ -49,39 +127,30 @@ A mini window sits in the free space just left of the notification area (clock) 
   Last updated: 3 min ago
   ```
 
-- **Panel (left-click):** clicking the mini window opens a usage panel above it (below it if the taskbar is at the top of the screen). It shows the usage and time left for both limits, reset times, the last update, the current state (Normal, Caution, Near limit, Paused, and so on), and any notice. Click the mini window again, click outside, or press Esc to close it. The gear button at the bottom of the panel opens the right-click menu.
+- **Panel (left-click):** clicking the mini window opens a usage panel above it (below it if the taskbar is at the top of the screen). It shows the usage and time left for both limits, reset times, the last update, the current state (Normal, Caution, Near limit, Paused, and so on), and any notice. Click the mini window again, click outside, or press Esc to close it.
 - **Old values:** 30 minutes (`staleMinutes`) after the last update, the whole mini window is dimmed to half (only when there are usage values).
 - **No values:** before connecting or before the first response it shows `5h --` / `7d --`. Where subscription usage is not provided, such as API keys or Bedrock, it shows `5h N/A` / `7d N/A`. The tooltip and panel say why.
 - **Language:** menus, tooltips, the panel and dialogs are in Korean if the Windows display language is Korean, and in English otherwise. The mini window text (`5h`, `7d`, `m`·`h`·`d`, `N/A`) is the same in both.
 
-## Requirements
+## Usage
 
-- Windows 10 22H2 or Windows 11 22H2 or later, 64-bit (x64). ARM64 is not supported.
-- .NET Framework 4.8: built into Windows 10/11. Nothing else to install.
-- Claude Code **signed in with a subscription account** (Pro, Max, and so on). With API keys, Bedrock, and similar, Claude Code does not provide usage values, so it shows `N/A`.
-- **Git for Windows (Git Bash).** On Windows, Claude Code runs the statusline with Git Bash if it is installed, and with PowerShell otherwise. UsageBar supports only the Git Bash case, so it does not connect automatically if it cannot find Git Bash.
-- No administrator rights or PowerShell needed.
+**Left-click** the mini window to open the [panel](#what-it-shows), or **right-click** it to open the menu. The gear button at the bottom of the panel also opens the menu.
 
-## Install
+| Menu | What it does |
+|---|---|
+| Connect statusline / Disconnect statusline / Reconnect statusline | Only the one that fits the current state is shown ([details](#connecting-the-statusline-in-detail)) |
+| Start with Windows | When checked, it runs when you sign in. If you disabled it in Task Manager, the check mark shows that too |
+| Open settings file | Opens [`config.json`](#settings-file-configjson) in its default editor (Notepad if none) |
+| Reset display | Deletes the stored usage. New values show from the next response. **Use it after switching accounts with `/login` in Claude Code** |
+| Open data folder | Opens `%LOCALAPPDATA%\UsageBar` |
+| About | Version, repository address, and the note about moving the exe |
+| Exit | Closes UsageBar |
 
-1. Download `UsageBar.exe` and `SHA256SUMS.txt` from [Releases](https://github.com/NasKim311/code-usage-taskbar/releases).
-2. (Recommended) Check the download. In Command Prompt:
+**Opening the menu when the mini window is hidden:** run `UsageBar.exe` again. The running UsageBar opens the menu at the mouse position (the second one exits right away).
 
-   ```
-   certutil -hashfile UsageBar.exe SHA256
-   ```
+## Connecting the statusline in detail
 
-   The value must match the one in `SHA256SUMS.txt`.
-3. Move `UsageBar.exe` to a folder. It runs from any folder without an installer, but **`%LOCALAPPDATA%\Programs\UsageBar\` is recommended.** Moving it later means reconnecting, so putting it there from the start is easiest. It cannot be connected from a path containing `$` or `` ` ``. **Keep the file name `UsageBar.exe`.** If your browser renamed it to something like `UsageBar (1).exe`, rename it back before running it. It cannot be connected under another name.
-4. Run `UsageBar.exe`. It is not code-signed, so a "Windows protected your PC" window may appear. Click **More info → Run anyway**. If you would rather not, you can [build it yourself](#build-it-yourself).
-5. On the first run, a "Connect the Claude Code statusline?" window appears.
-   - **Connect** goes straight to [connecting the statusline](#connect-the-statusline).
-   - **Later** leaves settings.json unchanged. You can connect later by right-clicking the mini window.
-   - The **"Start with Windows"** check box at the bottom is on by default and applies whichever button you press. Turn it off first if you do not want it.
-
-## Connect the statusline
-
-UsageBar shows the usage values that Claude Code passes to the statusline command. So UsageBar has to be added to `statusLine` in the Claude Code settings file (`settings.json`). Right-click the mini window and choose **Connect statusline** to let UsageBar do this for you.
+UsageBar shows the usage values that Claude Code passes to the statusline command. So UsageBar has to be added to `statusLine` in the Claude Code settings file (`settings.json`). **Connect** in the first-run window or **Connect statusline** in the menu lets UsageBar do this for you.
 
 - **Target file:** `%USERPROFILE%\.claude\settings.json`, or `settings.json` in the `CLAUDE_CONFIG_DIR` folder if that environment variable is set.
 - **Confirmation:** it shows the full path of the target file, the current command, and the new command, and changes nothing until you confirm.
@@ -102,12 +171,12 @@ UsageBar shows the usage values that Claude Code passes to the statusline comman
 - **Backups:** before any change it makes a backup in `%LOCALAPPDATA%\UsageBar\backups\`.
   - `settings.json.original`: the file as it was before the first connection. Kept for good.
   - `settings.json.YYYYMMDD-HHmmss`: a backup for each connect and disconnect. Only the latest 10 are kept.
-- No notification appears after connecting. If no values are saved yet, the tooltip changes to "Connected — shown after Claude Code gets a response", and values appear after Claude Code's next response. Running Claude Code sessions pick up the change right away.
+- No notification appears after connecting. If no values are saved yet, the tooltip changes to "Connected — shown after Claude Code gets a response", and values appear after Claude Code's next response.
 - When the file is rewritten, JSON formatting (2-space indentation, number notation, escapes, duplicate keys) may be normalized. The values mean the same.
 
 **Disconnect:** right-click → **Disconnect statusline**. It removes only the part it added and restores the original command (if the statusline only ran UsageBar, the `statusLine` entry is removed). If you edited the original command part while connected, your edits stay. A backup is made before disconnecting too.
 
-**Reconnect:** if you move the exe to another folder, settings.json still has the old path. The tooltip then shows "Reconnect needed" and the menu shows **Reconnect statusline**, which updates the path to the current location. If Start with Windows was on, **Start with Windows** in the menu also shows as off because the registry still has the old path; turn it on again. See [Uninstall](#uninstall) for what to do before moving it.
+**Reconnect:** if you move the exe to another folder (or, if you copied it, delete the old file and run UsageBar again), settings.json still has the old path. The tooltip then shows "Reconnect needed" and the menu shows **Reconnect statusline**, which updates the path to the current location. If Start with Windows was on, **Start with Windows** in the menu also shows as off because the registry still has the old path; turn it on again. See [Uninstall](#uninstall) for what to do before moving it.
 
 **When it does not connect automatically** (it shows a message and changes nothing):
 
@@ -150,7 +219,7 @@ If automatic connection was refused, you can edit `settings.json` yourself. Copy
 
 If Git Bash is installed somewhere other than the default location, put its path in `env` in settings.json. This helps in two cases:
 
-- UsageBar could not find Git Bash and refused to connect: add the path, then connect again from the menu. UsageBar reads this value first too.
+- UsageBar could not find Git Bash and refused to connect: add the path, then choose **Connect statusline** in the menu again. UsageBar reads this value first too.
 - UsageBar found Git Bash but Claude Code did not: the statusline runs in PowerShell and breaks. Adding the path fixes it.
 
 Add the line below inside `env` (adjust the path to your installation). If `env` already exists, add just the line inside it; do not create a second `"env"`. If there is no `env`, create one as `"env": { … }`.
@@ -159,25 +228,9 @@ Add the line below inside `env` (adjust the path to your installation). If `env`
 "CLAUDE_CODE_GIT_BASH_PATH": "C:\\Program Files\\Git\\bin\\bash.exe"
 ```
 
-## Usage
+## Settings file (config.json)
 
-**Left-click** the mini window to open the [panel](#what-it-shows), or **right-click** it to open the menu. The gear button at the bottom of the panel also opens the menu.
-
-| Menu | What it does |
-|---|---|
-| Connect statusline / Disconnect statusline / Reconnect statusline | Only the one that fits the current state is shown ([Connect the statusline](#connect-the-statusline)) |
-| Start with Windows | When checked, it runs when you sign in (the `UsageBar` value in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`). If you disabled it in Task Manager, the check mark shows that too |
-| Open settings file | Opens `config.json` in its default editor (Notepad if none) |
-| Reset display | Deletes the stored usage (`usage.json`). New values show from the next response. **Use it after switching accounts with `/login` in Claude Code** |
-| Open data folder | Opens `%LOCALAPPDATA%\UsageBar` |
-| About | Version, repository address, and the note about moving the exe |
-| Exit | Closes UsageBar |
-
-**Opening the menu when the mini window is hidden:** run `UsageBar.exe` again. The running UsageBar opens the menu at the mouse position (the second one exits right away).
-
-### Settings file (config.json)
-
-`%LOCALAPPDATA%\UsageBar\config.json`. Changes apply as soon as you save, without restarting.
+`%LOCALAPPDATA%\UsageBar\config.json`. **Open settings file** in the menu opens it, and changes apply as soon as you save, without restarting.
 
 ```json
 {
@@ -215,7 +268,7 @@ Add the line below inside `env` (adjust the path to your installation). If `env`
   | `error.log` | Only the kind of error and where it happened (never the input itself). Over 256 KB it is renamed to `error.log.1` and a new one starts |
 
 - **Protects your settings.** settings.json is always backed up before a change, and disconnecting restores the original command.
-- Turning on Start with Windows writes one `UsageBar` value in the registry `HKCU\...\Run`. If it had been set to Disabled in Task Manager, turning it on also sets the `UsageBar` value in `StartupApproved\Run` (used by Task Manager) back to Enabled. Turning it off removes that value and the `UsageBar` value in `StartupApproved\Run` used by Task Manager.
+- Turning on Start with Windows writes one `UsageBar` value in the registry `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. If it had been set to Disabled in Task Manager, turning it on also sets the `UsageBar` value in `StartupApproved\Run` (used by Task Manager) back to Enabled. Turning it off removes that value and the `UsageBar` value in `StartupApproved\Run` used by Task Manager.
 
 ## Known limitations
 
@@ -230,26 +283,38 @@ Add the line below inside `env` (adjust the path to your installation). If `env`
 
 ## Troubleshooting
 
-**The statusline broke, or you want settings.json back**
+### The first-run window does not appear
 
-1. First try **Disconnect statusline** in the menu.
-2. If that does not help, check the **latest backup** (`settings.json.YYYYMMDD-HHmmss`) in `%LOCALAPPDATA%\UsageBar\backups\` and copy it over settings.json.
-3. If you need the state before UsageBar was first connected, use `settings.json.original`. Any changes you made since then are lost, so be careful.
+If it has run before (`config.json` exists in the data folder `%LOCALAPPDATA%\UsageBar`), it starts without the window. In the mini window's right-click menu:
 
-**The mini window is not visible**
+- If the first item is **Connect statusline** or **Reconnect statusline**, choose it.
+- If the first item is **Disconnect statusline**, it is already connected, so do not choose it. But if a `UsageBar.exe` remains in another folder (such as Downloads), it is connected to that file. Exit UsageBar, delete that file, and run it again; **Reconnect statusline** then appears.
+- If **Start with Windows** is off, check it.
+
+### "Git for Windows (Git Bash) was not found" appears
+
+Search for "Git Bash" in the Start menu. If it is not there, install Git for Windows from [git-scm.com](https://git-scm.com/) and connect again. If it is installed and the message still appears, it is installed somewhere other than the default location; see [Tell Claude Code where Git Bash is](#tell-claude-code-where-git-bash-is).
+
+### Values stay at `--`
+
+- If the tooltip says "Right-click → Connect statusline", it is not connected yet.
+- If it says "Connected — …", get one response in Claude Code.
+- If it still does not change, check project settings priority in [Known limitations](#known-limitations) and [Tell Claude Code where Git Bash is](#tell-claude-code-where-git-bash-is).
+
+### The mini window is not visible
 
 - It hides when there is no room left of the clock because of many app buttons. Close a few apps or check `offsetX`.
 - It hides on vertical taskbars.
 - It hides together with the taskbar when the taskbar auto-hides or while a full-screen app is in use.
 - In any case, run `UsageBar.exe` again to open the menu.
 
-**Values stay at `--`**
+### The statusline broke, or you want settings.json back
 
-- If the tooltip says "Right-click → Connect statusline", it is not connected yet.
-- If it says "Connected — …", get one response in Claude Code.
-- If it still does not change, check project settings priority in [Known limitations](#known-limitations) and [Tell Claude Code where Git Bash is](#tell-claude-code-where-git-bash-is).
+1. First try **Disconnect statusline** in the menu.
+2. If that does not help, check the **latest backup** (`settings.json.YYYYMMDD-HHmmss`) in `%LOCALAPPDATA%\UsageBar\backups\` and copy it over settings.json.
+3. If you need the state before UsageBar was first connected, use `settings.json.original`. Any changes you made since then are lost, so be careful.
 
-**`error.log`:** errors are recorded in the data folder. It helps when you open an issue (it never contains the input itself).
+**`error.log`:** errors are recorded in the data folder (**Open data folder** in the menu). It helps when you open an issue (it never contains the input itself).
 
 ## Uninstall
 
@@ -257,7 +322,7 @@ Add the line below inside `env` (adjust the path to your installation). If `env`
 
 1. Right-click → **Disconnect statusline**
 2. Uncheck **Start with Windows** → **Exit**
-3. Delete `UsageBar.exe` and the `%LOCALAPPDATA%\UsageBar` folder (including backups).
+3. Delete `UsageBar.exe` (or the `%LOCALAPPDATA%\Programs\UsageBar` folder) and the data folder `%LOCALAPPDATA%\UsageBar` (including backups).
 
 ## Build it yourself
 
