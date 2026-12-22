@@ -217,7 +217,9 @@ namespace UsageBar
         {
             try
             {
-                ClaudeSettings.Apply(flow.SettingsPath, flow.Text, flow.Plan.NewText, backupsDir, connect, DateTime.Now);
+                // settings.json.original은 새로 연결할 때만 만든다(5.1 4): 경로 갱신(이미 연결된 상태)이 원본으로 남지 않게(전체 검토 B5)
+                bool newConnection = connect && flow.Plan.Outcome == SettingsOutcome.Connected;
+                ClaudeSettings.Apply(flow.SettingsPath, flow.Text, flow.Plan.NewText, backupsDir, newConnection, DateTime.Now);
                 return null;
             }
             catch (Exception ex)

@@ -27,11 +27,13 @@
 - [x] **Step 8: `time`·`!`로 시작하는 명령 거부 (B3, 낮음)** — 5.1 표 새 줄. 테스트.
   - 2026-12-22 구현: `StatusLineCommand.StartsWithPipelineKeyword`(앞 공백·탭 뒤 첫 단어가 `time`·`!`이고 뒤가 공백·탭·끝), `Parse`가 Compound로 봄 → RejectedCompound(수동 설정 안내). 테스트 `PipelineKeywordsAtTheStartAreRejected`.
   - 검토 반영(Nas 결정: 추천대로): ① 단어 끝을 bash 메타문자(공백·탭·`(`·`)`·`<`·`>`)로 판단(`time(cat)`·`time<in cat`·`!>out cat` 등도 거부) ② README 한/영 "자동 연결을 하지 않는 경우"에 한 줄(문구는 review-checker 제안, Nas 확인), 안내 창 문구는 그대로 ③ 경계 테스트(`time -p`, 탭, 메타문자 6개, `\time`·`TIME`·`A=1 time`·`( time x )`·`time=1 cat`은 Single, 수동 형태 해제) ④ `RejectedCompound` 주석. 예전 버전이 감싼 `… | time x` 안내는 Step 12에서 릴리스 노트로 정함. 빌드 ok, 테스트 255개 3회 통과.
-- [ ] **Step 9: `.original`은 새 연결만 (B5, 낮음)** — 결과가 새 연결(Connected)일 때만 `.original`을 만든다. 테스트.
+- [x] **Step 9: `.original`은 새 연결만 (B5, 낮음)** — 결과가 새 연결(Connected)일 때만 `.original`을 만든다. 테스트.
+  - 2026-12-22 구현: `SettingsFlow.Apply`가 `connect && Plan.Outcome == Connected`를 `ClaudeSettings.Apply`의 `newConnection`(이름 바꿈, 예전 `isConnect`)으로 넘김. 테스트 `OriginalBackupIsMadeOnlyForANewConnection`(경로 갱신은 원본 없음·시각 백업은 있음, 해제 뒤 새 연결 때의 상태가 원본). 설계서 5.1 4는 Step 1에서 반영됨.
+  - 검토 반영(Nas 결정: 추천대로): `ClaudeSettings.Apply`에 `newConnection` 뜻 주석 한 줄. 연결 흐름 테스트에 형태별 경우 추가는 그대로(형태별 결과는 ClaudeSettingsTests에 있음). 예전 버전의 연결된 상태 `.original`은 지우지 않음(릴리스 노트는 Step 12). 빌드 ok, 테스트 256개 3회 통과.
 - [ ] **Step 10: `CLAUDE_CONFIG_DIR` 완전한 경로 (B6, 낮음)** — 완전한 경로가 아니면 BadConfigDir, `USERPROFILE`이 없으면 `Environment.GetFolderPath(UserProfile)`. 테스트.
 - [ ] **Step 11: 브리지 테스트 보강 (A3 a·c·d)** — Step 4 회귀(같이 넣음), 입력 앞 BOM 제거, 손상 + `rate_limits` 없음 때 `--statusline` 출력.
 - [ ] **Step 12: Nas 화면 확인과 배포 여부** — 자동 숨김 작업표시줄에서 100% 도달·초기화 때 미니 창이 보이는지(가능하면), 175%가 아니어도 패널 열기·닫기, 첫 실행 안내. 그 뒤 v0.1.4 배포 여부를 정한다.
-  - 함께 정할 것: v0.1.4 릴리스 노트에 "v0.1.3 이하에서 `time`·`!`로 시작하는 statusline을 연결했다면 연결 해제 후 README 수동 설정을 따르세요" 한 줄(Step 8 참고), README의 "자동 연결을 하지 않는 경우"에 Step 6 동작(다시 쓸 수 없는 값, exe 경로의 쓸 수 없는 글자)을 넣을지.
+  - 함께 정할 것: v0.1.4 릴리스 노트에 "v0.1.3 이하에서 `time`·`!`로 시작하는 statusline을 연결했다면 연결 해제 후 README 수동 설정을 따르세요" 한 줄(Step 8 참고), README의 "자동 연결을 하지 않는 경우"에 Step 6 동작(다시 쓸 수 없는 값, exe 경로의 쓸 수 없는 글자)을 넣을지, 예전 버전이 "연결된 상태"로 만든 `settings.json.original`을 릴리스 노트에 적을지(Step 9 참고).
 
 ## 나중에 (설계 변경 없음, 이번에는 하지 않음)
 

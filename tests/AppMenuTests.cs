@@ -43,6 +43,35 @@ namespace UsageBar.Tests
             Assert.Equal("/select,\"C:\\Users\\a b\\Apps, x\\UsageBar.exe\"", GuiApp.ExplorerSelectArguments(@"C:\Users\a b\Apps, x\UsageBar.exe"), "quoted path with space and comma");
         }
 
+        // 전체 검토 B5(5.1 4): settings.json.original은 새로 연결할 때만 만든다. 경로 갱신(이미 연결된 상태)은 원본으로 남기지 않는다.
+        [Test]
+        public static void OriginalBackupIsMadeOnlyForANewConnection()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                string backups = dir.PathOf("backups");
+                string original = Path.Combine(backups, "settings.json.original");
+                Func<string> at = () => path;
+                // 예전 위치로 연결된 상태(원본 백업 없음)에서 exe를 옮겨 다시 연결 → 경로 갱신
+                File.WriteAllText(path, ClaudeSettings.PlanConnect(null, @"C:\Old\UsageBar.exe").NewText);
+                SettingsFlow moved = SettingsFlow.PrepareConnect(at, Exe, GitFound);
+                Assert.Equal(SettingsOutcome.PathUpdated, moved.Plan.Outcome, "path update");
+                Assert.Null(SettingsFlow.Apply(moved, backups, true), "saved");
+                Assert.False(File.Exists(original), "a connected state is not kept as the original");
+                Assert.Equal(1, Directory.GetFiles(backups, "settings.json.2*").Length, "a stamped backup is still made");
+                // 해제 뒤 새로 연결 → 그때의 상태가 원본
+                SettingsFlow off = SettingsFlow.PrepareDisconnect(at);
+                Assert.Null(SettingsFlow.Apply(off, backups, false), "disconnected");
+                Assert.False(File.Exists(original), "disconnect makes no original");
+                string beforeConnect = File.ReadAllText(path);
+                SettingsFlow fresh = SettingsFlow.PrepareConnect(at, Exe, GitFound);
+                Assert.Equal(SettingsOutcome.Connected, fresh.Plan.Outcome, "new connection");
+                Assert.Null(SettingsFlow.Apply(fresh, backups, true), "connected");
+                Assert.Equal(beforeConnect, File.ReadAllText(original), "original is the state before the new connection");
+            }
+        }
+
         [Test]
         public static void ConnectChecksSettingsThenGitBashThenThePlan()   // 5.1
         {

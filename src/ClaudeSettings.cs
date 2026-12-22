@@ -299,18 +299,19 @@ namespace UsageBar
         // 백업(2장 4, 5.1 4) 뒤 같은 폴더 임시 파일에 쓰고 교체한다(5.1 6). 읽은 뒤 파일이 바뀌었으면 쓰지 않는다.
         // 순서: 비교 → 백업 → 다시 읽어 비교 → 저장 → 오래된 백업 정리(C7 검토). 다시 비교해서 덮어쓸 수 있는 틈을
         // 저장 직전으로 줄이고, 백업이 실제로 교체된 내용과 같게 한다. 백업 복사에 실패하면 저장하지 않는다.
-        public static void Apply(string settingsPath, string expectedOldText, string newText, string backupsDir, bool isConnect, DateTime now)
+        // newConnection: 지금 UsageBar로 연결된 형태가 아닌 상태에서 새로 연결할 때만 true(5.1 4). 이때 .original이 없으면 만든다.
+        public static void Apply(string settingsPath, string expectedOldText, string newText, string backupsDir, bool newConnection, DateTime now)
         {
-            Apply(settingsPath, expectedOldText, newText, backupsDir, isConnect, now, null);
+            Apply(settingsPath, expectedOldText, newText, backupsDir, newConnection, now, null);
         }
 
         // replace: 테스트가 File.Replace의 실패를 흉내 낼 때만 넘긴다(null이면 File.Replace).
-        internal static void Apply(string settingsPath, string expectedOldText, string newText, string backupsDir, bool isConnect, DateTime now,
+        internal static void Apply(string settingsPath, string expectedOldText, string newText, string backupsDir, bool newConnection, DateTime now,
             Action<string, string> replace)
         {
             string current = ReadOrNull(settingsPath);
             if (!string.Equals(current, expectedOldText, StringComparison.Ordinal)) throw new SettingsChangedException();
-            string kept = current != null ? Backup(settingsPath, backupsDir, isConnect, now) : null;
+            string kept = current != null ? Backup(settingsPath, backupsDir, newConnection, now) : null;
             if (!string.Equals(ReadOrNull(settingsPath), expectedOldText, StringComparison.Ordinal)) throw new SettingsChangedException();
             string tmp = settingsPath + ".usagebar.tmp";
             bool existed = expectedOldText != null;
@@ -357,11 +358,11 @@ namespace UsageBar
         }
 
         // 만든 시각 백업의 경로를 돌려준다.
-        private static string Backup(string settingsPath, string backupsDir, bool isConnect, DateTime now)
+        private static string Backup(string settingsPath, string backupsDir, bool newConnection, DateTime now)
         {
             Directory.CreateDirectory(backupsDir);
             string original = Path.Combine(backupsDir, "settings.json.original");
-            if (isConnect && !File.Exists(original))
+            if (newConnection && !File.Exists(original))
             {
                 File.Copy(settingsPath, original);   // 처음 연결 전 원본, 지우지 않음
                 PlainAttributes(original);
