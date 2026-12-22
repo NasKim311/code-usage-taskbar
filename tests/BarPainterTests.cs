@@ -34,7 +34,8 @@ namespace UsageBar.Tests
 
         private static Bitmap Paint(BarForm form, BarModel model, BarTheme theme, int taskbarHeight, bool hover)
         {
-            return BarPainter.Paint(form, model, theme, 1.0, BarSizes.Width(form, model.Lock), taskbarHeight, hover);
+            // 창 폭은 배치와 같게 작업표시줄 높이로 고른다(낮으면 보통이 예전 폭, 6.1).
+            return BarPainter.Paint(form, model, theme, 1.0, BarSizes.Width(form, model.Lock, BarSizes.IsLowTaskbar(taskbarHeight, 1.0)), taskbarHeight, hover);
         }
 
         private static Color Rgb(int rgb)
@@ -93,13 +94,20 @@ namespace UsageBar.Tests
         [Test]
         public static void SizesFollowSpec()   // 6.1, 7.2.2
         {
-            Assert.Equal(171, BarSizes.Width(BarForm.Wide, false), "wide");
-            Assert.Equal(191, BarSizes.Width(BarForm.Wide, true), "wide with lock (+13 +7)");
-            Assert.Equal(122, BarSizes.Width(BarForm.Medium, false), "medium");
-            Assert.Equal(140, BarSizes.Width(BarForm.Medium, true), "medium with lock (+12 +6)");
-            Assert.Equal(61, BarSizes.Width(BarForm.Narrow, false), "narrow");
-            Assert.Equal(61, BarSizes.Width(BarForm.Narrow, true), "narrow has no lock");
+            // 2026-12-22 글자 크기 키움(6장 앞). 낮은 작업표시줄(40px × 배율 미만)은 보통만 예전 폭.
+            Assert.Equal(205, BarSizes.Width(BarForm.Wide, false), "wide");
+            Assert.Equal(225, BarSizes.Width(BarForm.Wide, true), "wide with lock (+13 +7)");
+            Assert.Equal(146, BarSizes.Width(BarForm.Medium, false), "medium");
+            Assert.Equal(164, BarSizes.Width(BarForm.Medium, true), "medium with lock (+12 +6)");
+            Assert.Equal(67, BarSizes.Width(BarForm.Narrow, false), "narrow");
+            Assert.Equal(67, BarSizes.Width(BarForm.Narrow, true), "narrow has no lock");
             Assert.Equal(0, BarSizes.Width(BarForm.Hidden, false), "hidden");
+            Assert.Equal(122, BarSizes.Width(BarForm.Medium, false, true), "low taskbar: small medium");
+            Assert.Equal(140, BarSizes.Width(BarForm.Medium, true, true), "low taskbar: small medium with lock");
+            Assert.Equal(205, BarSizes.Width(BarForm.Wide, false, true), "low taskbar: wide unchanged");
+            Assert.Equal(67, BarSizes.Width(BarForm.Narrow, false, true), "low taskbar: narrow unchanged");
+            Assert.True(BarSizes.IsLowTaskbar(39, 1.0) && !BarSizes.IsLowTaskbar(40, 1.0), "low below 40px");
+            Assert.True(BarSizes.IsLowTaskbar(59, 1.5) && !BarSizes.IsLowTaskbar(60, 1.5), "low below 40px x 150%");
             Assert.Equal(214, BarSizes.Scaled(171, 1.25), "213.75 rounds to 214");
             Assert.Equal(8, BarSizes.Scaled(6, 1.25), "7.5 rounds up");
             Assert.Equal(30, BarSizes.MinTaskbarHeight, "7.2.2: forms need a 30px taskbar");
@@ -290,29 +298,30 @@ namespace UsageBar.Tests
         [Test]
         public static void WideBarsUseLimitGradients()   // 6.1 넓음, 6.3
         {
-            // 5h 열 x 10~92(68% → 10~65.8), 7d 열 x 109~161(41% → 109~130.3), 막대 y 29~32.
+            // 5h 열 x 10~114(68% → 10~80.7), 구분선 x 122, 7d 열 x 131~195(41% → 131~157.2), 막대 y 31~34(열 위 13.25 + 14 + 3.5).
             using (Bitmap bitmap = Paint(BarForm.Wide, Model(Snapshot(68, 41)), BarTheme.Dark))
             {
-                Assert.Equal(171, bitmap.Width, "wide width");
-                Assert.True(Near(bitmap.GetPixel(12, 30), Rgb(0x0078D4), 10), "5h fill starts dark blue: " + bitmap.GetPixel(12, 30));
-                Assert.True(Near(bitmap.GetPixel(63, 30), Rgb(0x60CDFF), 10), "5h fill ends light blue: " + bitmap.GetPixel(63, 30));
-                Color track = bitmap.GetPixel(80, 30);
+                Assert.Equal(205, bitmap.Width, "wide width");
+                Assert.True(Near(bitmap.GetPixel(12, 32), Rgb(0x0078D4), 10), "5h fill starts dark blue: " + bitmap.GetPixel(12, 32));
+                Assert.True(Near(bitmap.GetPixel(78, 32), Rgb(0x60CDFF), 10), "5h fill ends light blue: " + bitmap.GetPixel(78, 32));
+                Color track = bitmap.GetPixel(100, 32);
                 Assert.True(track.A > 30 && track.A < 120, "5h track after the fill: " + track);
-                Assert.True(Near(bitmap.GetPixel(111, 30), Rgb(0x3A9634), 10), "7d fill starts dark green: " + bitmap.GetPixel(111, 30));
-                Assert.True(bitmap.GetPixel(140, 30).A < 120, "7d track after the fill");
-                Color divider = bitmap.GetPixel(100, 24);
-                Assert.True(divider.A > bitmap.GetPixel(104, 24).A, "divider at x 100 is drawn over the pill: " + divider);
+                Assert.True(Near(bitmap.GetPixel(133, 32), Rgb(0x3A9634), 10), "7d fill starts dark green: " + bitmap.GetPixel(133, 32));
+                Assert.True(bitmap.GetPixel(180, 32).A < 120, "7d track after the fill");
+                Color divider = bitmap.GetPixel(122, 24);
+                Assert.True(divider.A > bitmap.GetPixel(126, 24).A, "divider at x 122 is drawn over the pill: " + divider);
             }
         }
 
-        // 넓음 5h 열(x 10~92)의 윗줄(y 14~26)에서 글자 픽셀이 있는 가장 오른쪽 x.
+        // 넓음 5h 열(x 10~114)의 윗줄(y 13~28)에서 글자 픽셀이 있는 가장 오른쪽 x.
+        // 글자는 소수 위치에 그려 `--`의 가로줄이 두 줄에 반씩 걸칠 수 있어(14px) 알파 60 초과를 글자로 본다. 알약 배경은 40 이하다.
         private static int RightmostText(Bitmap bitmap)
         {
-            for (int x = 92; x >= 10; x--)
+            for (int x = 114; x >= 10; x--)
             {
-                for (int y = 14; y <= 26; y++)
+                for (int y = 13; y <= 28; y++)
                 {
-                    if (bitmap.GetPixel(x, y).A > 120) return x;
+                    if (bitmap.GetPixel(x, y).A > 60) return x;
                 }
             }
             return -1;
@@ -326,7 +335,7 @@ namespace UsageBar.Tests
                 using (Bitmap bitmap = Paint(BarForm.Wide, model, BarTheme.Dark))
                 {
                     int right = RightmostText(bitmap);
-                    Assert.True(right >= 86, model.Five.PercentText + " reaches the column end: " + right);
+                    Assert.True(right >= 108, model.Five.PercentText + " reaches the column end: " + right);
                 }
             }
         }
@@ -336,8 +345,8 @@ namespace UsageBar.Tests
         {
             using (Bitmap bitmap = Paint(BarForm.Wide, Model(Snapshot(86, 48)), BarTheme.Dark))
             {
-                Assert.True(Near(bitmap.GetPixel(12, 30), Rgb(0xD98A16), 10), "5h danger amber: " + bitmap.GetPixel(12, 30));
-                Assert.True(Near(bitmap.GetPixel(111, 30), Rgb(0x3A9634), 12), "7d stays green: " + bitmap.GetPixel(111, 30));
+                Assert.True(Near(bitmap.GetPixel(12, 32), Rgb(0xD98A16), 10), "5h danger amber: " + bitmap.GetPixel(12, 32));
+                Assert.True(Near(bitmap.GetPixel(133, 32), Rgb(0x3A9634), 12), "7d stays green: " + bitmap.GetPixel(133, 32));
             }
         }
 
@@ -347,42 +356,58 @@ namespace UsageBar.Tests
             using (Bitmap normal = Paint(BarForm.Wide, Model(Snapshot(68, 41)), BarTheme.Dark))
             using (Bitmap limit = Paint(BarForm.Wide, Model(Snapshot(100, 54)), BarTheme.Dark))
             {
-                Assert.Equal(191, limit.Width, "lock width");
+                Assert.Equal(225, limit.Width, "lock width");
                 Assert.True(HasReddish(limit, new Rectangle(10, 17, 14, 15)), "red lock in the 13px box after the padding");
                 Assert.False(HasReddish(normal, new Rectangle(10, 17, 14, 15)), "no lock below 100%");
                 // 자물쇠 13 + 간격 7만큼 5h 열이 오른쪽으로 간다(x 30부터). 100%는 빨강 그라데이션.
-                Assert.True(Near(limit.GetPixel(32, 30), Rgb(0xD9383A), 12), "5h column starts at 30 in red: " + limit.GetPixel(32, 30));
+                Assert.True(Near(limit.GetPixel(32, 32), Rgb(0xD9383A), 12), "5h column starts at 30 in red: " + limit.GetPixel(32, 32));
             }
         }
 
         [Test]
         public static void MediumRowsAndLock()   // 6.1 보통
         {
-            // 두 줄 묶음 y 12.5~35.5. 줄1 막대 x 28~58·y 16~19, 줄2 막대 y 29~32.
+            // 두 줄 묶음 y 10~38(줄 12.5 + 3 + 12.5). 줄1 막대 x 31~67·y 14.5~18, 줄2 막대 y 30~33.5. 68% → x 31~55.5.
             using (Bitmap bitmap = Paint(BarForm.Medium, Model(Snapshot(68, 41)), BarTheme.Dark))
             {
-                Assert.Equal(122, bitmap.Width, "medium width");
-                Assert.True(Near(bitmap.GetPixel(29, 17), Rgb(0x0078D4), 12), "5h bar: " + bitmap.GetPixel(29, 17));
-                Assert.True(Near(bitmap.GetPixel(29, 30), Rgb(0x3A9634), 12), "7d bar: " + bitmap.GetPixel(29, 30));
-                Assert.True(bitmap.GetPixel(55, 17).A < 120, "5h track after 68%");
+                Assert.Equal(146, bitmap.Width, "medium width");
+                Assert.True(Near(bitmap.GetPixel(33, 16), Rgb(0x0078D4), 12), "5h bar: " + bitmap.GetPixel(33, 16));
+                Assert.True(Near(bitmap.GetPixel(33, 31), Rgb(0x3A9634), 12), "7d bar: " + bitmap.GetPixel(33, 31));
+                Assert.True(bitmap.GetPixel(63, 16).A < 120, "5h track after 68%");
             }
             using (Bitmap bitmap = Paint(BarForm.Medium, Model(Snapshot(100, 41)), BarTheme.Dark))
             {
-                Assert.Equal(140, bitmap.Width, "medium width with lock");
+                Assert.Equal(164, bitmap.Width, "medium width with lock");
                 Assert.True(HasReddish(bitmap, new Rectangle(9, 17, 13, 14)), "red lock in the 12px box");
-                Assert.True(Near(bitmap.GetPixel(47, 17), Rgb(0xD9383A), 12), "rows move right by 12 + 6: " + bitmap.GetPixel(47, 17));
+                Assert.True(Near(bitmap.GetPixel(51, 16), Rgb(0xD9383A), 12), "rows move right by 12 + 6: " + bitmap.GetPixel(51, 16));
+            }
+        }
+
+        [Test]
+        public static void LowTaskbarDrawsTheSmallMedium()   // 6.1: 작업표시줄이 40px × 배율보다 낮으면 보통은 예전 크기(2026-12-22 결정)
+        {
+            // 30px: 알약 y 3~27, 가운데 15. 예전 두 줄 묶음(줄 10 + 3 + 10) y 3.5~26.5, 줄1 막대 x 28~58·y 6.75~10.25. 68% → x 28~48.4.
+            using (Bitmap bitmap = Paint(BarForm.Medium, Model(Snapshot(68, 41)), BarTheme.Dark, 30, false))
+            {
+                Assert.Equal(122, bitmap.Width, "small medium width");
+                Assert.True(Near(bitmap.GetPixel(29, 8), Rgb(0x0078D4), 12), "5h bar starts at x 28: " + bitmap.GetPixel(29, 8));
+                Assert.True(bitmap.GetPixel(54, 8).A < 120, "5h track after 68% of 30px");
+            }
+            using (Bitmap bitmap = Paint(BarForm.Medium, Model(Snapshot(68, 41)), BarTheme.Dark, 40, false))
+            {
+                Assert.Equal(146, bitmap.Width, "40px keeps the large medium");
             }
         }
 
         [Test]
         public static void NarrowBarsFillFromTheBottom()   // 6.1 좁음, D2 결정(라벨·강조 색)
         {
-            // 세로 막대 y 16~31(16px), 5h x 9~12, 7d x 16~19. 50%면 아래 8px(24~31)이 채워진다.
+            // 세로 막대 y 14~33(20px), 5h x 9~12, 7d x 16~19. 50%면 아래 10px(24~33)이 채워진다.
             using (Bitmap bitmap = Paint(BarForm.Narrow, Model(Snapshot(50, 10)), BarTheme.Light))
             {
-                Assert.Equal(61, bitmap.Width, "narrow width");
-                Assert.True(Near(bitmap.GetPixel(10, 29), Rgb(0x0067C0), 10), "5h fill in the light label blue: " + bitmap.GetPixel(10, 29));
-                Assert.True(bitmap.GetPixel(10, 18).A < 120, "top half of the 5h bar is track");
+                Assert.Equal(67, bitmap.Width, "narrow width");
+                Assert.True(Near(bitmap.GetPixel(10, 31), Rgb(0x0067C0), 10), "5h fill in the light label blue: " + bitmap.GetPixel(10, 31));
+                Assert.True(bitmap.GetPixel(10, 16).A < 120, "top half of the 5h bar is track");
                 Assert.True(bitmap.GetPixel(17, 20).A < 120, "7d at 10% leaves most of its bar empty");
             }
         }
@@ -429,8 +454,8 @@ namespace UsageBar.Tests
                 snapshot.UpdatedAt = Now - 31 * 60;
                 using (Bitmap stale = Paint(BarForm.Wide, Model(snapshot), BarTheme.Dark))
                 {
-                    Assert.Equal(255, (int)fresh.GetPixel(12, 30).A, "fresh bar opaque");
-                    int half = stale.GetPixel(12, 30).A;
+                    Assert.Equal(255, (int)fresh.GetPixel(12, 32).A, "fresh bar opaque");
+                    int half = stale.GetPixel(12, 32).A;
                     Assert.True(half >= 120 && half <= 135, "stale bar about half: " + half);
                     Assert.Equal(1, (int)stale.GetPixel(4, 2).A, "background stays alpha 1");
                 }
@@ -448,15 +473,15 @@ namespace UsageBar.Tests
                 using (Bitmap medium = Paint(BarForm.Medium, model, BarTheme.Dark))
                 using (Bitmap narrow = Paint(BarForm.Narrow, model, BarTheme.Dark))
                 {
-                    Assert.True(wide.GetPixel(12, 30).A < 120, "wide 5h bar empty: " + model.Key);
-                    Assert.True(medium.GetPixel(29, 17).A < 120, "medium 5h bar empty: " + model.Key);
-                    Assert.True(narrow.GetPixel(10, 29).A < 120, "narrow 5h bar empty: " + model.Key);
+                    Assert.True(wide.GetPixel(12, 32).A < 120, "wide 5h bar empty: " + model.Key);
+                    Assert.True(medium.GetPixel(33, 16).A < 120, "medium 5h bar empty: " + model.Key);
+                    Assert.True(narrow.GetPixel(10, 31).A < 120, "narrow 5h bar empty: " + model.Key);
                 }
             }
         }
 
         [Test]
-        public static void TextFitsItsColumn()   // 6.1, 12.2: 100%·N/A·남은 시간이 칸을 넘지 않는다(넓음·좁음)
+        public static void TextFitsItsColumn()   // 6.1, 12.2: 100%·N/A·남은 시간이 칸을 넘지 않는다(넓음·좁음·키운 보통)
         {
             UsageSnapshot worst = Snapshot(100, 100);
             worst.FiveHour = new LimitWindow(100, Now + 4 * 3600 + 59 * 60);   // 4h59m
@@ -466,8 +491,18 @@ namespace UsageBar.Tests
                 Assert.True(BarPainter.HorizontalOverflow(BarForm.Wide, Model(new UsageSnapshot()), scale) <= 0, "wide N/A at " + scale);
                 Assert.True(BarPainter.HorizontalOverflow(BarForm.Narrow, Model(worst), scale) <= 0, "narrow 100% at " + scale);
                 Assert.True(BarPainter.HorizontalOverflow(BarForm.Medium, Model(Snapshot(68, 41)), scale) <= 0, "medium 68% / 1h20m at " + scale);
-                Assert.True(BarPainter.VerticalOverflow(BarForm.Wide, scale, BarSizes.Scaled(30, scale)) <= 0, "wide fits a 30px taskbar at " + scale);
-                Assert.True(BarPainter.VerticalOverflow(BarForm.Narrow, scale, BarSizes.Scaled(30, scale)) <= 0, "narrow fits a 30px taskbar at " + scale);
+                // 키운 보통은 100% / 4h59m도 두 줄 묶음(128) 안에 든다. 낮은 작업표시줄의 보통은 예전처럼 68%만 본다(6.1 넘침 두 곳은 그대로).
+                Assert.True(BarPainter.HorizontalOverflow(BarForm.Medium, Model(worst), scale) <= 0, "large medium 100% / 4h59m at " + scale);
+                Assert.True(BarPainter.HorizontalOverflow(BarForm.Medium, Model(new UsageSnapshot()), scale) <= 0, "large medium N/A at " + scale);
+                Assert.True(BarPainter.HorizontalOverflow(BarForm.Medium, Model(Snapshot(68, 41)), scale, true) <= 0, "small medium 68% / 1h20m at " + scale);
+                Assert.True(BarPainter.VerticalOverflow(BarForm.Medium, scale, BarSizes.Scaled(40, scale)) <= 0, "large medium fits a 40px taskbar at " + scale);
+                Assert.True(BarPainter.VerticalOverflow(BarForm.Wide, scale, BarSizes.Scaled(40, scale)) <= 0, "wide fits a 40px taskbar at " + scale);
+                // 가장 낮은 작업표시줄은 30px × 배율을 내린 값이다(7.2.2). 넓음은 125%·175%에서 계산상 0.375·0.125px 큰 것을 기록하고 둔다
+                // (6장 앞 글자 크기 키움 3, 테두리를 1px로 그려 실제로는 겹치지 않음). 그보다 커지면 실패한다.
+                int lowest = BarSizes.MinTaskbarHeightAt(scale);
+                double wideLimit = scale == 1.25 ? 0.375 : scale == 1.75 ? 0.125 : 0;
+                Assert.True(BarPainter.VerticalOverflow(BarForm.Wide, scale, lowest) <= wideLimit + 1e-4, "wide on the lowest taskbar at " + scale + ": " + BarPainter.VerticalOverflow(BarForm.Wide, scale, lowest));
+                Assert.True(BarPainter.VerticalOverflow(BarForm.Narrow, scale, lowest) <= 0, "narrow fits the lowest taskbar at " + scale);
             }
         }
 

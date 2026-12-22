@@ -16,9 +16,11 @@ namespace UsageBar
     // 6.1 치수(100% DPI 기준 px). 실제 크기는 Scaled로 DPI 배율을 곱한다.
     public static class BarSizes
     {
-        public const int WideWidth = 171;
-        public const int MediumWidth = 122;
-        public const int NarrowWidth = 61;
+        // 2026-12-22 글자 크기 키움(6장 앞): 넓음·보통·좁음 폭을 키운다. 낮은 작업표시줄의 보통만 예전 폭(122)이다.
+        public const int WideWidth = 205;
+        public const int MediumWidth = 146;
+        public const int MediumLowWidth = 122;
+        public const int NarrowWidth = 67;
         public const int WideLockExtra = 20;     // 자물쇠 13 + 간격 7
         public const int MediumLockExtra = 18;   // 자물쇠 12 + 간격 6
         public const int PillFullHeight = 34;
@@ -26,12 +28,19 @@ namespace UsageBar
         public const int LowTaskbarInset = 6;
         public const int MinTaskbarHeight = 30;  // 7.2.2: 작업표시줄이 이보다 낮으면 숨김
 
+        // 보통 작업표시줄(40px × 배율 이상)의 폭.
         public static int Width(BarForm form, bool locked)
+        {
+            return Width(form, locked, false);
+        }
+
+        // lowTaskbar: 작업표시줄이 40px × 배율보다 낮은지(IsLowTaskbar). 낮으면 보통만 예전 폭을 쓴다(6.1).
+        public static int Width(BarForm form, bool locked, bool lowTaskbar)
         {
             switch (form)
             {
                 case BarForm.Wide: return WideWidth + (locked ? WideLockExtra : 0);
-                case BarForm.Medium: return MediumWidth + (locked ? MediumLockExtra : 0);
+                case BarForm.Medium: return (lowTaskbar ? MediumLowWidth : MediumWidth) + (locked ? MediumLockExtra : 0);
                 case BarForm.Narrow: return NarrowWidth;   // 좁음에는 자물쇠가 없다(6.1)
                 default: return 0;
             }
@@ -40,8 +49,14 @@ namespace UsageBar
         // 알약 높이(px). 작업표시줄 높이(px)가 40px × 배율보다 낮으면 작업표시줄 − 6px × 배율(6.1, 결정 10).
         public static int PillHeight(int taskbarHeight, double scale)
         {
-            if (taskbarHeight >= Scaled(LowTaskbarHeight, scale)) return Scaled(PillFullHeight, scale);
+            if (!IsLowTaskbar(taskbarHeight, scale)) return Scaled(PillFullHeight, scale);
             return Math.Max(1, taskbarHeight - Scaled(LowTaskbarInset, scale));
+        }
+
+        // 작업표시줄 높이(px)가 40px × 배율보다 낮은지. 알약을 줄이고(결정 10) 보통을 예전 크기로 그린다(6.1, 2026-12-22).
+        public static bool IsLowTaskbar(int taskbarHeight, double scale)
+        {
+            return taskbarHeight < Scaled(LowTaskbarHeight, scale);
         }
 
         // 100% 기준 px에 배율을 곱해 반올림한다(0.5는 올림).
@@ -297,11 +312,11 @@ namespace UsageBar
         private const float WidePadding = 9f;
         private const float WideLock = 13f;
         private const float WideLockGap = 7f;
-        private const float FiveColumn = 82f;
-        private const float SevenColumn = 52f;
+        private const float FiveColumn = 104f;
+        private const float SevenColumn = 64f;
         private const float ColumnGap = 8f;        // 열과 구분선 사이
-        private const float DividerHeight = 18f;
-        private const float WideRow = 11f;         // 윗줄(글자 줄) 높이
+        private const float DividerHeight = 21f;
+        private const float WideRow = 14f;         // 윗줄(글자 줄) 높이
         private const float WideBarGap = 3.5f;
         private const float WideBar = 4f;
         private const float LabelGap = 3.7f;       // 5h 라벨과 사용률 사이 공백(시안 실측)
@@ -311,26 +326,52 @@ namespace UsageBar
         private const float MediumPadding = 8f;
         private const float MediumLock = 12f;
         private const float MediumLockGap = 6f;
-        private const float MediumLabel = 14f;     // 라벨 칸 폭(고정)
         private const float MediumGap = 5f;
-        private const float MediumBarWidth = 30f;
         private const float MediumBar = 3.5f;
-        private const float MediumRow = 10f;
         private const float MediumRowGap = 3f;
-        private const float MediumBlock = 104f;    // 두 줄 묶음 폭(122 − 1 − 8 − 8 − 1)
         private const float NarrowPadding = 8f;
         private const float NarrowBarWidth = 4f;
         private const float NarrowBarGap = 2.5f;
-        private const float NarrowBar = 16f;
+        private const float NarrowBar = 20f;
         private const float NarrowTextGap = 6f;
 
         // 글자 크기(px). 굵기는 라벨·사용률 600, 남은 시간 500(11.1 FontSet 규칙으로 글꼴을 고른다).
-        private const float LabelSize = 9.5f;
-        private const float WidePercent = 11f;
-        private const float WideTime = 9.5f;
-        private const float MediumPercent = 10f;
-        private const float MediumTime = 9f;
-        private const float NarrowPercent = 11f;
+        private const float LabelSize = 12f;
+        private const float WidePercent = 14f;
+        private const float WideTime = 12f;
+        private const float NarrowPercent = 14f;
+
+        // 보통의 치수 두 벌(6.1): 키운 값과 낮은 작업표시줄(40px × 배율 미만)의 예전 값.
+        // 라벨 칸·막대 폭·두 줄 묶음 폭은 100% 기준 px, 묶음 폭 = 보통 폭 − 1 − 8 − 8 − 1.
+        private sealed class MediumMetrics
+        {
+            public readonly float Label;       // 라벨 글자 크기
+            public readonly float Percent;
+            public readonly float Time;
+            public readonly float Row;         // 줄 높이
+            public readonly float LabelColumn; // 라벨 칸 폭(고정)
+            public readonly float BarWidth;
+            public readonly float Block;       // 두 줄 묶음 폭
+
+            public MediumMetrics(float label, float percent, float time, float row, float labelColumn, float barWidth, float block)
+            {
+                Label = label;
+                Percent = percent;
+                Time = time;
+                Row = row;
+                LabelColumn = labelColumn;
+                BarWidth = barWidth;
+                Block = block;
+            }
+        }
+
+        private static readonly MediumMetrics MediumLarge = new MediumMetrics(12f, 12.5f, 11.5f, 12.5f, 17f, 36f, 128f);   // 146 − 18
+        private static readonly MediumMetrics MediumLow = new MediumMetrics(9.5f, 10f, 9f, 10f, 14f, 30f, 104f);         // 122 − 18
+
+        private static MediumMetrics MediumFor(bool lowTaskbar)
+        {
+            return lowTaskbar ? MediumLow : MediumLarge;
+        }
         private const float NotAvailableShrink = 0.5f;   // N/A는 사용률 글자보다 0.5px 작게(6.1, D2 결정)
 
         public static Bitmap Paint(BarForm form, BarModel model, BarTheme theme, double scale, int width, int height, bool hover)
@@ -359,10 +400,12 @@ namespace UsageBar
                         g.SmoothingMode = SmoothingMode.AntiAlias;
                         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                         g.TextRenderingHint = TextRenderingHint.AntiAlias;
-                        Rectangle pill = PillRect(form, model, scale, width, height);
+                        // 창 높이가 작업표시줄 높이다(7.2.2). 낮으면 보통을 예전 크기로 그린다(6.1).
+                        bool low = BarSizes.IsLowTaskbar(height, scale);
+                        Rectangle pill = PillRect(form, model, scale, width, height, low);
                         DrawPill(g, pill, model.Pill, theme, scale, hover);
                         if (form == BarForm.Wide) PaintWide(g, model, theme, scale, pill);
-                        else if (form == BarForm.Medium) PaintMedium(g, model, theme, scale, pill);
+                        else if (form == BarForm.Medium) PaintMedium(g, model, theme, scale, pill, MediumFor(low));
                         else PaintNarrow(g, model, theme, scale, pill);
                     }
                     using (Graphics g = Graphics.FromImage(bitmap))
@@ -388,8 +431,13 @@ namespace UsageBar
         }
 
         // 12.2·D2 확인용: 글자가 자기 칸을 넘는 폭(px, 배율 적용). 0 이하면 들어간다.
-        // 넓음은 열 폭(82·52), 보통은 라벨 칸 14와 두 줄 묶음 104, 좁음은 알약 안 여백 사이(43)를 칸으로 본다.
+        // 넓음은 열 폭(104·64), 보통은 라벨 칸과 두 줄 묶음(키운 값 17·128, 낮은 작업표시줄 14·104), 좁음은 알약 안 여백 사이(49)를 칸으로 본다.
         public static float HorizontalOverflow(BarForm form, BarModel model, double scale)
+        {
+            return HorizontalOverflow(form, model, scale, false);
+        }
+
+        public static float HorizontalOverflow(BarForm form, BarModel model, double scale, bool lowTaskbar)
         {
             if (form == BarForm.Hidden || model == null) return 0;
             float s = (float)scale;
@@ -399,19 +447,20 @@ namespace UsageBar
                 g.TextRenderingHint = TextRenderingHint.AntiAlias;
                 if (form == BarForm.Wide)
                 {
-                    using (var fonts = new TextFonts(WidePercent, WideTime, scale))
+                    using (var fonts = new TextFonts(LabelSize, WidePercent, WideTime, scale))
                     {
                         return Math.Max(WideNeed(g, model.Five, true, fonts, s) - FiveColumn * s, WideNeed(g, model.Seven, false, fonts, s) - SevenColumn * s);
                     }
                 }
                 if (form == BarForm.Medium)
                 {
-                    using (var fonts = new TextFonts(MediumPercent, MediumTime, scale))
+                    MediumMetrics m = MediumFor(lowTaskbar);
+                    using (var fonts = new TextFonts(m.Label, m.Percent, m.Time, scale))
                     {
-                        return Math.Max(MediumNeed(g, model.Five, true, fonts, s), MediumNeed(g, model.Seven, false, fonts, s));
+                        return Math.Max(MediumNeed(g, model.Five, true, fonts, m, s), MediumNeed(g, model.Seven, false, fonts, m, s));
                     }
                 }
-                using (var fonts = new TextFonts(NarrowPercent, NarrowPercent, scale))
+                using (var fonts = new TextFonts(LabelSize, NarrowPercent, NarrowPercent, scale))
                 {
                     float need = (NarrowBarWidth * 2 + NarrowBarGap + NarrowTextGap) * s + Measure(g, model.Five.PercentText, fonts.PercentFor(model.Five));
                     return need - (BarSizes.NarrowWidth - 2 * (Border + NarrowPadding)) * s;
@@ -426,15 +475,15 @@ namespace UsageBar
             float inner = BarSizes.PillHeight(taskbarHeight, scale) - 2 * Border * s;
             float content;
             if (form == BarForm.Wide) content = (WideRow + WideBarGap + WideBar) * s;
-            else if (form == BarForm.Medium) content = (MediumRow * 2 + MediumRowGap) * s;
+            else if (form == BarForm.Medium) content = (MediumFor(BarSizes.IsLowTaskbar(taskbarHeight, scale)).Row * 2 + MediumRowGap) * s;
             else if (form == BarForm.Narrow) content = NarrowBar * s;
             else return 0;
             return content - inner;
         }
 
-        private static Rectangle PillRect(BarForm form, BarModel model, double scale, int width, int height)
+        private static Rectangle PillRect(BarForm form, BarModel model, double scale, int width, int height, bool lowTaskbar)
         {
-            int w = BarSizes.Scaled(BarSizes.Width(form, model.Lock), scale);
+            int w = BarSizes.Scaled(BarSizes.Width(form, model.Lock, lowTaskbar), scale);
             int h = Math.Min(height, BarSizes.PillHeight(height, scale));
             return new Rectangle(width - w, (height - h) / 2, w, h);
         }
@@ -457,7 +506,7 @@ namespace UsageBar
             }
         }
 
-        // 넓음: [자물쇠 13 + 7] 5h 열 82 | 8 구분선 8 | 7d 열 52. 열은 윗줄 11 + 3.5 + 막대 4 = 18.5를 세로 가운데에.
+        // 넓음: [자물쇠 13 + 7] 5h 열 104 | 8 구분선 8 | 7d 열 64. 열은 윗줄 14 + 3.5 + 막대 4 = 21.5를 세로 가운데에.
         private static void PaintWide(Graphics g, BarModel model, BarTheme theme, double scale, Rectangle pill)
         {
             float s = (float)scale;
@@ -469,9 +518,9 @@ namespace UsageBar
                 x += (WideLock + WideLockGap) * s;
             }
             float top = centerY - (WideRow + WideBarGap + WideBar) * s / 2f;
-            using (var fonts = new TextFonts(WidePercent, WideTime, scale))
+            using (var fonts = new TextFonts(LabelSize, WidePercent, WideTime, scale))
             {
-                // 윗줄은 사용률 글자(11px)의 글자 칸을 줄 가운데에 두고, 라벨·남은 시간을 같은 기준선에 맞춘다(시안 align-items: baseline).
+                // 윗줄은 사용률 글자(14px)의 글자 칸을 줄 가운데에 두고, 라벨·남은 시간을 같은 기준선에 맞춘다(시안 align-items: baseline).
                 float baseline = top + (WideRow * s - Cell(fonts.Percent)) / 2f + Ascent(fonts.Percent);
                 WideColumn(g, model.Five, true, theme, fonts, x, FiveColumn * s, top, baseline, s);
                 float dividerX = x + (FiveColumn + ColumnGap) * s;
@@ -509,8 +558,8 @@ namespace UsageBar
             return label + MinGap * s + percent;
         }
 
-        // 보통: [자물쇠 12 + 6] 두 줄(줄 높이 10, 사이 3)을 세로 가운데에.
-        private static void PaintMedium(Graphics g, BarModel model, BarTheme theme, double scale, Rectangle pill)
+        // 보통: [자물쇠 12 + 6] 두 줄(줄 높이 12.5, 낮은 작업표시줄 10, 사이 3)을 세로 가운데에.
+        private static void PaintMedium(Graphics g, BarModel model, BarTheme theme, double scale, Rectangle pill, MediumMetrics m)
         {
             float s = (float)scale;
             float x = pill.X + (Border + MediumPadding) * s;
@@ -520,22 +569,23 @@ namespace UsageBar
                 DrawLock(g, theme.Limit.Accent, x, centerY, MediumLock * s);
                 x += (MediumLock + MediumLockGap) * s;
             }
-            float top = centerY - (MediumRow * 2 + MediumRowGap) * s / 2f;
-            using (var fonts = new TextFonts(MediumPercent, MediumTime, scale))
+            float top = centerY - (m.Row * 2 + MediumRowGap) * s / 2f;
+            using (var fonts = new TextFonts(m.Label, m.Percent, m.Time, scale))
             {
-                PaintMediumRow(g, model.Five, true, theme, fonts, x, top, s);
-                PaintMediumRow(g, model.Seven, false, theme, fonts, x, top + (MediumRow + MediumRowGap) * s, s);
+                PaintMediumRow(g, model.Five, true, theme, fonts, m, x, top, s);
+                PaintMediumRow(g, model.Seven, false, theme, fonts, m, x, top + (m.Row + MediumRowGap) * s, s);
             }
         }
 
-        // 한 줄: 라벨(칸 14) + 5 + 막대 30×3.5 + 5 + 사용률 + 5 + 남은 시간(5h 줄만). 줄 안에서 모두 세로 가운데(시안 align-items: center).
-        private static void PaintMediumRow(Graphics g, WindowView view, bool five, BarTheme theme, TextFonts fonts, float x, float top, float s)
+        // 한 줄: 라벨(칸 17) + 5 + 막대 36×3.5 + 5 + 사용률 + 5 + 남은 시간(5h 줄만). 낮은 작업표시줄은 칸 14·막대 30.
+        // 줄 안에서 모두 세로 가운데(시안 align-items: center).
+        private static void PaintMediumRow(Graphics g, WindowView view, bool five, BarTheme theme, TextFonts fonts, MediumMetrics m, float x, float top, float s)
         {
-            float rowHeight = MediumRow * s;
+            float rowHeight = m.Row * s;
             DrawCentered(g, view.Label, fonts.Label, theme.LabelColor(five, view.Level), x, top, rowHeight);
-            float barX = x + (MediumLabel + MediumGap) * s;
-            DrawHorizontalBar(g, view, five, theme, BarRect(barX, top + (MediumRow - MediumBar) * s / 2f, MediumBarWidth * s, MediumBar * s));
-            float percentX = barX + (MediumBarWidth + MediumGap) * s;
+            float barX = x + (m.LabelColumn + MediumGap) * s;
+            DrawHorizontalBar(g, view, five, theme, BarRect(barX, top + (m.Row - MediumBar) * s / 2f, m.BarWidth * s, MediumBar * s));
+            float percentX = barX + (m.BarWidth + MediumGap) * s;
             float percentWidth = DrawCentered(g, view.PercentText, fonts.PercentFor(view), theme.PercentColor(view.Level), percentX, top, rowHeight);
             if (five && view.Remaining != null)
             {
@@ -543,14 +593,14 @@ namespace UsageBar
             }
         }
 
-        private static float MediumNeed(Graphics g, WindowView view, bool five, TextFonts fonts, float s)
+        private static float MediumNeed(Graphics g, WindowView view, bool five, TextFonts fonts, MediumMetrics m, float s)
         {
-            float row = (MediumLabel + MediumGap + MediumBarWidth + MediumGap) * s + Measure(g, view.PercentText, fonts.PercentFor(view));
+            float row = (m.LabelColumn + MediumGap + m.BarWidth + MediumGap) * s + Measure(g, view.PercentText, fonts.PercentFor(view));
             if (five && view.Remaining != null) row += MediumGap * s + Measure(g, view.Remaining, fonts.Time);
-            return Math.Max(Measure(g, view.Label, fonts.Label) - MediumLabel * s, row - MediumBlock * s);
+            return Math.Max(Measure(g, view.Label, fonts.Label) - m.LabelColumn * s, row - m.Block * s);
         }
 
-        // 좁음: 세로 막대 두 개(4×16, 사이 2.5, 아래부터 채움, 라벨·강조 색 단색) + 6 + 5h 사용률.
+        // 좁음: 세로 막대 두 개(4×20, 사이 2.5, 아래부터 채움, 라벨·강조 색 단색) + 6 + 5h 사용률.
         private static void PaintNarrow(Graphics g, BarModel model, BarTheme theme, double scale, Rectangle pill)
         {
             float s = (float)scale;
@@ -558,7 +608,7 @@ namespace UsageBar
             float top = pill.Y + pill.Height / 2f - NarrowBar * s / 2f;
             DrawVerticalBar(g, model.Five, true, theme, BarRect(x, top, NarrowBarWidth * s, NarrowBar * s));
             DrawVerticalBar(g, model.Seven, false, theme, BarRect(x + (NarrowBarWidth + NarrowBarGap) * s, top, NarrowBarWidth * s, NarrowBar * s));
-            using (var fonts = new TextFonts(NarrowPercent, NarrowPercent, scale))
+            using (var fonts = new TextFonts(LabelSize, NarrowPercent, NarrowPercent, scale))
             {
                 float textX = x + (NarrowBarWidth * 2 + NarrowBarGap + NarrowTextGap) * s;
                 DrawCentered(g, model.Five.PercentText, fonts.PercentFor(model.Five), theme.PercentColor(model.Five.Level), textX, pill.Y, pill.Height);
@@ -785,11 +835,11 @@ namespace UsageBar
             public readonly Font NotAvailable;
             public readonly Font Time;
 
-            public TextFonts(float percentSize, float timeSize, double scale)
+            public TextFonts(float labelSize, float percentSize, float timeSize, double scale)
             {
                 FontSet set = FontSet.Current;
                 float s = (float)scale;
-                Label = set.Create(FontRole.Latin, LabelSize * s, 600);
+                Label = set.Create(FontRole.Latin, labelSize * s, 600);
                 Percent = set.Create(FontRole.Mono, percentSize * s, 600);
                 NotAvailable = set.Create(FontRole.Mono, (percentSize - NotAvailableShrink) * s, 600);
                 Time = set.Create(FontRole.Mono, timeSize * s, 500);

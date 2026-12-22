@@ -1147,11 +1147,11 @@ namespace UsageBar
 
         private void Layout()
         {
-            double scale = anchor.Scale;
+            // 패널은 모니터 배율 × 1.3으로 그리고, 작업표시줄과의 간격만 모니터 배율로 잰다(6장 앞 글자 크기 키움).
             taskbarAtBottom = PopupLayout.TaskbarAtBottom(anchor.Taskbar, anchor.Monitor);
-            geometry = PanelPainter.Arrange(content, scale);
+            geometry = PanelPainter.Arrange(content, PopupLayout.ZoomedScale(anchor.Scale));
             card = PopupLayout.Place(anchor.Anchor, anchor.Taskbar, anchor.Monitor, anchor.Work, geometry.Card.Width, geometry.Card.Height,
-                BarSizes.Scaled(PanelPainter.Gap, scale));
+                BarSizes.Scaled(PanelPainter.Gap, anchor.Scale));
         }
 
         // layout: 배치(글자 재기)부터 다시 한다. 배치도 그리기와 같은 예외 처리 안에서 한다: 실패하면 부르는 쪽이 닫고,

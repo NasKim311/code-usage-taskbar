@@ -96,9 +96,11 @@ namespace UsageBar
 
             // 빈 자리 폭이 맞는 가장 큰 형태(넓음 → 보통 → 좁음). 자물쇠가 있으면 늘어난 폭으로 고른다(7.2.2).
             // 자물쇠가 생기거나 없어지면 부르는 쪽(TaskbarHost.SetState)이 다시 계산하므로 여기서 다시 고르게 된다.
+            // 작업표시줄이 40px × 배율보다 낮으면 보통은 예전 폭(122)으로 고른다(6.1, 2026-12-22 글자 크기 키움).
+            bool low = BarSizes.IsLowTaskbar(taskbar.Height, scale);
             foreach (BarForm form in new[] { BarForm.Wide, BarForm.Medium, BarForm.Narrow })
             {
-                int width = BarSizes.Scaled(BarSizes.Width(form, input.Lock), scale);
+                int width = BarSizes.Scaled(BarSizes.Width(form, input.Lock, low), scale);
                 int need = width;
                 // 자물쇠로 폭이 한 번 바뀐 계산은 빈 자리가 흔들린 것이 아니므로 처음 계산처럼 여유를 보지 않는다(7.2.2).
                 if (input.Previous.HasValue && form > input.Previous.Value && !input.LockChanged) need += BarSizes.Scaled(ReturnSlack, scale);

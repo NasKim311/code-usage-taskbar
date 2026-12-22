@@ -347,7 +347,8 @@ namespace UsageBar.Tests
             {
                 foreach (bool light in new[] { false, true })
                 {
-                    foreach (double scale in new[] { 1.0, 1.25, 1.5, 1.75 })
+                    // 실제로 그리는 배율은 모니터 배율 × 1.3이다(6장 앞 글자 크기 키움).
+                    foreach (double scale in new[] { 1.0, 1.25, 1.5, 1.75, PopupLayout.ZoomedScale(1.0), PopupLayout.ZoomedScale(1.25), PopupLayout.ZoomedScale(1.5), PopupLayout.ZoomedScale(1.75) })
                     {
                         Size card = TooltipPainter.Measure(content, scale);
                         Padding margin = PopupPainter.ShadowMargin(PopupStyle.Tooltip(light), scale);

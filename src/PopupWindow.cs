@@ -57,6 +57,15 @@ namespace UsageBar
     // 작업표시줄에서 gap만큼 띄운 뒤 작업 영역 안으로 당긴다. 모든 값은 화면 좌표 px다.
     public static class PopupLayout
     {
+        // 2026-12-22 글자 크기 키움(6장 앞): 툴팁·메뉴·패널은 각 절의 치수를 모니터 배율 × 1.3으로 그린다.
+        // 작업표시줄과의 간격(gap)은 곱하지 않는다(부르는 쪽이 모니터 배율로 잰다).
+        public const double Zoom = 1.3;
+
+        public static double ZoomedScale(double monitorScale)
+        {
+            return monitorScale * Zoom;
+        }
+
         public static PxRect Place(PxRect anchor, PxRect taskbar, PxRect monitor, PxRect work, int width, int height, int gap)
         {
             bool taskbarAtBottom = TaskbarAtBottom(taskbar, monitor);

@@ -55,6 +55,34 @@ namespace UsageBar.Tests
         }
 
         [Test]
+        public static void PopupsZoomTheMonitorScale()   // 6장 앞 글자 크기 키움(2026-12-22): 툴팁·메뉴·패널은 모니터 배율 × 1.3
+        {
+            Assert.Equal(1.3, PopupLayout.Zoom, "zoom");
+            Assert.Equal(1.3, PopupLayout.ZoomedScale(1.0), "100%");
+            Assert.True(Math.Abs(PopupLayout.ZoomedScale(1.25) - 1.625) < 1e-9, "125% -> 1.625");
+            Assert.True(Math.Abs(PopupLayout.ZoomedScale(1.5) - 1.95) < 1e-9, "150% -> 1.95");
+            // 카드도 1.3배로 커진다(툴팁 폭 206 → 약 268).
+            Size baseCard = TooltipPainter.Measure(SampleTip(), 1.0);
+            Size zoomed = TooltipPainter.Measure(SampleTip(), PopupLayout.ZoomedScale(1.0));
+            Assert.True(Math.Abs(zoomed.Width - baseCard.Width * 1.3) <= 3, "tooltip width x 1.3: " + baseCard.Width + " -> " + zoomed.Width);
+            Assert.True(Math.Abs(zoomed.Height - baseCard.Height * 1.3) <= 3, "tooltip height x 1.3: " + baseCard.Height + " -> " + zoomed.Height);
+        }
+
+        private static TooltipContent SampleTip()
+        {
+            var content = new TooltipContent();
+            var row = new TipRow();
+            row.Kind = TipRowKind.Limit;
+            row.FiveHour = true;
+            row.Level = BarLevel.Normal;
+            row.Label = "5시간 한도";
+            row.Value = "68% (1h20m)";
+            content.Rows.Add(row);
+            content.Footer.Add("마지막 갱신: 3분 전");
+            return content;
+        }
+
+        [Test]
         public static void ShadowRectWrapsTheCard()   // 그림자 창 = 카드 + ShadowMargin, 카드 창 = 카드 사각형
         {
             var card = new PxRect(1000, 500, 1404, 820);

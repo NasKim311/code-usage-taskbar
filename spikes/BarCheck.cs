@@ -61,7 +61,9 @@ namespace UsageBarSpikes
                 {
                     placement.Form = forced == "M" ? BarForm.Medium : forced == "N" ? BarForm.Narrow : BarForm.Wide;
                     int right = scan.BaselineX.Value - BarSizes.Scaled(BarPlacement.Margin, scale);
-                    placement.Window = new PxRect(right - BarSizes.Scaled(BarSizes.Width(placement.Form, model.Lock), scale), rect.Top, right, rect.Bottom);
+                    // 낮은 작업표시줄이면 보통은 예전 폭(6.1). 그림(BarPainter)과 같은 판정을 쓴다.
+                    bool low = BarSizes.IsLowTaskbar(rect.Height, scale);
+                    placement.Window = new PxRect(right - BarSizes.Scaled(BarSizes.Width(placement.Form, model.Lock, low), scale), rect.Top, right, rect.Bottom);
                 }
                 log.WriteLine("taskbar primary=" + primary + " rect=" + rect + " scale=" + scale.ToString("0.00", CultureInfo.InvariantCulture)
                     + " attached=" + bar.Attached + " source=" + scan.Source + " baseline=" + scan.BaselineX + " obstacles=" + scan.Obstacles.Count

@@ -446,7 +446,7 @@ namespace UsageBar
             Native.MonitorAt(cursor, out monitor, out monitorScale);
             rows = menuRows;
             light = lightTheme;
-            scale = monitorScale;
+            scale = PopupLayout.ZoomedScale(monitorScale);   // 메뉴는 모니터 배율 × 1.3(6장 앞 글자 크기 키움)
             state = new MenuState(rows);
             geometry = MenuPainter.Arrange(rows, scale);
             card = MenuLayout.Place(cursor.X, cursor.Y, monitor, geometry.Card.Width, geometry.Card.Height);

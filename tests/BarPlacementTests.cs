@@ -6,11 +6,13 @@ namespace UsageBar.Tests
         private static readonly PxRect Taskbar = new PxRect(0, 1032, 1920, 1080);
         private const int Baseline = 1650;
         private const int Right = Baseline - 6;   // 창 오른쪽 끝(여백 6)
-        private const int Wide = 171;             // 6.1 폭(자물쇠 없음)
-        private const int Medium = 122;
-        private const int Narrow = 61;
-        private const int WideLocked = 191;       // 자물쇠가 있을 때(6.1)
-        private const int MediumLocked = 140;
+        private const int Wide = 205;             // 6.1 폭(자물쇠 없음, 2026-12-22 글자 크기 키움)
+        private const int Medium = 146;
+        private const int MediumLow = 122;        // 작업표시줄이 40px보다 낮을 때의 보통(6.1)
+        private const int Narrow = 67;
+        private const int WideLocked = 225;       // 자물쇠가 있을 때(6.1)
+        private const int MediumLocked = 164;
+        private const int MediumLowLocked = 140;
 
         private static PxRect Button(int left, int right)
         {
@@ -64,9 +66,9 @@ namespace UsageBar.Tests
         [Test]
         public static void LeftAlignedAppsNearTheTray()
         {
-            Placement p = BarPlacement.Compute(Input(Button(0, 48), Button(48, 1500)));
-            Assert.Equal(1644 - 1506, p.FreeWidth, "free width between the last app button and the tray");
-            Assert.Equal(BarForm.Medium, p.Form, "138px fits medium (122) but not wide (171)");
+            Placement p = BarPlacement.Compute(Input(Button(0, 48), Button(48, 1478)));
+            Assert.Equal(1644 - 1484, p.FreeWidth, "free width between the last app button and the tray");
+            Assert.Equal(BarForm.Medium, p.Form, "160px fits medium (146) but not wide (205)");
         }
 
         [Test]
@@ -94,7 +96,7 @@ namespace UsageBar.Tests
         }
 
         [Test]
-        public static void LockWidensTheForm()   // 6.1, 7.2.2: 자물쇠가 있으면 넓음 191px, 보통 140px, 좁음은 61px 그대로
+        public static void LockWidensTheForm()   // 6.1, 7.2.2: 자물쇠가 있으면 넓음 225px, 보통 164px, 좁음은 67px 그대로
         {
             Placement wide = LockedFor(WideLocked, null, true);
             Assert.Equal(BarForm.Wide, wide.Form, "locked wide exactly");
@@ -111,20 +113,20 @@ namespace UsageBar.Tests
             PlacementInput dpi = Input(Button(0, 1000));
             dpi.Scale = 1.5;
             dpi.Lock = true;
-            Assert.Equal(287, BarPlacement.Compute(dpi).Window.Width, "locked wide at 150%: 191 x 1.5 = 286.5 -> 287");
+            Assert.Equal(338, BarPlacement.Compute(dpi).Window.Width, "locked wide at 150%: 225 x 1.5 = 337.5 -> 338");
         }
 
         [Test]
         public static void LockChangeChoosesAgain()   // 7.2.2: 자물쇠가 생기거나 없어지면 폭이 바뀌므로 다시 배치한다
         {
-            // 넓음(171)으로 있다가 자물쇠가 생기면 빈 자리 180에는 넓음(191)이 들어가지 않아 보통이 된다.
-            Assert.Equal(BarForm.Medium, LockedFor(180, BarForm.Wide, true, true).Form, "lock appears, wide no longer fits");
-            // 191이 들어가면 넓음 그대로 폭만 늘어난다(작은 단계로 갈 때는 여유를 보지 않는다).
+            // 넓음(205)으로 있다가 자물쇠가 생기면 빈 자리 215에는 넓음(225)이 들어가지 않아 보통이 된다.
+            Assert.Equal(BarForm.Medium, LockedFor(215, BarForm.Wide, true, true).Form, "lock appears, wide no longer fits");
+            // 225가 들어가면 넓음 그대로 폭만 늘어난다(작은 단계로 갈 때는 여유를 보지 않는다).
             Placement stays = LockedFor(WideLocked, BarForm.Wide, true, true);
             Assert.Equal(BarForm.Wide, stays.Form, "lock appears, wide still fits");
             Assert.Equal(WideLocked, stays.Window.Width, "wide grows by the lock");
-            // 자물쇠가 없어진 그 계산은 여유를 보지 않는다: 같은 빈 자리(180)에서 넓음으로 바로 돌아간다(2026-12-20 결정).
-            Assert.Equal(BarForm.Wide, LockedFor(180, BarForm.Medium, false, true).Form, "lock gone, back to wide without slack");
+            // 자물쇠가 없어진 그 계산은 여유를 보지 않는다: 같은 빈 자리(215)에서 넓음으로 바로 돌아간다(2026-12-20 결정).
+            Assert.Equal(BarForm.Wide, LockedFor(215, BarForm.Medium, false, true).Form, "lock gone, back to wide without slack");
             Assert.Equal(BarForm.Medium, LockedFor(Wide - 1, BarForm.Medium, false, true).Form, "lock gone, wide still does not fit");
             // 자물쇠가 그대로인 다음 계산부터는 다시 12px 여유가 필요하다(깜빡임 방지).
             Assert.Equal(BarForm.Medium, LockedFor(Wide + 11, BarForm.Medium, false).Form, "no lock change, 11px slack is not enough");
@@ -149,6 +151,40 @@ namespace UsageBar.Tests
             Assert.Equal(BarForm.Narrow, BarPlacement.Compute(narrow).Form, "30px fits narrow");
             narrow.Taskbar = new PxRect(0, 1051, 1920, 1080);   // 29px
             Assert.Equal(BarForm.Hidden, BarPlacement.Compute(narrow).Form, "29px hides every form");
+        }
+
+        [Test]
+        public static void LowTaskbarUsesTheSmallMedium()   // 6.1, 7.2.2: 작업표시줄이 40px × 배율보다 낮으면 보통은 예전 폭 122(자물쇠 140)
+        {
+            foreach (int height in new[] { 30, 39 })
+            {
+                PlacementInput low = WithFree(MediumLow, null);
+                low.Taskbar = new PxRect(0, 1080 - height, 1920, 1080);
+                Placement p = BarPlacement.Compute(low);
+                Assert.Equal(BarForm.Medium, p.Form, height + "px: small medium fits 122");
+                Assert.Equal(MediumLow, p.Window.Width, height + "px: small medium width");
+                PlacementInput shortBy1 = WithFree(MediumLow - 1, null);
+                shortBy1.Taskbar = low.Taskbar;
+                Assert.Equal(BarForm.Narrow, BarPlacement.Compute(shortBy1).Form, height + "px: 1px short of the small medium");
+                low.Lock = true;
+                Assert.Equal(BarForm.Narrow, BarPlacement.Compute(low).Form, height + "px: locked small medium needs 140");
+                PlacementInput locked = WithFree(MediumLowLocked, null);
+                locked.Taskbar = low.Taskbar;
+                locked.Lock = true;
+                Assert.Equal(MediumLowLocked, BarPlacement.Compute(locked).Window.Width, height + "px: locked small medium width");
+            }
+            PlacementInput full = WithFree(MediumLow, null);
+            full.Taskbar = new PxRect(0, 1040, 1920, 1080);   // 40px: 키운 보통(146)이 필요하다
+            Assert.Equal(BarForm.Narrow, BarPlacement.Compute(full).Form, "40px: 122 is not enough for medium");
+            Assert.Equal(BarForm.Medium, FormFor(Medium, null), "48px: medium 146");
+
+            // WithFree는 100% 여백(6)으로 장애물을 둔다. 150%에서는 여백이 9라 빈 자리가 6px 줄어 그만큼 더한다.
+            PlacementInput dpi = WithFree(BarSizes.Scaled(MediumLow, 1.5) + 6, null);
+            dpi.Scale = 1.5;
+            dpi.Taskbar = new PxRect(0, 1080 - 59, 1920, 1080);   // 59 < 40 × 1.5
+            Assert.Equal(BarForm.Medium, BarPlacement.Compute(dpi).Form, "150%, 59px: small medium");
+            dpi.Taskbar = new PxRect(0, 1080 - 60, 1920, 1080);
+            Assert.Equal(BarForm.Narrow, BarPlacement.Compute(dpi).Form, "150%, 60px: large medium needed");
         }
 
         [Test]
@@ -234,7 +270,7 @@ namespace UsageBar.Tests
         [Test]
         public static void Dpi150ScalesEverything()   // 12.1: DPI 150%
         {
-            int wide150 = BarSizes.Scaled(Wide, 1.5);   // 256.5 → 257
+            int wide150 = BarSizes.Scaled(Wide, 1.5);   // 307.5 → 308
             var input = new PlacementInput();
             input.Taskbar = new PxRect(0, 2088, 2880, 2160);   // 72px
             input.Scale = 1.5;
@@ -243,7 +279,7 @@ namespace UsageBar.Tests
             Placement p = BarPlacement.Compute(input);
             Assert.Equal(BarForm.Wide, p.Form, "wide");
             Assert.Equal(2475 - 9, p.Window.Right, "margin 9");
-            Assert.Equal(257, p.Window.Width, "width 171 x 1.5 = 256.5 -> 257");
+            Assert.Equal(308, p.Window.Width, "width 205 x 1.5 = 307.5 -> 308");
             Assert.Equal(2466 - 2009, p.FreeWidth, "free width");
             input.Obstacles[0] = new PxRect(0, 2088, 2466 - 9 - wide150, 2160);
             Assert.Equal(BarForm.Wide, BarPlacement.Compute(input).Form, "wide exactly at 150%");

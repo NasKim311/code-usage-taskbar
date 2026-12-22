@@ -336,11 +336,12 @@ namespace UsageBar
                     Hide();
                     return;
                 }
-                double scale = target.Scale;
+                // 툴팁은 모니터 배율 × 1.3으로 그리고, 작업표시줄과의 간격만 모니터 배율로 잰다(6장 앞 글자 크기 키움).
+                double scale = PopupLayout.ZoomedScale(target.Scale);
                 Size card = TooltipPainter.Measure(target.Content, scale);
                 Padding margin = PopupPainter.ShadowMargin(PopupStyle.Tooltip(target.Theme.IsLight), scale);
                 PxRect place = PopupLayout.Place(target.Anchor, target.Taskbar, target.Monitor, target.Work, card.Width, card.Height,
-                    BarSizes.Scaled(TooltipPainter.Gap, scale));
+                    BarSizes.Scaled(TooltipPainter.Gap, target.Scale));
                 var rect = new PxRect(place.Left - margin.Left, place.Top - margin.Top, place.Right + margin.Right, place.Bottom + margin.Bottom);
                 string key = target.Content.Key + "|" + (target.Theme.IsLight ? "light" : "dark") + "|" + scale.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
                 TooltipContent content = target.Content;
