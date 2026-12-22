@@ -1,12 +1,12 @@
-# UsageBar for Claude Code
+# UsageBar
 
 English | [한국어](README.md)
 
-A small program that keeps your Claude Code subscription usage (5-hour and 7-day limit usage) on the Windows taskbar.
+A small unofficial program that keeps your Claude Code subscription usage (5-hour and 7-day limit usage) on the Windows taskbar.
 
 ![UsageBar on the taskbar (left: dark taskbar, right: light taskbar)](docs/images/preview.png)
 
-> **This is an unofficial program.** It is a personal project, not affiliated with, made by, or endorsed by Anthropic. "Claude" and "Claude Code" are trademarks of Anthropic.
+> **This is an unofficial program.** It is a personal project, not affiliated with, made by, or endorsed by Anthropic. "Claude" and "Claude Code" are trademarks of Anthropic; this project uses the names only to describe what it works with.
 
 ## Contents
 
@@ -275,6 +275,7 @@ Add the line below inside `env` (adjust the path to your installation). If `env`
 ## Known limitations
 
 - A `statusLine` in project settings (`.claude/settings.json`, `.claude/settings.local.json`) or managed settings takes priority over user settings. While you work in such a project, usage does not update.
+- UsageBar relies on the `rate_limits` value that Claude Code passes to the statusline. If Claude Code changes this value or stops passing it, usage may not be shown.
 - claude.ai web and app usage counts toward the same limits, but shows up only when Claude Code gets its next response.
 - The official documentation does not say whether the statusline runs in IDE extensions or the desktop app. This README assumes Claude Code in a terminal.
 - Switching accounts with `/login` in the same settings folder can leave the previous account's values or mix them. Press **Reset display** after switching.

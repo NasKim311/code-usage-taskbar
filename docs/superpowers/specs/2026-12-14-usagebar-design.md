@@ -1,4 +1,4 @@
-# UsageBar for Claude Code — 설계서
+# UsageBar — 설계서
 
 - 작성일: 2026-12-14
 - 상태: 시작 전 검토 결정 반영 완료. 16장 미정 사항은 11번(겹침 창 자동 숨김, 그런 사용자가 생기면 정함)만 남음(2026-12-21). v0.1.0 배포(2026-12-22), 글자 크기 키움 v0.1.1(2026-12-22), 프로그램 폴더 열기 v0.1.2(2026-12-22)
@@ -25,6 +25,7 @@
 - R1 검토 결정: 2026-12-21 — Windows 설정 이름을 Windows 11 한국어 문구 "모든 디스플레이에 내 작업 표시줄 표시"로(7.4, 12.2), README 상표 문장 유지(2장 5), exe 이름이 `UsageBar.exe`가 아니면 연결 거부(5.1 표, R3에서 구현), README 지적 1~9는 README 문구로 반영. 추천안대로(Nas 결정)
 - R3 검토 결정: 2026-12-21 — exe 경로·이름 거부 안내에 종료 단계와 자동 실행 다시 켜기 추가(5.1), 12.1에 AppInfo 줄. 모두 추천안대로(Nas 결정)
 - R5 검토 결정: 2026-12-22 — 상태 줄을 16장 11번이 남은 것으로 고침, v0.1.0 배포 기록. 추천안대로(Nas 결정)
+- 제품 이름 결정: 2026-12-22 — Anthropic 공식 문서(Claude Code Legal and compliance의 이름·로고 문장, Consumer Terms "Use of our brand", Trademark Guidelines) 확인 결과 제품 이름에 "Claude Code"를 넣는 것은 허가 없이 할 수 있는 사용으로 읽히지 않아, 제품 이름을 "UsageBar"로 줄이고 "Claude Code"는 설명 문장에서만 쓴다(1장 이름, 2장 5). README 고지에 설명 목적 문장, 알려진 한계에 `rate_limits` 의존 문장 추가. Nas 결정
 - 프로그램 폴더 열기 결정: 2026-12-22 — 업데이트 때 exe 폴더를 찾기 번거롭다는 Nas 의견으로 메뉴에 "프로그램 폴더 열기" 추가(6.5). 위치(데이터 폴더 열기 아래)와 exe 선택, exe가 없으면 실패 안내. 12.2 수동 확인 목록에는 넣지 않음. 추천안대로(Nas 결정)
 - 글자 크기 키움 결정: 2026-12-22 — 글자가 작아 잘 안 보인다는 Nas 의견으로 예시 화면 3안 중 B안: 미니 창 글자·폭 키움(6.1, 7.2.2), 툴팁·메뉴·패널 1.3배(6장 앞 "글자 크기 키움"), 작업표시줄이 40px보다 낮으면 보통만 예전 크기
 - 글자 크기 키움 검토 결정: 2026-12-22 — 넓음이 125% 37px·175% 52px에서 계산상 0.375·0.125px 큰 것은 기록하고 둠, 175% 모니터의 팝업 테두리는 2px(6장 앞 글자 크기 키움), 6.4·6.5에 × 1.3, 12장 숫자. 추천안대로(Nas 결정)
@@ -60,7 +61,7 @@ GitHub로 공개 배포하며, PowerShell이 차단된 사내망에서도 빌드
 | UI 언어 | OS 표시 언어가 한국어면 한국어, 그 외 영어. 단, 작업표시줄 미니 창의 글자(`5h`, `7d`, `m`·`h`·`d`, `N/A`)는 한/영 공통 |
 | 배포 | GitHub 공개 배포 (MIT 라이선스) |
 | 기술 | C# 5 + Windows 기본 내장 .NET Framework 4.8 `csc.exe` (SDK·PowerShell 불필요). React 기반과 비교 후 유지 확정(2026-12-14, 14장) |
-| 이름 | UsageBar for Claude Code (`UsageBar.exe`) |
+| 이름 | UsageBar (`UsageBar.exe`). 제품 이름에는 Claude·Anthropic 이름을 넣지 않는다(2장 5, 2026-12-22) |
 | 지원 OS | Windows 10 22H2, Windows 11 22H2 이상, 64비트(x64). 쓰는 API만 보면 Windows 10 1703부터 되지만 테스트할 수 있는 버전까지만 지원한다 |
 
 ### 범위 밖 (v1)
@@ -78,6 +79,7 @@ GitHub로 공개 배포하며, PowerShell이 차단된 사내망에서도 빌드
 ### 알려진 한계 (README에 안내)
 
 - 프로젝트 설정(`.claude/settings.json`, `.claude/settings.local.json`)이나 관리 설정에 `statusLine`이 있으면 사용자 설정보다 우선한다(공식 문서의 설정 우선순위). 그 프로젝트에서 작업하는 동안은 사용량이 갱신되지 않는다.
+- UsageBar는 Claude Code가 statusline에 넘기는 `rate_limits`에 기댄다. Claude Code가 이 값을 바꾸거나 넘기지 않으면 사용량이 표시되지 않을 수 있다(4.1, 2026-12-22 결정).
 - claude.ai 웹·앱 사용량도 같은 한도에 포함되지만, Claude Code가 다음 응답을 받을 때 반영된다.
 - IDE 확장·데스크톱 앱에서 statusline이 실행되는지는 공식 문서에 없다. 터미널 CLI 기준으로 안내한다.
 - 같은 설정 폴더에서 `/login`으로 계정을 바꾸면 이전 계정 값이 남아 새 계정 값이 반영되지 않거나 섞일 수 있다(4.2). 계정을 바꾼 뒤 우클릭 메뉴의 "표시 초기화"를 누른다.
@@ -90,7 +92,7 @@ GitHub로 공개 배포하며, PowerShell이 차단된 사내망에서도 빌드
 2. **네트워크 통신 없음**: 프로그램은 어떤 외부 통신도 하지 않는다. (사내망 보안 심사 용이)
 3. **최소 저장**: statusline 입력 중 `rate_limits`의 5시간·7일 값과 갱신 시각만 저장한다. 경로·세션명·비용 등은 저장하지 않는다. error.log에도 입력 원문을 남기지 않는다(예외는 종류와 발생 위치만 기록, 4.3).
 4. **사용자 설정 보호**: `settings.json`이 있으면 수정 전 반드시 백업(`%LOCALAPPDATA%\UsageBar\backups`. 처음 연결하기 전의 원본 1개는 영구 보관, 그 뒤 백업은 최근 10개)하고, 해제 시 원래 값으로 되돌린다.
-5. **상표**: "for Claude Code" 형태의 설명적 사용만 하고, Anthropic 로고·아이콘은 쓰지 않는다.
+5. **상표**: 제품 이름은 "UsageBar"이고, 제품·기능 이름, exe 속성, 창·대화상자 제목, Release 제목에 "Claude"·"Claude Code"·"Anthropic"을 넣지 않는다. "Claude Code"는 무엇과 함께 쓰는 도구인지 설명하는 문장 안에서 평범한 글자로만 쓴다(예: "Claude Code 구독 사용량을 작업표시줄에 보여 주는 비공식 프로그램"). ®·™ 기호를 붙이지 않고, Anthropic 로고·아이콘이나 닮은 모양은 쓰지 않는다. 기능을 늘려도 statusline 입력 외의 경로(서버 호출, 토큰 파일, claude.ai)는 쓰지 않는다(2장 1·2). 근거: Claude Code Legal and compliance("you can't use the Claude Code or Anthropic names or logos as part of your own product, feature, or company name"), Consumer Terms "Use of our brand", Trademark Guidelines(2026-12-22 확인, 처음의 "for Claude Code" 형태 결정을 바꿈).
    README에 "Anthropic과 무관한 비공식 프로그램" 고지를 넣는다. 고지에는 "Claude"와 "Claude Code"는 Anthropic의 상표라는 문장과, 이름은 설명 목적으로만 쓴다는 문장을 함께 둔다(R1 검토 결정, 2026-12-21).
 
 ## 3. 전체 구조

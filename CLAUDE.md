@@ -1,4 +1,4 @@
-# UsageBar for Claude Code
+# UsageBar
 
 Claude Code 구독 사용량(5시간 / 7일 한도 사용률)을 Windows 작업표시줄에 상시 표시하는 경량 프로그램.
 설계서: `docs/superpowers/specs/2026-12-14-usagebar-design.md`

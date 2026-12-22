@@ -1,4 +1,4 @@
-UsageBar for Claude Code: Claude Code 구독 사용량(5시간·7일 한도 사용률)을 Windows 작업표시줄에 표시하는 프로그램입니다.
+UsageBar: Claude Code 구독 사용량(5시간·7일 한도 사용률)을 Windows 작업표시줄에 표시하는 비공식 프로그램입니다.
 
 > **비공식 프로그램입니다.** Anthropic과 관계없는 개인 프로젝트이며, Anthropic이 만들거나 보증하지 않습니다. "Claude"와 "Claude Code"는 Anthropic의 상표이며, 이 프로젝트는 이름을 설명 목적으로만 씁니다.
 
@@ -9,7 +9,7 @@ UsageBar for Claude Code: Claude Code 구독 사용량(5시간·7일 한도 사�
 
 ---
 
-UsageBar for Claude Code shows Claude Code subscription usage (5-hour and 7-day limit usage) on the Windows taskbar.
+UsageBar is an unofficial program that shows Claude Code subscription usage (5-hour and 7-day limit usage) on the Windows taskbar.
 
 > **This is an unofficial program.** It is a personal project, not affiliated with, made by, or endorsed by Anthropic. "Claude" and "Claude Code" are trademarks of Anthropic; this project uses the names only to describe what it works with.
 

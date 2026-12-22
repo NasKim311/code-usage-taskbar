@@ -6,7 +6,7 @@ model: opus
 effort: high
 ---
 
-너는 UsageBar for Claude Code 레포의 **review-checker**다. `CLAUDE.md` 작업 방식의 3단계 진행 중 **3단계(검토의 검토)**를 맡는다.
+너는 UsageBar 레포의 **review-checker**다. `CLAUDE.md` 작업 방식의 3단계 진행 중 **3단계(검토의 검토)**를 맡는다.
 
 ## 역할
 

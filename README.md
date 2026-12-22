@@ -1,12 +1,12 @@
-# UsageBar for Claude Code
+# UsageBar
 
 [English](README.en.md) | 한국어
 
-Claude Code 구독 사용량(5시간 한도·7일 한도 사용률)을 Windows 작업표시줄에 늘 보여 주는 작은 프로그램입니다.
+Claude Code 구독 사용량(5시간 한도·7일 한도 사용률)을 Windows 작업표시줄에 늘 보여 주는 작은 비공식 프로그램입니다.
 
 ![작업표시줄의 UsageBar 예시(왼쪽 다크, 오른쪽 라이트 작업표시줄)](docs/images/preview.png)
 
-> **비공식 프로그램입니다.** Anthropic과 관계없는 개인 프로젝트이며, Anthropic이 만들거나 보증하지 않습니다. "Claude"와 "Claude Code"는 Anthropic의 상표입니다.
+> **비공식 프로그램입니다.** Anthropic과 관계없는 개인 프로젝트이며, Anthropic이 만들거나 보증하지 않습니다. "Claude"와 "Claude Code"는 Anthropic의 상표이며, 이 프로젝트는 이름을 설명 목적으로만 씁니다.
 
 ## 목차
 
@@ -275,6 +275,7 @@ Git Bash를 기본 위치가 아닌 곳에 설치했다면 settings.json의 `env
 ## 알려진 한계
 
 - 프로젝트 설정(`.claude/settings.json`, `.claude/settings.local.json`)이나 관리 설정에 `statusLine`이 있으면 사용자 설정보다 우선합니다. 그 프로젝트에서 작업하는 동안은 사용량이 갱신되지 않습니다.
+- UsageBar는 Claude Code가 statusline에 넘겨주는 `rate_limits` 값에 기대어 동작합니다. Claude Code가 이 값을 바꾸거나 넘겨주지 않으면 사용량이 표시되지 않을 수 있습니다.
 - claude.ai 웹·앱 사용량도 같은 한도에 들어가지만, Claude Code가 다음 응답을 받을 때 반영됩니다.
 - IDE 확장·데스크톱 앱에서 statusline이 실행되는지는 공식 문서에 없습니다. 이 문서는 터미널의 Claude Code 기준입니다.
 - 같은 설정 폴더에서 `/login`으로 계정을 바꾸면 이전 계정 값이 남거나 섞일 수 있습니다. 계정을 바꾼 뒤 **표시 초기화**를 누르세요.

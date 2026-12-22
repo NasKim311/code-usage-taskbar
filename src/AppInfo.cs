@@ -1,9 +1,9 @@
 using System.Reflection;
 
 // exe 속성(자세히 탭)에 보이는 값. 버전은 아래 AppInfo.Version 한 곳에서 가져온다(11.2).
-[assembly: AssemblyTitle("UsageBar for Claude Code")]
-[assembly: AssemblyProduct("UsageBar for Claude Code")]
-[assembly: AssemblyDescription("UsageBar for Claude Code")]
+[assembly: AssemblyTitle("UsageBar")]
+[assembly: AssemblyProduct("UsageBar")]
+[assembly: AssemblyDescription("UsageBar")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 NasKim311")]
 [assembly: AssemblyVersion(UsageBar.AppInfo.Version + ".0")]
 [assembly: AssemblyFileVersion(UsageBar.AppInfo.Version + ".0")]

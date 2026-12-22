@@ -206,7 +206,7 @@ namespace UsageBar
             MenuAbout = "정보",
             MenuExit = "종료",
 
-            AppTitle = "UsageBar for Claude Code",
+            AppTitle = "UsageBar",   // 제품 이름에 Claude·Anthropic 이름을 넣지 않는다(2장 5)
             ButtonConnect = "연결",
             ButtonDisconnect = "연결 해제",
             ButtonReconnect = "다시 연결",
@@ -331,7 +331,7 @@ namespace UsageBar
             MenuAbout = "About",
             MenuExit = "Exit",
 
-            AppTitle = "UsageBar for Claude Code",
+            AppTitle = "UsageBar",   // 제품 이름에 Claude·Anthropic 이름을 넣지 않는다(2장 5)
             ButtonConnect = "Connect",
             ButtonDisconnect = "Disconnect",
             ButtonReconnect = "Reconnect",
