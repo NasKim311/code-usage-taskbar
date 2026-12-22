@@ -143,6 +143,38 @@ namespace UsageBar.Tests
             Assert.True(SettingsFlow.IsWarning(FlowProblem.SaveFailed), "warning");
         }
 
+        // 전체 검토 E1: 시작 도중 두 번째 실행(메뉴 요청)이 먼저 와도 첫 실행 안내를 버리지 않는다. 먼저 띄우는 쪽이 가져가고 한 번만 뜬다.
+        [Test]
+        public static void FirstRunIsShownOnceByWhicheverComesFirst()
+        {
+            var idle = new FirstRunGate();
+            Assert.Equal(MenuRequestAction.Menu, idle.MenuRequest(false), "not first run: a menu request opens the menu");
+            Assert.Equal(MenuRequestAction.BringToFront, idle.MenuRequest(true), "not first run: a dialog is brought to front");
+            Assert.False(idle.Scheduled(false), "not first run: nothing scheduled");
+
+            // 시작 도중 두 번째 실행 알림이 예약보다 먼저 처리됨(E1)
+            var second = new FirstRunGate();
+            second.Arm();
+            Assert.Equal(MenuRequestAction.FirstRun, second.MenuRequest(false), "second launch first: first-run prompt instead of the menu");
+            Assert.False(second.Scheduled(true), "the scheduled prompt then does nothing (prompt is open)");
+            Assert.False(second.Scheduled(false), "nor after it closes");
+            Assert.Equal(MenuRequestAction.Menu, second.MenuRequest(false), "later requests open the menu");
+
+            // 예약이 먼저: 안내가 떠 있는 동안 온 요청은 앞으로 가져오기만
+            var scheduled = new FirstRunGate();
+            scheduled.Arm();
+            Assert.True(scheduled.Scheduled(false), "scheduled prompt shows");
+            Assert.Equal(MenuRequestAction.BringToFront, scheduled.MenuRequest(true), "request while the prompt is open");
+            Assert.Equal(MenuRequestAction.Menu, scheduled.MenuRequest(false), "after it closes: the menu");
+
+            // 대화상자가 떠 있는 동안에는 안내를 가져가지 않는다(가져가면 FirstRunAsync가 busy로 끝나 안내가 사라진다)
+            var blocked = new FirstRunGate();
+            blocked.Arm();
+            Assert.Equal(MenuRequestAction.BringToFront, blocked.MenuRequest(true), "busy: not taken by a menu request");
+            Assert.False(blocked.Scheduled(true), "busy: not taken by the scheduled prompt");
+            Assert.Equal(MenuRequestAction.FirstRun, blocked.MenuRequest(false), "the next request after the dialog closes shows it");
+        }
+
         [Test]
         public static void FirstRunAsksOnlyForANewConfigWithoutConnection()   // 6.6
         {

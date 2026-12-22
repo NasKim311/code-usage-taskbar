@@ -68,6 +68,44 @@ namespace UsageBar
         }
     }
 
+    public enum MenuRequestAction { BringToFront, FirstRun, Menu }
+
+    // 6.6 첫 실행 안내를 한 번만 띄운다(전체 검토 E1). 시작할 때 세우고, 시작 뒤 예약한 표시와 메뉴 요청 중 먼저 처리되는 쪽이
+    // 가져간다. Start는 메시지 루프 전에 끝나므로 예약보다 먼저 올 수 있는 것은 Start 도중 쌓인 두 번째 실행 알림뿐이다
+    // (우클릭 같은 입력은 쌓인 메시지보다 늦게 처리된다). 그때는 메뉴 대신 안내를 띄운다: 안내가 버려지면 config.json은
+    // 이미 생겨 다음 실행에도 다시 뜨지 않는다. UI 스레드에서만 쓴다.
+    public sealed class FirstRunGate
+    {
+        private bool pending;
+
+        public void Arm()
+        {
+            pending = true;
+        }
+
+        // 메뉴 요청(두 번째 실행·우클릭·톱니). busy: 메뉴나 대화상자가 떠 있음.
+        // 순서가 중요하다: 떠 있는 동안 안내를 가져가면 FirstRunAsync가 busy로 그냥 끝나 안내가 사라진다.
+        public MenuRequestAction MenuRequest(bool busy)
+        {
+            if (busy) return MenuRequestAction.BringToFront;   // 6.5: 대화상자가 떠 있으면 앞으로 가져온다. 메뉴가 열린 동안이면 아무것도 하지 않는다
+            if (Take()) return MenuRequestAction.FirstRun;
+            return MenuRequestAction.Menu;
+        }
+
+        // 시작 뒤 예약한 표시. 띄울 차례면 true. busy 확인은 방어용이다(지금은 안내가 남은 채 메뉴가 열릴 수 없다).
+        public bool Scheduled(bool busy)
+        {
+            return !busy && Take();
+        }
+
+        private bool Take()
+        {
+            if (!pending) return false;
+            pending = false;
+            return true;
+        }
+    }
+
     public enum FlowProblem { None, BadConfigDir, Unreadable, InvalidJson, GitBashMissing, Compound, Unsupported, ExePath, ExeName, AlreadyConnected, AlreadyDisconnected, Changed, SaveFailed }
 
     // 5.1·5.2 연결·해제 준비와 저장(백그라운드에서 부른다). 확인 창은 GuiApp이 띄운다.
@@ -303,6 +341,7 @@ namespace UsageBar
     {
         private bool menuBusy;
         private MenuWindow menuWindow;   // 6.5 직접 그린 메뉴(D5). 처음 열 때 만든다
+        private readonly FirstRunGate firstRun = new FirstRunGate();
 
         // 메뉴·대화상자가 떠 있다. 떠 있는 동안 툴팁을 띄우지 않고(6.4, D4 결정), 패널은 닫는다(6.7: 한 번에 하나만).
         private bool MenuBusy
@@ -318,8 +357,12 @@ namespace UsageBar
 
         partial void ShowAppMenu()
         {
-            if (!menuBusy) ShowMenuAsync();
-            else TaskDialogs.BringToFront();   // 6.5: 대화상자가 떠 있으면 앞으로 가져온다. 메뉴가 열린 동안이면 아무것도 하지 않는다
+            switch (firstRun.MenuRequest(menuBusy))
+            {
+                case MenuRequestAction.BringToFront: TaskDialogs.BringToFront(); break;   // 6.5
+                case MenuRequestAction.FirstRun: FirstRunAsync(); break;   // 첫 실행 안내가 아직 뜨기 전이면 메뉴 대신 안내(6.6, E1)
+                default: ShowMenuAsync(); break;
+            }
         }
 
         partial void CloseAppMenu()
@@ -334,7 +377,15 @@ namespace UsageBar
 
         partial void OnStarted(bool configCreated)
         {
-            if (FirstRun.ShouldAsk(configCreated, connection)) Post(FirstRunAsync);   // 메시지 루프가 돈 뒤에 띄운다
+            if (!FirstRun.ShouldAsk(configCreated, connection)) return;
+            firstRun.Arm();
+            Post(FirstRunWhenStarted);   // 메시지 루프가 돈 뒤에 띄운다
+        }
+
+        // 시작 뒤 예약한 첫 실행 안내. 그새 온 두 번째 실행 알림이 이미 띄웠으면 아무것도 하지 않는다.
+        private void FirstRunWhenStarted()
+        {
+            if (!disposed && firstRun.Scheduled(menuBusy)) FirstRunAsync();
         }
 
         private async void ShowMenuAsync()
