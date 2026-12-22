@@ -209,12 +209,12 @@ AboutContent = "An unofficial program that shows Claude Code subscription usage 
 
 권장 노력: **high**(커밋 기록 다시 쓰기와 첫 원격 실행이 있다).
 
-- [ ] **Step 1: 커밋 작성자 다시 쓰기 (Nas가 실행, 확인 4)** — 그 전에 푸시하지 않는다.
+- [x] **Step 1: 커밋 작성자 다시 쓰기 (Nas가 실행, 확인 4)** — 그 전에 푸시하지 않는다. (2026-12-22 회사 PC에서 완료: 커밋 43개 모두 NasKim311·noreply, 파일 트리 그대로, 강제 푸시 `cb78927...4452a6d`, 원격 참조는 main 하나. 집 PC는 5를 다음에 집에서 시작할 때 한다.)
   0. 준비(다시 쓰기 전, R4 검토 결정 2026-12-22):
      - 집 PC: `git status`가 깨끗하고 `git fetch origin && git status`에 "앞섬"이 없는지 본다. 올리지 않은 커밋이 있으면 지금 푸시하고 회사 PC에서 받는다. 5가 끝날 때까지 집 PC에서는 작업하지 않는다.
      - 회사 PC: R4 변경(Step 2~4와 이 계획)을 먼저 커밋한다(푸시는 하지 않는다). `git status`에 고친 파일이 없어야 한다(되돌릴 때 쓰는 `reset --hard`가 고친 내용을 지우므로). `git rev-parse origin/main` 값을 적어 둔다.
      - `git ls-remote origin`으로 원격에 main 말고 다른 브랜치·태그가 없는지 본다(있으면 예전 커밋이 남는다). 저장소 화면에서 포크 수를 본다(포크에 남은 기록은 지울 수 없다). Settings → Branches에서 main에 강제 푸시를 막는 규칙이 없는지 본다.
-  1. GitHub → Settings → Emails에서 "Keep my email addresses private"를 켜고, 거기 보이는 noreply 주소(`숫자+NasKim311@users.noreply.github.com` 형태)를 확인한다. "Block command line pushes that expose my email"도 켠다(계정에 등록된 메일이 든 커밋을 실수로 푸시하면 거부된다).
+  1. GitHub → Settings → Emails에서 "Keep my email addresses private"를 켜고, 거기 보이는 noreply 주소(`숫자+NasKim311@users.noreply.github.com` 형태)를 확인한다. "Block command line pushes that expose my email"도 켠다(계정에 등록된 메일이 든 커밋을 실수로 푸시하면 거부된다. 이 설정은 계정 전체에 걸리므로, 등록된 개인 메일을 작성자로 쓰는 다른 레포의 푸시도 거부된다. 그런 레포는 그 레포에서 작성자 메일을 noreply로 바꾼다).
   2. 레포 루트에서(Git Bash, `<noreply>`를 1의 주소로 바꿔서):
 
 ```bash
@@ -306,10 +306,10 @@ jobs:
   - 태그 이름은 `${{ }}`로 명령에 끼우지 않고 환경 변수 `GITHUB_REF_NAME`으로만 읽는다(이름에 든 글자가 명령으로 실행되지 않게).
 - [x] **Step 3: `.github/release-notes.md` 쓰기** (확인 8) — 한국어 뒤에 영어. README 링크, "Windows의 PC 보호(SmartScreen) 창이 뜨면 추가 정보 → 실행", `certutil -hashfile UsageBar.exe SHA256` 결과가 `SHA256SUMS.txt`와 같은지 확인, 비공식 고지, 파일 이름은 `UsageBar.exe` 그대로(브라우저가 `UsageBar (1).exe`처럼 바꿨으면 고치기).
 - [x] **Step 4: 로컬 확인** — `cmd //c .\\build.cmd`, `dist/tests.exe` 통과. 버전 추출 명령을 Git Bash에서 돌려 `0.1.0`이 나오는지, 태그 이름 `v0.1.0`·`v0.1.0-rc.1`은 통과하고 `v0.2.0`은 실패하는지 같은 셸 코드로 확인한다.
-- [ ] **Step 5: 원격 실행 (Nas가 푸시)** — Nas가 커밋하고 `git push`한다. GitHub의 Actions 탭에서 `build`가 초록색인지 본다(Nas가 허락하면 Claude가 `gh run list`로 읽는다). 러너에서만 실패하는 테스트가 있으면 멈추고 Nas에게 보고한다.
-- [ ] **Step 6: 시험 배포 (Nas가 태그 푸시, 확인 7)** — `git tag v0.1.0-rc.1 && git push origin v0.1.0-rc.1`. Releases에 Pre-release가 생기고 `UsageBar.exe`, `SHA256SUMS.txt`가 붙었는지 본다. 받은 exe의 `certutil` 해시가 `SHA256SUMS.txt`와 같은지 확인한다.
-- [ ] **Step 7: 시험 배포 지우기 (Nas가 실행)** — `gh release delete v0.1.0-rc.1 --cleanup-tag --yes`(또는 GitHub 화면에서 Release와 태그 삭제), 로컬 태그 `git tag -d v0.1.0-rc.1`.
-- [ ] **Step 8: 검토, 마무리** (공통) — Step 2~4 검토(2026-12-22): reviewer 8건(중간 1, 낮음 7), review-checker 판단(두 번은 연결 오류로 중단, 세 번째 완료). Nas 결정(추천대로): Step 1에 준비(0)·기대값을 적은 강제 푸시·집 PC 맞추기(5)·알아둘 점 보강, 작업 제한 시간 15분, `call .\build.cmd`, 배포 설명에 이름 바뀐 경우 안내. 해시 파일 별표는 그대로. Step 5~7 뒤에 체크한다.
+- [x] **Step 5: 원격 실행 (Nas가 푸시)** — Nas가 커밋하고 `git push`한다. GitHub의 Actions 탭에서 `build`가 초록색인지 본다(Nas가 허락하면 Claude가 `gh run list`로 읽는다). 러너에서만 실패하는 테스트가 있으면 멈추고 Nas에게 보고한다. (2026-12-22: 강제 푸시로 첫 실행, `build` 성공 17초, `[build] ok`, `239 run, 0 failed`, release는 건너뜀. Nas 허락으로 `gh run list`·`gh run view`로 읽음.)
+- [x] **Step 6: 시험 배포 (Nas가 태그 푸시, 확인 7)** — `git tag v0.1.0-rc.1 && git push origin v0.1.0-rc.1`. Releases에 Pre-release가 생기고 `UsageBar.exe`, `SHA256SUMS.txt`가 붙었는지 본다. 받은 exe의 `certutil` 해시가 `SHA256SUMS.txt`와 같은지 확인한다. (2026-12-22: build 17초·release 27초 성공, Pre-release "UsageBar v0.1.0-rc.1"에 `UsageBar.exe`(251,904바이트)·`SHA256SUMS.txt`, 받은 exe의 certutil 해시가 SHA256SUMS.txt와 같음, 파일 버전 0.1.0.0·제품 버전 0.1.0·아이콘 있음. Nas 허락으로 `gh`로 읽고 scratchpad에 받음.)
+- [x] **Step 7: 시험 배포 지우기 (Nas가 실행)** — `gh release delete v0.1.0-rc.1 --cleanup-tag --yes`(또는 GitHub 화면에서 Release와 태그 삭제), 로컬 태그 `git tag -d v0.1.0-rc.1`. (2026-12-22: Release·원격 태그·로컬 태그 삭제 확인, 원격 참조는 main 하나, Releases 비어 있음.)
+- [x] **Step 8: 검토, 마무리** (공통) — Step 2~4 검토(2026-12-22): reviewer 8건(중간 1, 낮음 7), review-checker 판단(두 번은 연결 오류로 중단, 세 번째 완료). Nas 결정(추천대로): Step 1에 준비(0)·기대값을 적은 강제 푸시·집 PC 맞추기(5)·알아둘 점 보강, 작업 제한 시간 15분, `call .\build.cmd`, 배포 설명에 이름 바뀐 경우 안내. 해시 파일 별표는 그대로. Step 5~7 완료 뒤 체크(2026-12-22).
 
 ## R5. 배포 전 점검
 
