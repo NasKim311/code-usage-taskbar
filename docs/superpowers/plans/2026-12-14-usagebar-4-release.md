@@ -231,7 +231,7 @@ git log --format='%an <%ae> | %cn <%ce>' main | sort -u
   3. 마지막 명령이 한 줄만(`NasKim311 <noreply> | NasKim311 <noreply>`) 보이면 `git push --force-with-lease=main:<0에서 적은 값> origin main`(기대값을 직접 적어, 편집기의 자동 fetch가 있어도 다른 PC의 푸시를 덮어쓰지 않게 한다. 거부되면 다른 PC가 그사이 푸시한 것이니 멈추고 확인한다). 이상하면 푸시하지 말고 `git reset --hard backup/before-author-rewrite`로 되돌린다.
   4. 정리: `git update-ref -d refs/original/refs/heads/main`, `git branch -D backup/before-author-rewrite`(푸시한 결과를 GitHub에서 확인한 뒤).
   5. 집 PC(4 뒤): `git pull` 하지 않는다(예전 기록이 합쳐져 다시 올라간다). 0에서 깨끗했음을 확인했으니 `git fetch origin && git reset --hard origin/main`, 그다음 그 레포에서도 `git config user.name "NasKim311"`, `git config user.email "<noreply>"`를 하고 `git log -1 --format='%an <%ae>'`로 확인한다(집 PC의 전역 작성자 메일이 새 커밋에 드러나지 않게).
-  - 알아둘 점: 예전 커밋은 GitHub에서 커밋 번호로 한동안 열릴 수 있고, 이미 받아 간 사람의 사본에는 남는다. 완전히 지우려면 GitHub 지원에 요청해야 한다. 다른 PC 사본은 5대로 맞춘다. 워크플로 파일이 든 커밋 푸시가 거부되면(토큰에 workflow 범위 없음) `gh auth refresh -s workflow`.
+  - 알아둘 점: 예전 커밋은 GitHub에서 커밋 번호로 한동안 열릴 수 있고, 이미 받아 간 사람의 사본에는 남는다. 완전히 지우려면 GitHub 지원에 요청해야 한다(2026-12-22 Nas 결정: 요청하지 않음, 저장소 다시 만들기도 하지 않음). 다른 PC 사본은 5대로 맞춘다. 워크플로 파일이 든 커밋 푸시가 거부되면(토큰에 workflow 범위 없음) `gh auth refresh -s workflow`.
 - [x] **Step 2: `.github/workflows/build.yml` 쓰기** (확인 5, 6)
 
 ```yaml
@@ -323,7 +323,7 @@ jobs:
 - [x] **Step 3: 최종 빌드·테스트** — 로컬 `build.cmd`·`tests.exe` 통과, main의 Actions `build` 초록색. (2026-12-22: 로컬 `[build] ok`, 239개 3번 연속 통과, `[spikes] ok`. main Actions는 `4452a6d`에서 초록색. `ff2cbc6`: v0.1.0 태그 실행에서 build·release 성공(Release 생성으로 확인).)
 - [x] **Step 4: 문서 점검** — README 두 개의 링크(Releases, LICENSE, 서로 가는 링크)와 버전 표기가 `AppInfo.Version`과 맞는지 본다. README가 미리 적은 R2~R4 내용(exe 이름 거부 안내와 문구, 정보 창 구성, LICENSE, Releases 파일 이름 `UsageBar.exe`·`SHA256SUMS.txt`)이 실제와 같은지도 본다(R1 검토 결정, 2026-12-21). (2026-12-22: README 두 개의 링크 깨짐 없음(안쪽 앵커·LICENSE·서로 가는 링크·그림·Releases), 버전 숫자는 README에 없어 어긋날 곳 없음, exe 경로·이름 거부 안내가 앱 문구와 같음, 정보 창 구성(버전·주소·옮기기 전 안내), Releases 파일 이름은 R4 시험 배포에서 확인.)
 - [x] **Step 5: 정식 배포 (Nas가 태그 푸시)** — `git tag v0.1.0 && git push origin v0.1.0`. Release(Pre-release 아님)가 생기면 Nas가 `UsageBar.exe`를 받아 해시를 확인하고, 한 번 실행해 SmartScreen 안내가 README와 맞는지, 정보 창 버전이 `0.1.0`인지 본다. (2026-12-22: Nas가 v0.1.0 태그 푸시, Release에서 받은 `UsageBar.exe`(251,904바이트)의 certutil 해시가 `SHA256SUMS.txt`와 같음(`74972c0a…`), SmartScreen 안내·정보 창 버전 0.1.0·아이콘·속성 Nas 확인 정상.)
-- [x] **Step 6: 검토, 마무리** (공통) — reviewer 6건(중간 2, 낮음 4), review-checker 판단. 2026-12-22 Nas 결정(추천대로): 예전 커밋 번호를 결과 커밋으로 바꿈(GitHub 지원 요청은 Nas가 따로 정함, v0.1.0 태그는 그대로), 아래 "4단계 끝"에 열린 항목 두 개, 전체 계획 체크, 설계서 상태 줄, `.gitignore`에 `.claude/settings.local.json`, Step 3 CI 기록.
+- [x] **Step 6: 검토, 마무리** (공통) — reviewer 6건(중간 2, 낮음 4), review-checker 판단. 2026-12-22 Nas 결정(추천대로): 예전 커밋 번호를 결과 커밋으로 바꿈(GitHub 지원 요청은 하지 않기로 Nas 결정, v0.1.0 태그는 그대로), 아래 "4단계 끝"에 열린 항목 두 개, 전체 계획 체크, 설계서 상태 줄, `.gitignore`에 `.claude/settings.local.json`, Step 3 CI 기록.
 
 ## 4단계 끝
 
