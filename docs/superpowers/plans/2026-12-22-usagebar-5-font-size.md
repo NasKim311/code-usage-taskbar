@@ -27,3 +27,6 @@
 - [x] **Step 3: 검토** — reviewer → review-checker → 고치기 전 보고 → Nas 결정 반영. → 2026-12-22 완료: reviewer 7건(중간 1, 낮음 6), review-checker 판단(1번은 실제 1px 테두리와 겹치지 않아 낮음). Nas 결정(추천대로): 넓음 125%·175% 가장 낮은 작업표시줄의 계산상 넘침은 설계서에 기록하고 둠(테스트는 `MinTaskbarHeightAt`로 기록값 이하 확인), 175% 모니터의 팝업 선 2px은 설계서 문장만 고침, 12장·6.4·6.5 문장, 메뉴·패널·툴팁 테스트에 × 1.3 배율 추가, 낮은 보통 1px 모자람 테스트, `spikes/BarCheck` 낮은 작업표시줄 폭. 세 창의 1.3배 배선은 Step 5 화면 확인으로 갈음. 테스트 242개 3회 통과.
 - [x] **Step 4: README 그림·spikes 맞추기** — `docs/images/preview.png`를 새 크기로 다시 그림(`spikes/ReadmePreview`), spikes 빌드 `[spikes] ok`. → 2026-12-22 완료: `spikes/BarCheck` 폭 판정 수정(Step 3 결정), `docs/images/preview.png` 다시 그림(넓음 205px, 200%).
 - [x] **Step 5: 화면 확인** (Nas) — 실제 작업표시줄에서 미니 창·툴팁·메뉴·패널 크기 확인. 그 뒤 새 버전 배포 여부를 정한다(배포하면 `src/AppInfo.cs` 버전과 태그는 Nas가 정한 번호로). → 2026-12-22 Nas 확인: 미니 창·툴팁·메뉴·패널 모두 잘 나옴. 구현 커밋 `a82ff41`.
+- [ ] **Step 6: v0.1.1 배포** — 2026-12-22 Nas 결정: 배포 진행, 버전 `0.1.1`(보이는 크기만 바뀐 수 단계), Release 설명 고정 문서(`.github/release-notes.md`)는 그대로(바뀐 점은 필요하면 Nas가 Release 화면에서 덧붙임).
+  - `src/AppInfo.cs` 버전 `0.1.1`, 빌드·테스트.
+  - Nas: 커밋·푸시 → `git tag v0.1.1` → `git push origin v0.1.1` → Actions 성공·Release 첨부 2개(`UsageBar.exe`, `SHA256SUMS.txt`) 확인.
