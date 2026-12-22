@@ -18,7 +18,9 @@
 - [x] **Step 5: 읽기 전용 settings.json 백업 (B1, 낮음)** — 백업(`.original` 포함) 복사 뒤 속성을 Normal로, 정리할 때 읽기 전용을 풀고 지운다. 테스트.
   - 2026-12-22 구현: `Backup`이 `.original`·시각 백업 복사 뒤 `PlainAttributes`(Normal, 실패해도 넘어감), `PruneBackups`가 읽기 전용이면 풀고 지움. 테스트 `BackupsOfAReadOnlySettingsFileCanBePruned` 추가, 읽기 전용으로 "지우지 못함"을 흉내 내던 `ApplyWritesEvenIfOldBackupCannotBeDeleted`는 파일을 열어 잡는 방식으로 바꿈.
   - 검토 반영(Nas 결정: 추천대로): ① Normal 대신 읽기 전용·숨김·시스템 비트만 뺌(Archive 등 유지) ② 테스트는 그 비트가 없는지만 확인(압축·암호화 TEMP에서도 통과) ③ 정리 Delete의 권한 실패 경로 테스트는 그대로 ④ 설계서 5.1 4 한 문장과 머리 기록. 예전 버전의 숨김 `.original`과 되돌린 settings.json의 숨김 속성은 그대로. 빌드 ok, 테스트 249개 3회 통과.
-- [ ] **Step 6: 짝 없는 서로게이트 (A2=B4, 낮음)** — `Json.WriteString`에서 짝 없는 서로게이트만 `\uXXXX`로 쓴다. 테스트.
+- [x] **Step 6: 짝 없는 서로게이트 (A2=B4, 낮음)** — `Json.WriteString`에서 짝 없는 서로게이트만 `\uXXXX`로 쓴다. 테스트.
+  - 2026-12-22 구현 중 확인: JavaScriptSerializer가 읽을 때 이미 `\ud800`을 U+FFFD로 바꿔(작은 프로그램으로 확인) 쓰는 쪽만 고쳐서는 settings.json 값을 지킬 수 없음. Nas 결정(추천대로): 짝 없는 서로게이트 이스케이프가 든 settings.json은 연결·해제 때 JSON 오류로 거부(`Json.HasLoneSurrogateEscape`, `TryParseRoot`), 쓰는 쪽 이스케이프는 해가 없어 유지. 설계서 5.1 2와 머리 기록. 테스트 3개(`LoneSurrogatesAreEscaped`, `FindsLoneSurrogateEscapes`, `LoneSurrogateEscapeIsRejectedNotRewritten`), 
+  - 검토 반영(Nas 결정: 추천대로): ① 메뉴 상태(`GetState`)는 엄격 JSON+읽기만으로 판정(`TryReadRoot`), 다시 쓸 수 없는 값이 있어도 실제 연결·경로 불일치를 보임(`\/Date`도 같이) ① 문구: JSON 오류 안내에 "다시 쓸 수 없는 값(짝 없는 \uD800 등)" 보충 ② 짝 없는 서로게이트가 든 exe 경로는 연결 거부(`IsSafeExePath`, 안내 제목 "$, ` 또는 쓸 수 없는 글자") ③ 상태 테스트 `StateFollowsWhatClaudeCodeReads`, 스캐너 경계 4개, JavaScriptSerializer 전제 테스트, 테스트 위치 이동 ④ 쓰는 쪽 이스케이프 유지. 설계서 5.3·5.1 `<exe>`·머리 기록. 빌드 ok, 테스트 253개 3회 통과.
 - [ ] **Step 7: 첫 실행 안내 소실 (E1, 낮음)** — 첫 실행 안내가 아직 뜨기 전에 온 두 번째 실행·메뉴 요청은 메뉴 대신 안내를 띄운다(`firstRunPending`).
 - [ ] **Step 8: `time`·`!`로 시작하는 명령 거부 (B3, 낮음)** — 5.1 표 새 줄. 테스트.
 - [ ] **Step 9: `.original`은 새 연결만 (B5, 낮음)** — 결과가 새 연결(Connected)일 때만 `.original`을 만든다. 테스트.

@@ -103,6 +103,53 @@ namespace UsageBar
             }
         }
 
+        // 문자열 안에 짝 없는 서로게이트 이스케이프(\ud800 뒤에 \udc00~\udfff가 없음, 또는 홀로 있는 \udc00~\udfff)가 있는지.
+        // JavaScriptSerializer는 이것을 U+FFFD로 읽으므로 그대로 다시 쓸 수 없다. IsStrict를 통과한 텍스트에 쓴다.
+        public static bool HasLoneSurrogateEscape(string text)
+        {
+            bool inString = false;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (!inString)
+                {
+                    if (c == '"') inString = true;
+                    continue;
+                }
+                if (c == '"') { inString = false; continue; }
+                if (c != '\\') continue;
+                if (At(text, i + 1) != 'u') { i++; continue; }
+                int unit = EscapedUnit(text, i);
+                i += 5;
+                if (unit < 0xD800 || unit > 0xDFFF) continue;
+                if (unit >= 0xDC00) return true;   // 앞에 짝이 없는 low
+                if (At(text, i + 1) != '\\' || At(text, i + 2) != 'u') return true;
+                int next = EscapedUnit(text, i + 1);
+                if (next < 0xDC00 || next > 0xDFFF) return true;
+                i += 6;   // 짝이 맞는 두 이스케이프를 함께 건너뛴다
+            }
+            return false;
+        }
+
+        // 문자열에 짝 없는 서로게이트 문자가 있는지(exe 경로 검사, 5.1).
+        public static bool HasLoneSurrogate(string s)
+        {
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (char.IsHighSurrogate(s[i]) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1])) { i++; continue; }
+                if (char.IsSurrogate(s[i])) return true;
+            }
+            return false;
+        }
+
+        // text[at]이 '\\'이고 그 뒤가 uXXXX일 때 그 값. 형식이 틀리면 -1.
+        private static int EscapedUnit(string text, int at)
+        {
+            if (at + 6 > text.Length) return -1;
+            int value;
+            return int.TryParse(text.Substring(at + 2, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value) ? value : -1;
+        }
+
         private static bool StrictString(string s, ref int i)
         {
             i++;
@@ -231,8 +278,22 @@ namespace UsageBar
         private static void WriteString(StringBuilder sb, string s)
         {
             sb.Append('"');
-            foreach (char c in s)
+            for (int i = 0; i < s.Length; i++)
             {
+                char c = s[i];
+                // 짝 없는 서로게이트는 UTF-8로 쓸 수 없어(U+FFFD로 바뀜) JSON.stringify처럼 \uXXXX로 쓴다(전체 검토 A2).
+                // 짝이 맞는 서로게이트(이모지 등)는 그대로 쓴다.
+                if (char.IsHighSurrogate(c) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]))
+                {
+                    sb.Append(c).Append(s[i + 1]);
+                    i++;
+                    continue;
+                }
+                if (char.IsSurrogate(c))
+                {
+                    sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                    continue;
+                }
                 switch (c)
                 {
                     case '"': sb.Append("\\\""); break;

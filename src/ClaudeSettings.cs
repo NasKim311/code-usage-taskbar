@@ -186,9 +186,11 @@ namespace UsageBar
         }
 
         // 5.1: Git Bash는 큰따옴표 안에서도 $이름과 백틱을 풀어 쓰므로 이런 글자가 든 exe 경로로는 연결하지 않는다.
+        // 짝 없는 서로게이트도 거부한다: settings.json에 "\ud800"으로 저장돼 UsageBar가 다시 읽지 못하고(5.1 2), Claude Code·Git Bash가
+        // UTF-8로 바꿀 때 U+FFFD가 되어 exe를 찾지 못한다(Step 6 검토 2).
         public static bool IsSafeExePath(string exePath)
         {
-            return exePath.IndexOf('$') < 0 && exePath.IndexOf('`') < 0;
+            return exePath.IndexOf('$') < 0 && exePath.IndexOf('`') < 0 && !Json.HasLoneSurrogate(exePath);
         }
 
         // 5.1 표. settingsText가 null이면 파일 없음({}로 본다).
@@ -263,11 +265,12 @@ namespace UsageBar
             return Result(SettingsOutcome.AlreadyDisconnected, current, null, null);
         }
 
-        // 메뉴 표시(6.5)와 경로 불일치 감지(5.3)
+        // 메뉴 표시(6.5)와 경로 불일치 감지(5.3). Claude Code가 읽는 대로 판정한다: 다시 쓸 수 없는 값(5.1 2)이 있어 연결·해제는
+        // 거부되더라도 Claude Code가 읽을 수 있으면 실제 연결 상태를 보인다(Step 6 검토 1).
         public static ConnectionState GetState(string settingsText, string exePath, Func<string, bool> fileExists)
         {
             Dictionary<string, object> root;
-            if (settingsText == null || !TryParseRoot(settingsText, out root)) return ConnectionState.NotConnected;
+            if (settingsText == null || !TryReadRoot(settingsText, out root)) return ConnectionState.NotConnected;
             Dictionary<string, object> statusLine;
             string current = CommandOf(root, out statusLine);
             if (current == null) return ConnectionState.NotConnected;
@@ -394,6 +397,23 @@ namespace UsageBar
 
         private static bool TryParseRoot(string text, out Dictionary<string, object> root)
         {
+            // 짝 없는 서로게이트 이스케이프("\ud800")는 JavaScriptSerializer가 읽을 때 U+FFFD로 바꿔 다시 쓰면 값이 바뀐다.
+            // 다시 쓸 수 없는 값으로 보고 거부한다(5.1 2, 전체 검토 A2).
+            if (text != null && Json.HasLoneSurrogateEscape(text)) { root = null; return false; }
+            if (!TryReadRoot(text, out root)) return false;
+            try
+            {
+                // 다시 쓸 수 없는 값(예: "\/Date(1)\/"는 날짜로 읽혀 Serialize에서 실패)이 있으면 거부한다.
+                Json.Serialize(root);
+            }
+            catch (ArgumentException) { root = null; return false; }
+            catch (InvalidOperationException) { root = null; return false; }
+            return true;
+        }
+
+        // Claude Code가 읽을 수 있는 객체인지(엄격 JSON). 다시 쓸 수 있는지는 보지 않는다(상태 표시용, TryParseRoot가 함께 쓴다).
+        private static bool TryReadRoot(string text, out Dictionary<string, object> root)
+        {
             root = null;
             if (text == null)
             {
@@ -405,8 +425,6 @@ namespace UsageBar
             try
             {
                 root = Json.Parse(text) as Dictionary<string, object>;
-                // 다시 쓸 수 없는 값(예: "\/Date(1)\/"는 날짜로 읽혀 Serialize에서 실패)이 있으면 거부한다.
-                if (root != null) Json.Serialize(root);
             }
             catch (ArgumentException) { return false; }
             catch (InvalidOperationException) { return false; }

@@ -150,6 +150,8 @@ namespace UsageBar.Tests
             Assert.Equal(SettingsOutcome.RejectedInvalidJson, ClaudeSettings.PlanConnect("{\"a\": \"\\/Date(1)\\/\"}", Exe).Outcome, "value that cannot be written back");
             Assert.Equal(SettingsOutcome.RejectedExePath, ClaudeSettings.PlanConnect(null, @"C:\Tools$1\UsageBar.exe").Outcome, "$ in exe path");
             Assert.Equal(SettingsOutcome.RejectedExePath, ClaudeSettings.PlanConnect(null, @"C:\a`b\UsageBar.exe").Outcome, "backtick in exe path");
+            Assert.Equal(SettingsOutcome.RejectedExePath, ClaudeSettings.PlanConnect(null, "C:\\a\ud800b\\UsageBar.exe").Outcome, "lone surrogate in exe path");
+            Assert.Equal(SettingsOutcome.Connected, ClaudeSettings.PlanConnect(null, "C:\\😀\\UsageBar.exe").Outcome, "a real pair in exe path is fine");
         }
 
         [Test]
@@ -486,6 +488,34 @@ namespace UsageBar.Tests
         }
 
         // ── 상태 (5.3, 6.5) ──
+
+        // 전체 검토 A2: 짝 없는 서로게이트 이스케이프는 다시 쓰면 U+FFFD로 바뀌므로 고쳐 쓰지 않고 JSON 오류로 거부한다(5.1 2)
+        [Test]
+        public static void LoneSurrogateEscapeIsRejectedNotRewritten()
+        {
+            // 결정의 전제: JavaScriptSerializer는 짝 없는 서로게이트를 U+FFFD로 읽는다(이게 바뀌면 이 거부가 필요한지 다시 볼 것)
+            Assert.Equal("\uFFFD", (string)Json.Parse("\"\\ud800\""), "the reader turns a lone surrogate into U+FFFD");
+            string text = "{\n  \"note\": \"\\ud83d\"\n}\n";
+            Assert.Equal(SettingsOutcome.RejectedInvalidJson, ClaudeSettings.PlanConnect(text, Exe).Outcome, "connect");
+            Assert.Equal(SettingsOutcome.RejectedInvalidJson, ClaudeSettings.PlanDisconnect(text).Outcome, "disconnect");
+            Assert.Equal(SettingsOutcome.Connected, ClaudeSettings.PlanConnect("{\n  \"note\": \"\\ud83d\\ude00\"\n}\n", Exe).Outcome, "an escaped pair is fine");
+        }
+
+        // Step 6 검토 1(5.3): 다시 쓸 수 없는 값이 있어 연결·해제는 거부돼도 Claude Code가 읽을 수 있으면 메뉴 상태는 실제 연결을 따른다.
+        // Claude Code도 읽지 못하는 느슨한 JSON은 미연결.
+        [Test]
+        public static void StateFollowsWhatClaudeCodeReads()
+        {
+            string ours = ClaudeSettings.PlanConnect(null, Exe).NewText;
+            string lone = ours.Replace("{\n", "{\n  \"note\": \"\\ud83d\",\n");
+            string date = ours.Replace("{\n", "{\n  \"when\": \"\\/Date(1)\\/\",\n");
+            Assert.Equal(SettingsOutcome.RejectedInvalidJson, ClaudeSettings.PlanDisconnect(lone).Outcome, "lone surrogate: disconnect refused");
+            Assert.Equal(ConnectionState.Connected, ClaudeSettings.GetState(lone, Exe, p => true), "lone surrogate: still shown as connected");
+            Assert.Equal(ConnectionState.PathMismatch, ClaudeSettings.GetState(lone, @"D:\New\UsageBar.exe", p => false), "lone surrogate: moved exe still detected");
+            Assert.Equal(SettingsOutcome.RejectedInvalidJson, ClaudeSettings.PlanDisconnect(date).Outcome, "date value: disconnect refused");
+            Assert.Equal(ConnectionState.Connected, ClaudeSettings.GetState(date, Exe, p => true), "date value: still shown as connected");
+            Assert.Equal(ConnectionState.NotConnected, ClaudeSettings.GetState(ours.Replace("\"statusLine\"", "'statusLine'"), Exe, p => true), "loose JSON: not connected");
+        }
 
         [Test]
         public static void StateReflectsConnectionAndMovedExe()
