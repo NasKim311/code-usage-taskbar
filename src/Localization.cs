@@ -74,6 +74,7 @@ namespace UsageBar
         public string MenuOpenConfig;
         public string MenuResetDisplay;
         public string MenuOpenDataFolder;
+        public string MenuOpenProgramFolder;
         public string MenuAbout;
         public string MenuExit;
 
@@ -201,6 +202,7 @@ namespace UsageBar
             MenuOpenConfig = "설정 파일 열기",
             MenuResetDisplay = "표시 초기화",
             MenuOpenDataFolder = "데이터 폴더 열기",
+            MenuOpenProgramFolder = "프로그램 폴더 열기",
             MenuAbout = "정보",
             MenuExit = "종료",
 
@@ -325,6 +327,7 @@ namespace UsageBar
             MenuOpenConfig = "Open settings file",
             MenuResetDisplay = "Reset display",
             MenuOpenDataFolder = "Open data folder",
+            MenuOpenProgramFolder = "Open program folder",
             MenuAbout = "About",
             MenuExit = "Exit",
 

@@ -95,9 +95,10 @@ The value differs for each version, so compare the two files from the same relea
 
 Just replace the exe in the same folder with the new version. The path stays the same, so you do not need to reconnect or turn on Start with Windows again, and your settings and backups stay.
 
-1. Right-click the mini window → **Exit**. A running exe cannot be overwritten.
-2. Download the new `UsageBar.exe` and overwrite the old file in the same folder. If the downloaded file is named `UsageBar (1).exe`, rename it to `UsageBar.exe` first, then move it and choose **Replace the file in the destination** if asked.
-3. Run `UsageBar.exe`. Right-click → **About** shows the current version.
+1. Right-click the mini window → **Open program folder** to open the folder that has the exe (on an older version without this item, open the folder yourself).
+2. Right-click the mini window → **Exit**. A running exe cannot be overwritten.
+3. Download the new `UsageBar.exe` and overwrite the old file in the folder you opened. If the downloaded file is named `UsageBar (1).exe`, rename it to `UsageBar.exe` first, then move it and choose **Replace the file in the destination** if asked.
+4. Run `UsageBar.exe`. Right-click → **About** shows the current version.
 
 There are no automatic updates. Check [Releases](https://github.com/NasKim311/code-usage-taskbar/releases) for new versions.
 
@@ -143,6 +144,7 @@ A mini window sits in the free space just left of the notification area (clock) 
 | Open settings file | Opens [`config.json`](#settings-file-configjson) in its default editor (Notepad if none) |
 | Reset display | Deletes the stored usage. New values show from the next response. **Use it after switching accounts with `/login` in Claude Code** |
 | Open data folder | Opens `%LOCALAPPDATA%\UsageBar` |
+| Open program folder | Opens the folder of the running `UsageBar.exe` with the file selected. Handy when updating |
 | About | Version, repository address, and the note about moving the exe |
 | Exit | Closes UsageBar |
 

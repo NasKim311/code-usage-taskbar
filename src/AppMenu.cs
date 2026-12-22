@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 namespace UsageBar
 {
-    public enum MenuCommand { None = 0, Connect, Disconnect, Reconnect, AutoStart, OpenConfig, ResetDisplay, OpenDataFolder, About, Exit }
+    public enum MenuCommand { None = 0, Connect, Disconnect, Reconnect, AutoStart, OpenConfig, ResetDisplay, OpenDataFolder, OpenProgramFolder, About, Exit }
 
     public sealed class MenuEntry
     {
@@ -46,6 +46,7 @@ namespace UsageBar
             menu.Add(new MenuEntry(MenuCommand.OpenConfig, t.MenuOpenConfig, false));
             menu.Add(new MenuEntry(MenuCommand.ResetDisplay, t.MenuResetDisplay, false));
             menu.Add(new MenuEntry(MenuCommand.OpenDataFolder, t.MenuOpenDataFolder, false));
+            menu.Add(new MenuEntry(MenuCommand.OpenProgramFolder, t.MenuOpenProgramFolder, false));
             menu.Add(Separator());
             menu.Add(new MenuEntry(MenuCommand.About, t.MenuAbout, false));
             menu.Add(new MenuEntry(MenuCommand.Exit, t.MenuExit, false));
@@ -372,10 +373,13 @@ namespace UsageBar
                     await SetAutoStartAsync(!autoStart);
                     break;
                 case MenuCommand.OpenConfig:
-                    await OpenAsync(true);
+                    await OpenAsync(OpenTarget.ConfigFile);
                     break;
                 case MenuCommand.OpenDataFolder:
-                    await OpenAsync(false);
+                    await OpenAsync(OpenTarget.DataFolder);
+                    break;
+                case MenuCommand.OpenProgramFolder:
+                    await OpenAsync(OpenTarget.ProgramFolder);
                     break;
                 case MenuCommand.ResetDisplay:
                     await ResetDisplayAsync();
@@ -491,13 +495,17 @@ namespace UsageBar
             }
         }
 
-        // 6.5 설정 파일 열기(기본 편집기, 연결 프로그램이 없으면 메모장)·데이터 폴더 열기.
-        private async Task OpenAsync(bool configFile)
+        private enum OpenTarget { ConfigFile, DataFolder, ProgramFolder }
+
+        // 6.5 설정 파일 열기(기본 편집기, 연결 프로그램이 없으면 메모장)·데이터 폴더 열기·프로그램 폴더 열기.
+        private async Task OpenAsync(OpenTarget target)
         {
-            Exception error = await Task.Run(() => configFile ? OpenConfigFile() : OpenDataFolder());
+            Exception error = await Task.Run(() => target == OpenTarget.ConfigFile ? OpenConfigFile()
+                : target == OpenTarget.DataFolder ? OpenDataFolder() : OpenProgramFolder());
             if (disposed || error == null) return;
             Strings t = Strings.For(lang);
-            TaskDialogs.Message(owner, t, t.OpenFailedInstruction, t.OpenFailedContent + "\n\n" + (configFile ? AppPaths.ConfigPath : AppPaths.DataDir), true);
+            string path = target == OpenTarget.ConfigFile ? AppPaths.ConfigPath : target == OpenTarget.DataFolder ? AppPaths.DataDir : AppPaths.ExePath;
+            TaskDialogs.Message(owner, t, t.OpenFailedInstruction, t.OpenFailedContent + "\n\n" + path, true);
         }
 
         private static Exception OpenConfigFile()
@@ -538,6 +546,29 @@ namespace UsageBar
                 ErrorLog.Write("Menu.OpenDataFolder", ex);
                 return ex;
             }
+        }
+
+        // 6.5 프로그램 폴더 열기: 실행 중인 exe가 있는 폴더를 탐색기로 열고 그 파일을 선택한다(업데이트 때 덮어쓰기 쉽게, 2026-12-22).
+        private static Exception OpenProgramFolder()
+        {
+            try
+            {
+                // 실행 중에 exe를 옮기거나 이름을 바꾸면 처음 경로가 없다. 탐색기는 없는 경로에도 오류 없이 다른 폴더를 열므로 먼저 확인한다(6.5 실패 안내).
+                if (!File.Exists(AppPaths.ExePath)) throw new FileNotFoundException("exe not found", AppPaths.ExePath);
+                using (Process.Start("explorer.exe", ExplorerSelectArguments(AppPaths.ExePath))) { }
+                return null;
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("Menu.OpenProgramFolder", ex);
+                return ex;
+            }
+        }
+
+        // 탐색기에서 파일을 선택해 여는 인자. 경로에 공백·쉼표가 있어도 되게 따옴표로 감싼다.
+        internal static string ExplorerSelectArguments(string path)
+        {
+            return "/select,\"" + path + "\"";
         }
 
         // 6.5 표시 초기화(계정 전환 뒤, 4.2): usage.json을 지우고 바로 "값 없음"으로 그린다. 확인 창 없이 실행한다(확인 3).

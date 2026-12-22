@@ -21,7 +21,7 @@ namespace UsageBar.Tests
         public static void MenuShowsOneConnectItemForEachState()   // 6.5
         {
             List<MenuEntry> menu = MenuModel.Build(ConnectionState.NotConnected, true, Strings.Ko);
-            Assert.Equal("Connect,-,AutoStart,OpenConfig,ResetDisplay,OpenDataFolder,-,About,Exit", Commands(menu), "items in 6.5 order");
+            Assert.Equal("Connect,-,AutoStart,OpenConfig,ResetDisplay,OpenDataFolder,OpenProgramFolder,-,About,Exit", Commands(menu), "items in 6.5 order");
             Assert.Equal("statusline 연결", menu[0].Text, "connect text");
             Assert.True(menu[2].Checked, "start with Windows is checked");
             List<MenuEntry> connected = MenuModel.Build(ConnectionState.Connected, false, Strings.Ko);
@@ -29,6 +29,18 @@ namespace UsageBar.Tests
             Assert.False(connected[2].Checked, "start with Windows unchecked");
             Assert.Equal(MenuCommand.Reconnect, MenuModel.Build(ConnectionState.PathMismatch, false, Strings.Ko)[0].Command, "path mismatch → reconnect");
             Assert.Equal("Exit", MenuModel.Build(ConnectionState.Connected, false, Strings.En).Last().Text, "english");
+        }
+
+        [Test]
+        public static void ProgramFolderItemSelectsTheExe()   // 6.5 프로그램 폴더 열기(2026-12-22)
+        {
+            List<MenuEntry> ko = MenuModel.Build(ConnectionState.Connected, false, Strings.Ko);
+            List<MenuEntry> en = MenuModel.Build(ConnectionState.Connected, false, Strings.En);
+            int index = ko.FindIndex(e => e.Command == MenuCommand.OpenProgramFolder);
+            Assert.Equal(MenuCommand.OpenDataFolder, ko[index - 1].Command, "right below the data folder");
+            Assert.Equal("프로그램 폴더 열기", ko[index].Text, "korean text");
+            Assert.Equal("Open program folder", en[index].Text, "english text");
+            Assert.Equal("/select,\"C:\\Users\\a b\\Apps, x\\UsageBar.exe\"", GuiApp.ExplorerSelectArguments(@"C:\Users\a b\Apps, x\UsageBar.exe"), "quoted path with space and comma");
         }
 
         [Test]

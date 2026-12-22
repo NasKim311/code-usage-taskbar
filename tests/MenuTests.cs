@@ -17,7 +17,8 @@ namespace UsageBar.Tests
             return items;
         }
 
-        // MenuModel 모양: 연결 / 선 / 자동 실행·설정 파일·표시 초기화·데이터 폴더 / 선 / 정보·종료
+        // 배치·키보드·마우스 계산용 예시 모양(9줄): 연결 / 선 / 자동 실행·설정 파일·표시 초기화·데이터 폴더 / 선 / 정보·종료.
+        // 2026-12-22 프로그램 폴더 열기를 넣기 전 메뉴 모양이다. 실제 항목·순서는 FromModel이 MenuModel.Build와 비교해 확인한다.
         private static List<MenuRow> ModelShape()
         {
             return Items("a", null, "b", "c", "d", "e", null, "f", "g");
