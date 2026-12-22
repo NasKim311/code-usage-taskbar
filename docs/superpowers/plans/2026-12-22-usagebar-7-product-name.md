@@ -17,4 +17,7 @@
   - 그대로 둠: 지난 단계 계획(`2026-12-14-usagebar-3-taskbar.md`, `-4-release.md`) 안의 예전 코드 조각은 그때의 기록이라 고치지 않는다. 저장소 이름(`code-usage-taskbar`)과 exe 이름(`UsageBar.exe`)에는 원래 Claude가 없다.
   - 빌드·테스트 통과.
 - [x] **Step 3: 검토** — reviewer → review-checker → 고치기 전 보고 → Nas 결정 반영. → 2026-12-22 완료: reviewer 중간 1건·낮음 4건, review-checker 판단. Nas 결정(추천안대로): 설계서 1장 알려진 한계에 `rate_limits` 의존 문장 추가, README 한/영에서 "공식 문서상 Pro·Max·Ultra에서만" 문장 삭제(게이트웨이 경우가 빠져 원문보다 좁음). "비공식" 겹침, 이름 테스트, "Claude Code 구독" 표현은 그대로.
-- [ ] **Step 4: Nas 확인** — README 첫 화면, 우클릭 → 정보 창 제목, exe 속성(자세히 탭)의 제품 이름. 그 뒤 배포 여부(다음 버전 0.1.3)를 정한다.
+- [x] **Step 4: Nas 확인** — README 첫 화면, 우클릭 → 정보 창 제목, exe 속성(자세히 탭)의 제품 이름. 그 뒤 배포 여부(다음 버전 0.1.3)를 정한다. → 2026-12-22 Nas 확인·커밋, 배포 결정.
+- [ ] **Step 5: v0.1.3 배포** — 2026-12-22 Nas 결정: 버전 `0.1.3`.
+  - `src/AppInfo.cs` 버전 `0.1.3`, 빌드·테스트.
+  - Nas: 커밋·푸시 → `git tag v0.1.3` → `git push origin v0.1.3` → Actions 성공·Release 첨부 2개 확인.

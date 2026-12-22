@@ -15,7 +15,7 @@ namespace UsageBar
     // GitHub Actions가 태그와 이 값이 같은지 확인한다.
     public static class AppInfo
     {
-        public const string Version = "0.1.2";
+        public const string Version = "0.1.3";
         public const string RepoUrl = "https://github.com/NasKim311/code-usage-taskbar";
     }
 }
