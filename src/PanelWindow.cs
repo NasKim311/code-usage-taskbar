@@ -970,10 +970,9 @@ namespace UsageBar
         private readonly Timer frameTimer = new Timer();   // 움직이는 동안만 돈다
         private bool shown;
         private bool taskbarAtBottom;
-        private Bitmap cardImage;
-        private string cardImageKey;
-        private Bitmap shadowImage;
-        private string shadowImageKey;
+        // 다 그린 카드·그림자. 열기 움직임, 열림 끝의 선명한 그림, 닫기 움직임이 같은 그림을 쓰고 Vanish에서만 버린다(전체 검토 F1).
+        private readonly PopupImageCache cardImages = new PopupImageCache();
+        private readonly PopupImageCache shadowImages = new PopupImageCache();
         private BarWindow bar;
         private PopupAnchor anchor;
         private PanelContent content;
@@ -1025,7 +1024,9 @@ namespace UsageBar
             {
                 Vanish();
             }
-            if (appearing) motion.To(1, AnimationClock.Now, shown || AnimationClock.Enabled);
+            // 새로 나타남: 닫히는 중에 같은 자리에서 다시 여는 것(반전)이 아니다. 위 두 분기(다른 미니 창으로 옮김, 다른 자리)는
+            // Vanish가 shown을 내리므로 여기서 한 번만 판정한다(Step 3 검토 1).
+            bool fresh = appearing && !shown;
             window.Inert = false;
             bar = forBar;
             anchor = at;
@@ -1038,7 +1039,20 @@ namespace UsageBar
                 lastMouse = null;
             }
             visible = true;
-            if (!Repaint(true))
+            // 새로 나타날 때는 카드·그림자를 먼저 다 그린 뒤에 움직임 시계를 시작한다. 그리는 시간(고배율에서 수십 ms)만큼
+            // 곡선을 건너뛰지 않게 한다(6.8, 전체 검토 F1). 닫히는 중의 반전은 이미 그림이 있어 바로 이어 간다.
+            bool laidOut = false;
+            if (fresh && AnimationClock.Enabled)
+            {
+                if (!Prepare())
+                {
+                    CloseNow();
+                    return;
+                }
+                laidOut = true;
+            }
+            if (appearing) motion.To(1, AnimationClock.Now, shown || AnimationClock.Enabled);
+            if (!Repaint(!laidOut))
             {
                 CloseNow();
                 return;
@@ -1112,17 +1126,8 @@ namespace UsageBar
             anchor = null;
             content = null;
             geometry = null;
-            DropImages();
-        }
-
-        private void DropImages()
-        {
-            if (cardImage != null) cardImage.Dispose();
-            if (shadowImage != null) shadowImage.Dispose();
-            cardImage = null;
-            shadowImage = null;
-            cardImageKey = null;
-            shadowImageKey = null;
+            cardImages.Drop();
+            shadowImages.Drop();
         }
 
         // 타이머 한 번: 지금 장면을 그리고, 움직임이 끝났으면 닫힌 쪽은 없애고 열린 쪽은 선명한 그림으로 바꾼다.
@@ -1154,6 +1159,46 @@ namespace UsageBar
                 BarSizes.Scaled(PanelPainter.Gap, anchor.Scale));
         }
 
+        private string CardKey()
+        {
+            return content.Key + "|" + (light ? "light" : "dark") + "|" + geometry.Scale.ToString("R", CultureInfo.InvariantCulture) + "|" + (input.GearHover ? "gear" : "");
+        }
+
+        // 다 그린 카드 비트맵(보관한 것). 내용·테마·배율·톱니 호버가 같으면 다시 그리지 않는다.
+        private Bitmap CardImage(string key)
+        {
+            PanelContent paintContent = content;
+            PanelGeometry paintGeometry = geometry;
+            bool hover = input.GearHover;
+            bool paintLight = light;
+            return cardImages.Get(key, () => PanelPainter.PaintCard(paintContent, paintGeometry, hover, paintLight));
+        }
+
+        private Bitmap ShadowImage(PopupStyle style)
+        {
+            Size size = geometry.Card;
+            double scale = geometry.Scale;
+            return shadowImages.Get(ShadowedPopup.ShadowKey(size, style, scale), () => PopupPainter.PaintShadow(size, style, scale));
+        }
+
+        // 새로 열기 전에 배치하고 카드·그림자를 미리 그려 둔다. 실패하면 Repaint와 같이 기록하고 false(부르는 쪽이 닫는다).
+        private bool Prepare()
+        {
+            try
+            {
+                Layout();
+                CardImage(CardKey());
+                ShadowImage(PanelColors.Frame(content.State, light));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (!paintFailing) ErrorLog.Write("Panel.Paint", ex);
+                paintFailing = true;
+                return false;
+            }
+        }
+
         // layout: 배치(글자 재기)부터 다시 한다. 배치도 그리기와 같은 예외 처리 안에서 한다: 실패하면 부르는 쪽이 닫고,
         // 예외가 TaskbarHost.Place·Render 밖으로 나가지 않으며 기록은 한 번만 쓴다(D6 검토).
         private bool Repaint(bool layout)
@@ -1162,18 +1207,18 @@ namespace UsageBar
             try
             {
                 if (layout) Layout();
-                PanelContent paintContent = content;
-                PanelGeometry paintGeometry = geometry;
-                bool hover = input.GearHover;
-                bool paintLight = light;
-                string key = content.Key + "|" + (light ? "light" : "dark") + "|" + geometry.Scale.ToString("R", CultureInfo.InvariantCulture) + "|" + (hover ? "gear" : "");
+                string key = CardKey();
                 PopupStyle style = PanelColors.Frame(content.State, light);
                 long now = AnimationClock.Now;
                 bool ok;
                 if (!motion.Running(now) && motion.Target == 1)
                 {
-                    DropImages();
-                    ok = window.Show(card, style, geometry.Scale, key, () => PanelPainter.PaintCard(paintContent, paintGeometry, hover, paintLight));
+                    // 열린 동안의 선명한 그림. 움직일 때 그려 둔 그림의 사본을 쓰고(다시 그리지 않음), 내용이 바뀌었으면 새로 그려 보관한다.
+                    // 보관한 그림은 닫기 움직임에서 다시 쓴다(전체 검토 F1). 장면과 같은 함수(CardImage·ShadowImage)를 지난다.
+                    // window.Show는 이 함수를 그 자리에서 부르므로 같은 내용·배치를 읽는다.
+                    ok = window.Show(card, style, geometry.Scale, key,
+                        () => PopupImageCache.CopyOf(CardImage(key)),
+                        () => PopupImageCache.CopyOf(ShadowImage(style)));
                 }
                 else
                 {
@@ -1204,23 +1249,8 @@ namespace UsageBar
         {
             double scale = geometry.Scale;
             Size size = geometry.Card;
-            if (cardImage == null || cardImageKey != key)
-            {
-                if (cardImage != null) cardImage.Dispose();
-                cardImage = null;
-                cardImage = PanelPainter.PaintCard(content, geometry, input.GearHover, light);
-                cardImageKey = key;
-            }
-            string shadowKey = size.Width + "x" + size.Height + "|" + style.Shadow.ToArgb() + "|" + style.ShadowY.ToString("R", CultureInfo.InvariantCulture)
-                + "|" + style.ShadowBlur.ToString("R", CultureInfo.InvariantCulture) + "|" + style.Radius.ToString("R", CultureInfo.InvariantCulture)
-                + "|" + scale.ToString("R", CultureInfo.InvariantCulture);
-            if (shadowImage == null || shadowImageKey != shadowKey)
-            {
-                if (shadowImage != null) shadowImage.Dispose();
-                shadowImage = null;
-                shadowImage = PopupPainter.PaintShadow(size, style, scale);
-                shadowImageKey = shadowKey;
-            }
+            Bitmap cardImage = CardImage(key);
+            Bitmap shadowImage = ShadowImage(style);
             PanelMotion m = PanelMotion.At(v, taskbarAtBottom, scale);
             Padding margin = PopupPainter.ShadowMargin(style, scale);
             PointF cardOrigin = PanelMotion.Origin(new Rectangle(0, 0, size.Width, size.Height), taskbarAtBottom);
@@ -1320,6 +1350,8 @@ namespace UsageBar
             CloseNow();
             frameTimer.Dispose();
             window.Dispose();
+            cardImages.Dispose();
+            shadowImages.Dispose();
         }
     }
 }

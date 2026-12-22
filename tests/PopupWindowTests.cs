@@ -83,6 +83,48 @@ namespace UsageBar.Tests
         }
 
         [Test]
+        public static void ImageCacheKeepsOnePicturePerKey()   // 6.8, 전체 검토 F1: 패널은 열기 장면·열림 끝·닫기 장면에 이 캐시의 같은 그림을 쓴다
+        {
+            int painted = 0;
+            Func<Bitmap> paint = () => { painted++; return new Bitmap(40, 30); };
+            using (var cache = new PopupImageCache())
+            {
+                // 열기 움직임: 장면마다 같은 key → 한 번만 그린다
+                Bitmap first = cache.Get("k", paint);
+                for (int i = 0; i < 12; i++) Assert.True(cache.Get("k", paint) == first, "same bitmap while opening");
+                Assert.Equal(1, painted, "painted once while opening");
+                // 열림 끝: PopupWindow.Show가 쓰고 버릴 사본. 버려도 보관한 그림은 그대로다
+                first.SetPixel(3, 2, Color.FromArgb(200, 10, 20, 30));
+                using (Bitmap copy = PopupImageCache.CopyOf(cache.Get("k", paint)))
+                {
+                    Assert.False(copy == first, "a separate copy");
+                    Assert.Equal(first.Size, copy.Size, "copy size");
+                    Assert.Equal(first.GetPixel(3, 2), copy.GetPixel(3, 2), "copy has the same pixels");
+                }
+                Assert.Equal(40, first.Width, "kept bitmap still usable after the copy is disposed");
+                // 닫기 움직임: 다시 그리지 않는다
+                for (int i = 0; i < 12; i++) cache.Get("k", paint);
+                Assert.Equal(1, painted, "painted once for open + close");
+                // 열린 동안 내용이 바뀌면 다시 그려 보관하고, 닫을 때 그 그림을 쓴다
+                using (PopupImageCache.CopyOf(cache.Get("k2", paint))) { }
+                Assert.Equal(2, painted, "repainted for new content");
+                cache.Get("k2", paint);
+                Assert.Equal(2, painted, "closing uses the new picture");
+                // 버리면(Vanish) 다음 열기에서 다시 그린다
+                cache.Drop();
+                cache.Get("k2", paint);
+                Assert.Equal(3, painted, "painted again after drop");
+                // 그리다 실패하면 아무것도 남기지 않고(예전 그림도 버림), 다음에 같은 key로 다시 그린다
+                bool threw = false;
+                try { cache.Get("k3", () => { throw new InvalidOperationException("paint failed"); }); }
+                catch (InvalidOperationException) { threw = true; }
+                Assert.True(threw, "paint failure goes to the caller");
+                cache.Get("k3", paint);
+                Assert.Equal(4, painted, "painted again after a failure");
+            }
+        }
+
+        [Test]
         public static void ShadowRectWrapsTheCard()   // 그림자 창 = 카드 + ShadowMargin, 카드 창 = 카드 사각형
         {
             var card = new PxRect(1000, 500, 1404, 820);

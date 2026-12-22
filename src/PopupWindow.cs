@@ -498,15 +498,27 @@ namespace UsageBar
             return new PxRect(cardRect.Left - margin.Left, cardRect.Top - margin.Top, cardRect.Right + margin.Right, cardRect.Bottom + margin.Bottom);
         }
 
+        // 그림자 그림의 key: 카드 크기·틀 모양·배율이 같으면 같은 그림이다.
+        public static string ShadowKey(Size size, PopupStyle style, double scale)
+        {
+            return size.Width + "x" + size.Height + "|" + style.Shadow.ToArgb() + "|" + style.ShadowY.ToString("R", CultureInfo.InvariantCulture)
+                + "|" + style.ShadowBlur.ToString("R", CultureInfo.InvariantCulture) + "|" + style.Radius.ToString("R", CultureInfo.InvariantCulture)
+                + "|" + scale.ToString("R", CultureInfo.InvariantCulture);
+        }
+
         // cardRect: 카드 사각형(화면 좌표). 그림자는 카드 크기·틀 모양·배율이 같으면 다시 그리지 않는다.
         // 그림자 창을 먼저 최상위 무리 맨 앞으로 올리고 카드 창을 그 위로 올린다. 하나라도 실패하면 둘 다 숨기고 false.
         public bool Show(PxRect cardRect, PopupStyle style, double scale, string cardKey, Func<Bitmap> paintCard)
         {
             var size = new Size(cardRect.Width, cardRect.Height);
-            string shadowKey = size.Width + "x" + size.Height + "|" + style.Shadow.ToArgb() + "|" + style.ShadowY.ToString("R", CultureInfo.InvariantCulture)
-                + "|" + style.ShadowBlur.ToString("R", CultureInfo.InvariantCulture) + "|" + style.Radius.ToString("R", CultureInfo.InvariantCulture)
-                + "|" + scale.ToString("R", CultureInfo.InvariantCulture);
-            if (!shadow.Show(ShadowRect(cardRect, style, scale), shadowKey, () => PopupPainter.PaintShadow(size, style, scale))
+            return Show(cardRect, style, scale, cardKey, paintCard, () => PopupPainter.PaintShadow(size, style, scale));
+        }
+
+        // paintShadow: 그림자 비트맵을 만드는 함수(이미 그려 둔 그림의 사본을 줘도 된다, 6.8 전체 검토 F1). 돌려준 비트맵은 쓰고 나서 버린다.
+        public bool Show(PxRect cardRect, PopupStyle style, double scale, string cardKey, Func<Bitmap> paintCard, Func<Bitmap> paintShadow)
+        {
+            var size = new Size(cardRect.Width, cardRect.Height);
+            if (!shadow.Show(ShadowRect(cardRect, style, scale), ShadowKey(size, style, scale), paintShadow)
                 || !card.Show(cardRect, cardKey, paintCard))
             {
                 Hide();
@@ -543,6 +555,44 @@ namespace UsageBar
         {
             card.Dispose();
             shadow.Dispose();
+        }
+    }
+
+    // 다 그린 그림 하나를 key와 함께 보관한다(6.8 패널 움직임, 전체 검토 F1). key가 같으면 다시 그리지 않는다.
+    // 패널은 열기 움직임·열림 끝·닫기 움직임에서 같은 카드·그림자를 쓰므로 한 번만 그리면 된다. UI 스레드에서만 쓴다.
+    internal sealed class PopupImageCache : IDisposable
+    {
+        private Bitmap image;
+        private string key;
+
+        // 보관한 그림(버리지 말 것). key가 다르면 다시 그려 바꾼다.
+        public Bitmap Get(string newKey, Func<Bitmap> paint)
+        {
+            if (image == null || key != newKey)
+            {
+                Drop();
+                image = paint();
+                key = newKey;
+            }
+            return image;
+        }
+
+        // 보관한 그림의 사본(받는 쪽이 버린다). PopupWindow.Show는 받은 비트맵을 쓰고 나서 버리기 때문이다.
+        public static Bitmap CopyOf(Bitmap kept)
+        {
+            return kept.Clone(new Rectangle(0, 0, kept.Width, kept.Height), kept.PixelFormat);
+        }
+
+        public void Drop()
+        {
+            if (image != null) image.Dispose();
+            image = null;
+            key = null;
+        }
+
+        public void Dispose()
+        {
+            Drop();
         }
     }
 
