@@ -1,0 +1,65 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        shell: cmd
+        run: call .\build.cmd
+      - name: Test
+        shell: cmd
+        run: dist\tests.exe
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        shell: cmd
+        run: call .\build.cmd
+      - name: Test
+        shell: cmd
+        run: dist\tests.exe
+      - name: Check tag matches AppInfo.Version
+        shell: bash
+        run: |
+          ver="$(sed -n 's/.*const string Version = "\([0-9.]*\)".*/\1/p' src/AppInfo.cs)"
+          base="${GITHUB_REF_NAME#v}"
+          base="${base%%-*}"
+          if [ -z "$ver" ] || [ "$base" != "$ver" ]; then
+            echo "tag $GITHUB_REF_NAME does not match AppInfo.Version $ver"
+            exit 1
+          fi
+      - name: Checksums
+        shell: bash
+        run: cd dist && sha256sum UsageBar.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Create release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/UsageBar.exe dist/SHA256SUMS.txt \
+            --verify-tag --title "UsageBar $GITHUB_REF_NAME" --notes-file .github/release-notes.md $pre

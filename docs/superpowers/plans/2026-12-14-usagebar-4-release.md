@@ -210,7 +210,11 @@ AboutContent = "An unofficial program that shows Claude Code subscription usage 
 권장 노력: **high**(커밋 기록 다시 쓰기와 첫 원격 실행이 있다).
 
 - [ ] **Step 1: 커밋 작성자 다시 쓰기 (Nas가 실행, 확인 4)** — 그 전에 푸시하지 않는다.
-  1. GitHub → Settings → Emails에서 "Keep my email addresses private"를 켜고, 거기 보이는 noreply 주소(`숫자+NasKim311@users.noreply.github.com` 형태)를 확인한다. "Block command line pushes that expose my email"도 켠다.
+  0. 준비(다시 쓰기 전, R4 검토 결정 2026-12-22):
+     - 집 PC: `git status`가 깨끗하고 `git fetch origin && git status`에 "앞섬"이 없는지 본다. 올리지 않은 커밋이 있으면 지금 푸시하고 회사 PC에서 받는다. 5가 끝날 때까지 집 PC에서는 작업하지 않는다.
+     - 회사 PC: R4 변경(Step 2~4와 이 계획)을 먼저 커밋한다(푸시는 하지 않는다). `git status`에 고친 파일이 없어야 한다(되돌릴 때 쓰는 `reset --hard`가 고친 내용을 지우므로). `git rev-parse origin/main` 값을 적어 둔다.
+     - `git ls-remote origin`으로 원격에 main 말고 다른 브랜치·태그가 없는지 본다(있으면 예전 커밋이 남는다). 저장소 화면에서 포크 수를 본다(포크에 남은 기록은 지울 수 없다). Settings → Branches에서 main에 강제 푸시를 막는 규칙이 없는지 본다.
+  1. GitHub → Settings → Emails에서 "Keep my email addresses private"를 켜고, 거기 보이는 noreply 주소(`숫자+NasKim311@users.noreply.github.com` 형태)를 확인한다. "Block command line pushes that expose my email"도 켠다(계정에 등록된 메일이 든 커밋을 실수로 푸시하면 거부된다).
   2. 레포 루트에서(Git Bash, `<noreply>`를 1의 주소로 바꿔서):
 
 ```bash
@@ -224,10 +228,11 @@ export GIT_COMMITTER_NAME="NasKim311" GIT_COMMITTER_EMAIL="<noreply>"
 git log --format='%an <%ae> | %cn <%ce>' main | sort -u
 ```
 
-  3. 마지막 명령이 한 줄만(`NasKim311 <noreply> | NasKim311 <noreply>`) 보이면 `git push --force-with-lease origin main`. 이상하면 푸시하지 말고 `git reset --hard backup/before-author-rewrite`로 되돌린다.
+  3. 마지막 명령이 한 줄만(`NasKim311 <noreply> | NasKim311 <noreply>`) 보이면 `git push --force-with-lease=main:<0에서 적은 값> origin main`(기대값을 직접 적어, 편집기의 자동 fetch가 있어도 다른 PC의 푸시를 덮어쓰지 않게 한다. 거부되면 다른 PC가 그사이 푸시한 것이니 멈추고 확인한다). 이상하면 푸시하지 말고 `git reset --hard backup/before-author-rewrite`로 되돌린다.
   4. 정리: `git update-ref -d refs/original/refs/heads/main`, `git branch -D backup/before-author-rewrite`(푸시한 결과를 GitHub에서 확인한 뒤).
-  - 알아둘 점: 예전 커밋은 GitHub에서 커밋 번호로 한동안 열릴 수 있고, 이미 받아 간 사람의 사본에는 남는다. 완전히 지우려면 GitHub 지원에 요청해야 한다. 다른 PC에 이 레포 사본이 있으면 새로 받아야 한다.
-- [ ] **Step 2: `.github/workflows/build.yml` 쓰기** (확인 5, 6)
+  5. 집 PC(4 뒤): `git pull` 하지 않는다(예전 기록이 합쳐져 다시 올라간다). 0에서 깨끗했음을 확인했으니 `git fetch origin && git reset --hard origin/main`, 그다음 그 레포에서도 `git config user.name "NasKim311"`, `git config user.email "<noreply>"`를 하고 `git log -1 --format='%an <%ae>'`로 확인한다(집 PC의 전역 작성자 메일이 새 커밋에 드러나지 않게).
+  - 알아둘 점: 예전 커밋은 GitHub에서 커밋 번호로 한동안 열릴 수 있고, 이미 받아 간 사람의 사본에는 남는다. 완전히 지우려면 GitHub 지원에 요청해야 한다. 다른 PC 사본은 5대로 맞춘다. 워크플로 파일이 든 커밋 푸시가 거부되면(토큰에 workflow 범위 없음) `gh auth refresh -s workflow`.
+- [x] **Step 2: `.github/workflows/build.yml` 쓰기** (확인 5, 6)
 
 ```yaml
 name: build
@@ -244,13 +249,14 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build
         shell: cmd
-        run: call build.cmd
+        run: call .\build.cmd
       - name: Test
         shell: cmd
         run: dist\tests.exe
@@ -259,6 +265,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: windows-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -267,7 +274,7 @@ jobs:
           persist-credentials: false
       - name: Build
         shell: cmd
-        run: call build.cmd
+        run: call .\build.cmd
       - name: Test
         shell: cmd
         run: dist\tests.exe
@@ -295,13 +302,14 @@ jobs:
             --verify-tag --title "UsageBar $GITHUB_REF_NAME" --notes-file .github/release-notes.md $pre
 ```
 
+  - 작업마다 제한 시간 15분(테스트가 멈춰도 기본 360분 동안 기다리지 않게), 빌드는 `call .\build.cmd`(계획의 다른 명령과 같은 표기). R4 검토 결정 2026-12-22.
   - 태그 이름은 `${{ }}`로 명령에 끼우지 않고 환경 변수 `GITHUB_REF_NAME`으로만 읽는다(이름에 든 글자가 명령으로 실행되지 않게).
-- [ ] **Step 3: `.github/release-notes.md` 쓰기** (확인 8) — 한국어 뒤에 영어. README 링크, "Windows의 PC 보호(SmartScreen) 창이 뜨면 추가 정보 → 실행", `certutil -hashfile UsageBar.exe SHA256` 결과가 `SHA256SUMS.txt`와 같은지 확인, 비공식 고지.
-- [ ] **Step 4: 로컬 확인** — `cmd //c .\\build.cmd`, `dist/tests.exe` 통과. 버전 추출 명령을 Git Bash에서 돌려 `0.1.0`이 나오는지, 태그 이름 `v0.1.0`·`v0.1.0-rc.1`은 통과하고 `v0.2.0`은 실패하는지 같은 셸 코드로 확인한다.
+- [x] **Step 3: `.github/release-notes.md` 쓰기** (확인 8) — 한국어 뒤에 영어. README 링크, "Windows의 PC 보호(SmartScreen) 창이 뜨면 추가 정보 → 실행", `certutil -hashfile UsageBar.exe SHA256` 결과가 `SHA256SUMS.txt`와 같은지 확인, 비공식 고지, 파일 이름은 `UsageBar.exe` 그대로(브라우저가 `UsageBar (1).exe`처럼 바꿨으면 고치기).
+- [x] **Step 4: 로컬 확인** — `cmd //c .\\build.cmd`, `dist/tests.exe` 통과. 버전 추출 명령을 Git Bash에서 돌려 `0.1.0`이 나오는지, 태그 이름 `v0.1.0`·`v0.1.0-rc.1`은 통과하고 `v0.2.0`은 실패하는지 같은 셸 코드로 확인한다.
 - [ ] **Step 5: 원격 실행 (Nas가 푸시)** — Nas가 커밋하고 `git push`한다. GitHub의 Actions 탭에서 `build`가 초록색인지 본다(Nas가 허락하면 Claude가 `gh run list`로 읽는다). 러너에서만 실패하는 테스트가 있으면 멈추고 Nas에게 보고한다.
 - [ ] **Step 6: 시험 배포 (Nas가 태그 푸시, 확인 7)** — `git tag v0.1.0-rc.1 && git push origin v0.1.0-rc.1`. Releases에 Pre-release가 생기고 `UsageBar.exe`, `SHA256SUMS.txt`가 붙었는지 본다. 받은 exe의 `certutil` 해시가 `SHA256SUMS.txt`와 같은지 확인한다.
 - [ ] **Step 7: 시험 배포 지우기 (Nas가 실행)** — `gh release delete v0.1.0-rc.1 --cleanup-tag --yes`(또는 GitHub 화면에서 Release와 태그 삭제), 로컬 태그 `git tag -d v0.1.0-rc.1`.
-- [ ] **Step 8: 검토, 마무리** (공통)
+- [ ] **Step 8: 검토, 마무리** (공통) — Step 2~4 검토(2026-12-22): reviewer 8건(중간 1, 낮음 7), review-checker 판단(두 번은 연결 오류로 중단, 세 번째 완료). Nas 결정(추천대로): Step 1에 준비(0)·기대값을 적은 강제 푸시·집 PC 맞추기(5)·알아둘 점 보강, 작업 제한 시간 15분, `call .\build.cmd`, 배포 설명에 이름 바뀐 경우 안내. 해시 파일 별표는 그대로. Step 5~7 뒤에 체크한다.
 
 ## R5. 배포 전 점검
 
