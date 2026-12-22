@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace UsageBar
 {
-    // 7.2.3 최상위 창 이벤트 거르기와 7.1 2 겹침 방식 숨김 판단(순수 로직).
+    // 7.2.3 최상위 창 이벤트 거르기, 7.1 2 겹침 방식 숨김 판단, 붙인 창의 자리 계산과 같은 자리 판정(순수 로직).
     public static class WindowRules
     {
         public const uint AppWindowStyle = 0x00040000;   // WS_EX_APPWINDOW
@@ -44,6 +44,25 @@ namespace UsageBar
         public static bool HiddenByAutoHide(bool attached, BarForm form, bool taskbarOffScreen)
         {
             return !attached && form != BarForm.Hidden && taskbarOffScreen;
+        }
+
+        // 붙인 창의 자리(작업표시줄 클라이언트 좌표). rect는 배치에 쓴 작업표시줄 사각형(basis) 기준의 화면 좌표다(BarPlacement 결과).
+        // 지금 작업표시줄 위치가 아니라 basis에 대한 상대 자리로 놓는다. 그래야 작업표시줄이 자동 숨김으로 내려가 있는 동안
+        // 폭이 바뀌어도(자물쇠 생김·없어짐 등) 작업표시줄과 함께 내려간 자리에 놓이고, 다시 올라오면 제자리에 보인다(7.2.3, 전체 검토 C1).
+        // now: 지금 작업표시줄 창 사각형(basis가 비어 있으면 대신 쓴다). clientOriginX·Y: 지금 작업표시줄 창 왼쪽 위 모서리의 클라이언트 좌표(테두리가 없으면 0, 0).
+        public static void ChildPosition(PxRect rect, PxRect basis, PxRect now, int clientOriginX, int clientOriginY, out int x, out int y)
+        {
+            PxRect from = basis.IsEmpty ? now : basis;
+            x = rect.Left - from.Left + clientOriginX;
+            y = rect.Top - from.Top + clientOriginY;
+        }
+
+        // 미니 창을 옮기지 않아도 되는가. 보이고 있고, 실제로 넘길 자리(x, y)와 화면 사각형이 모두 지난번과 같을 때만 건너뛴다.
+        // 넘길 자리만 비교하면 숨은 동안 놓은 자리도 다시 나타난 뒤 그대로 맞다(전체 검토 C1). 화면 사각형도 같아야 하므로
+        // 작업표시줄 자체가 옮겨지면 예전처럼 SetWindowPos(HWND_TOP)를 다시 불러 맨 앞으로 올린다(C1 검토 4).
+        public static bool SamePlace(bool visible, PxRect shown, int placedX, int placedY, PxRect rect, int x, int y)
+        {
+            return visible && x == placedX && y == placedY && rect.Equals(shown);
         }
 
         // 바탕 화면과 작업표시줄은 전체 화면 앱이 아니다.
@@ -179,7 +198,7 @@ namespace UsageBar
         public void SetState(BarState newState)
         {
             state = newState;
-            foreach (Slot slot in slots.Values) Place(slot);
+            foreach (Slot slot in new List<Slot>(slots.Values)) Place(slot);   // 다시 들어온 메시지가 목록을 바꿔도 안전하게 복사본으로 돈다(전체 검토 C10)
         }
 
         // 메뉴·대화상자·패널이 떠 있는 동안 툴팁을 띄우지 않는다(6.4, D4 결정). 켜면 떠 있는 툴팁도 닫는다.
@@ -567,7 +586,7 @@ namespace UsageBar
             Exception error = null;
             try
             {
-                shownOk = slot.Window.Show(window, key, () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height, hover));
+                shownOk = slot.Window.Show(window, slot.Rect, key, () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height, hover));
             }
             catch (Exception ex)
             {
@@ -622,7 +641,7 @@ namespace UsageBar
                 if (disposed || idObject != Native.OBJID_WINDOW || idChild != Native.CHILDID_SELF || hwnd == IntPtr.Zero) return;
                 if (eventType == Native.EVENT_SYSTEM_FOREGROUND)
                 {
-                    foreach (Slot slot in slots.Values)
+                    foreach (Slot slot in new List<Slot>(slots.Values))
                     {
                         if (slot.Window.Attached) continue;
                         slot.Window.KeepOnTop();
@@ -660,7 +679,7 @@ namespace UsageBar
             if (objectHook != IntPtr.Zero) Native.UnhookWinEvent(objectHook);
             if (foregroundHook != IntPtr.Zero) Native.UnhookWinEvent(foregroundHook);
             tooltip.Dispose();
-            foreach (Slot slot in slots.Values) slot.Window.Dispose();
+            foreach (Slot slot in new List<Slot>(slots.Values)) slot.Window.Dispose();
             slots.Clear();
         }
     }

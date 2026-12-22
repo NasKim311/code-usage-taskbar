@@ -58,6 +58,8 @@ namespace UsageBar
         private readonly bool attached;
         private string paintKey;
         private PxRect shown;
+        private int placedX;   // 실제로 SetWindowPos에 넘긴 자리(붙인 창은 작업표시줄 클라이언트 좌표). 같은 자리인지 이것으로 본다(전체 검토 C1)
+        private int placedY;
         private bool visible;
         private bool hover;
         private bool pressed;   // 이 창에서 왼쪽 단추를 눌렀다(다른 곳에서 눌러 끌고 와 뗀 것은 클릭이 아니다)
@@ -108,9 +110,10 @@ namespace UsageBar
             return false;
         }
 
-        // rect: 화면 좌표(BarPlacement 결과). key가 같으면 다시 그리지 않고, 사각형이 같으면 옮기지 않는다(7.2.3).
+        // rect: 화면 좌표(BarPlacement 결과), basis: 그 계산에 쓴 작업표시줄 사각형(비어 있으면 지금 작업표시줄 사각형).
+        // key가 같으면 다시 그리지 않고, 놓을 자리와 크기가 같으면 옮기지 않는다(7.2.3).
         // 띄우면 true. 레이어드 창 갱신이 실패하면 예전 그림이 새 자리·크기로 보이지 않게(앱 단추와 겹침, 7장) 숨기고 false(D8 결정).
-        public bool Show(PxRect rect, string key, Func<Bitmap> paint)
+        public bool Show(PxRect rect, PxRect basis, string key, Func<Bitmap> paint)
         {
             if (Handle == IntPtr.Zero || rect.IsEmpty) return false;
             bool resized = !visible || rect.Width != shown.Width || rect.Height != shown.Height;
@@ -128,21 +131,25 @@ namespace UsageBar
                     paintKey = key;
                 }
             }
-            if (visible && rect.Equals(shown)) return true;
             int x = rect.Left;
             int y = rect.Top;
             if (attached)
             {
-                var point = new Native.POINT();
-                point.X = x;
-                point.Y = y;
-                Native.ScreenToClient(Taskbar, ref point);   // 자식 창은 작업표시줄 클라이언트 좌표로 놓는다
-                x = point.X;
-                y = point.Y;
+                // 자식 창은 작업표시줄 클라이언트 좌표로 놓는다. 지금 작업표시줄 위치(자동 숨김으로 내려가 있을 수 있음)가 아니라
+                // 배치에 쓴 사각형(basis) 기준으로 계산한다(7.2.3, 전체 검토 C1).
+                PxRect now = Native.WindowRect(Taskbar);
+                var origin = new Native.POINT();
+                origin.X = now.Left;
+                origin.Y = now.Top;
+                Native.ScreenToClient(Taskbar, ref origin);
+                WindowRules.ChildPosition(rect, basis, now, origin.X, origin.Y, out x, out y);
             }
+            if (WindowRules.SamePlace(visible, shown, placedX, placedY, rect, x, y)) return true;
             Native.SetWindowPos(Handle, attached ? Native.HWND_TOP : Native.HWND_TOPMOST, x, y, rect.Width, rect.Height,
                 Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
             shown = rect;
+            placedX = x;
+            placedY = y;
             visible = true;
             return true;
         }

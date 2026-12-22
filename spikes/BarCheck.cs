@@ -72,7 +72,7 @@ namespace UsageBarSpikes
                 {
                     BarForm form = placement.Form;
                     PxRect window = placement.Window;
-                    bar.Show(window, "check", () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height, hover));
+                    bar.Show(window, rect, "check", () => BarPainter.Paint(form, model, theme, scale, window.Width, window.Height, hover));
                 }
                 bar.Pressed += delegate { menu.Close(); };
                 bar.RightClick += async delegate
