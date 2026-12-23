@@ -238,11 +238,17 @@ namespace UsageBar
         // IO·권한 오류는 null로 끝낸다. 그 밖의 예외(프로그램 오류)는 호출한 쪽(C5 브리지가 모두 받음)으로 넘긴다.
         public static UsageSnapshot SaveMerged(string path, RateLimitsInput input, long now)
         {
-            try { return SaveMergedOnce(path, input, now); }
+            return SaveMerged(path, input, now, null);
+        }
+
+        // beforeWrite: 테스트에서 읽은 뒤·쓰기 전에 다른 세션의 저장을 끼워 넣는다(시도 번호 0, 1).
+        internal static UsageSnapshot SaveMerged(string path, RateLimitsInput input, long now, Action<int> beforeWrite)
+        {
+            try { return SaveMergedOnce(path, input, now, beforeWrite, 0); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             Thread.Sleep(50);
-            try { return SaveMergedOnce(path, input, now); }
+            try { return SaveMergedOnce(path, input, now, beforeWrite, 1); }
             catch (IOException ex) { ErrorLog.Write("UsageStore.Save", ex); }
             catch (UnauthorizedAccessException ex) { ErrorLog.Write("UsageStore.Save", ex); }
             return null;
@@ -264,7 +270,7 @@ namespace UsageBar
             catch (UnauthorizedAccessException) { }
         }
 
-        private static UsageSnapshot SaveMergedOnce(string path, RateLimitsInput input, long now)
+        private static UsageSnapshot SaveMergedOnce(string path, RateLimitsInput input, long now, Action<int> beforeWrite, int attempt)
         {
             LoadResult current = Load(path);
             if (current.Status == LoadStatus.Corrupt && !input.Present) return null;   // 파일이 있으면 건드리지 않는다
@@ -272,6 +278,7 @@ namespace UsageBar
             UsageSnapshot merged = UsageData.Merge(stored, input, now);
             if (merged == null) return stored;
             string tmp = path + "." + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture) + ".tmp";
+            if (beforeWrite != null) beforeWrite(attempt);
             // 읽을 때 없었으면 새로 만들기만, 있었으면 교체만 한다. 그새 바뀌었으면 IOException → SaveMerged가 다시 읽어 병합한다(A1).
             SharedFile.WriteAtomic(path, UsageData.SerializeUsage(merged), tmp, current.Status != LoadStatus.Missing);
             return merged;

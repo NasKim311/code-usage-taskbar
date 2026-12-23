@@ -155,6 +155,59 @@ namespace UsageBar.Tests
             }
         }
 
+        // 전체 검토 A3(c): 입력 앞에 UTF-8 BOM이 있어도 해석해 저장하고, --tee는 BOM까지 그대로 넘긴다.
+        [Test]
+        public static void InputWithBomIsParsedAndPassedThrough()
+        {
+            using (var dir = new TestDir())
+            {
+                byte[] input = new UTF8Encoding(true).GetPreamble();
+                byte[] body = new UTF8Encoding(false).GetBytes(Sample);
+                byte[] withBom = new byte[input.Length + body.Length];
+                Buffer.BlockCopy(input, 0, withBom, 0, input.Length);
+                Buffer.BlockCopy(body, 0, withBom, input.Length, body.Length);
+                var output = new MemoryStream();
+                StatusLineBridge.RunTee(new MemoryStream(withBom), output, dir.PathOf("usage.json"), Now);
+                Assert.BytesEqual(withBom, output.ToArray(), "tee passes the BOM through");
+                Assert.Equal(LoadStatus.Ok, UsageStore.Load(dir.PathOf("usage.json")).Status, "saved despite the BOM");
+            }
+            using (var dir = new TestDir())   // 빈 폴더: 해석에 실패하면 파일 값이 아니라 --가 나온다
+            {
+                byte[] withBom = new UTF8Encoding(true).GetPreamble();
+                byte[] body = new UTF8Encoding(false).GetBytes(Sample);
+                byte[] input = new byte[withBom.Length + body.Length];
+                Buffer.BlockCopy(withBom, 0, input, 0, withBom.Length);
+                Buffer.BlockCopy(body, 0, input, withBom.Length, body.Length);
+                var shown = new MemoryStream();
+                StatusLineBridge.RunStatusLine(new MemoryStream(input), shown, dir.PathOf("usage.json"), Now);
+                Assert.Equal("5h 81% · 7d 59%", new UTF8Encoding(false).GetString(shown.ToArray()), "statusline reads past the BOM");
+            }
+        }
+
+        // 전체 검토 A3(d), 8장: usage.json이 손상되고 입력에 rate_limits가 없으면 값 없음(--)을 보이고 파일은 그대로 둔다.
+        [Test]
+        public static void StatusLineWithCorruptFileAndNoRateLimitsShowsDashes()
+        {
+            using (var dir = new TestDir())
+            {
+                string previous = ErrorLog.PathOverride;
+                ErrorLog.PathOverride = dir.PathOf("error.log");
+                try
+                {
+                    File.WriteAllText(dir.PathOf("usage.json"), "{broken");
+                    Assert.Equal("5h -- · 7d --", RunStatusLineText("{\"cwd\":\"x\"}", dir.PathOf("usage.json")), "no value");
+                    Assert.Equal("{broken", File.ReadAllText(dir.PathOf("usage.json")), "corrupt file left as is");
+                    string log = File.ReadAllText(dir.PathOf("error.log"));
+                    Assert.True(log.Contains("[UsageStore.Parse]"), "corruption logged (8장)");
+                    Assert.False(log.Contains("broken"), "no file content in the log");
+                }
+                finally
+                {
+                    ErrorLog.PathOverride = previous;
+                }
+            }
+        }
+
         [Test]
         public static void ExitCodeIsZeroEvenIfStdoutFails()
         {

@@ -239,6 +239,56 @@ namespace UsageBar.Tests
             }
         }
 
+        // 전체 검토 A1·A3(a·b): 읽은 뒤 다른 세션이 usage.json을 만들면 첫 시도는 덮지 않고 실패하고,
+        // 다시 시도에서 그 값을 읽어 병합한다(예전에는 쓰는 순간 파일이 있으면 교체해 다른 세션의 7일 값을 지웠다).
+        [Test]
+        public static void SaveRetriesAndMergesWhenAnotherSessionWroteFirst()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("usage.json");
+                string other = UsageData.SerializeUsage(UsageData.Merge(null, Only(null, new LimitWindow(30, S)), Now));
+                var attempts = new System.Collections.Generic.List<int>();
+                UsageSnapshot s = UsageStore.SaveMerged(path, Only(new LimitWindow(10, F), null), Now, attempt =>
+                {
+                    attempts.Add(attempt);
+                    if (attempt == 0) File.WriteAllText(path, other);   // 이 세션이 읽은 뒤(파일 없음) 다른 세션이 먼저 저장
+                });
+                Assert.Equal(2, attempts.Count, "first attempt failed, second one wrote");
+                Assert.NotNull(s, "saved on retry");
+                Assert.Equal(10.0, s.FiveHour.UsedPercentage, "own five_hour value");
+                Assert.NotNull(s.SevenDay, "the other session's seven_day kept");
+                Assert.Equal(30.0, s.SevenDay.UsedPercentage, "the other session's seven_day value");
+                LoadResult stored = UsageStore.Load(path);
+                Assert.Equal(30.0, stored.Snapshot.SevenDay.UsedPercentage, "file keeps both windows");
+                Assert.Equal(10.0, stored.Snapshot.FiveHour.UsedPercentage, "file has the merged five_hour");
+            }
+        }
+
+        // 4.2: 읽은 뒤 표시 초기화(6.5)로 usage.json이 지워지면 첫 시도는 예전 값을 되살리지 않고 실패하고,
+        // 다시 시도에서 입력 값만 새로 저장한다(계정 전환 뒤 이전 계정 값이 돌아오지 않게).
+        [Test]
+        public static void SaveDoesNotResurrectValuesDeletedAfterRead()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("usage.json");
+                File.WriteAllText(path, UsageData.SerializeUsage(UsageData.Merge(null, Only(null, new LimitWindow(30, S)), Now)));
+                var attempts = new System.Collections.Generic.List<int>();
+                UsageSnapshot s = UsageStore.SaveMerged(path, Only(new LimitWindow(10, F), null), Now, attempt =>
+                {
+                    attempts.Add(attempt);
+                    if (attempt == 0) File.Delete(path);   // 이 세션이 읽은 뒤 표시 초기화
+                });
+                Assert.Equal(2, attempts.Count, "first attempt failed, second one wrote");
+                Assert.NotNull(s, "saved on retry");
+                Assert.Equal(10.0, s.FiveHour.UsedPercentage, "own five_hour value");
+                Assert.Null(s.SevenDay, "the cleared seven_day is not brought back");
+                LoadResult stored = UsageStore.Load(path);
+                Assert.Null(stored.Snapshot.SevenDay, "file has no old seven_day");
+            }
+        }
+
         [Test]
         public static void SaveFailureIsSwallowed()
         {

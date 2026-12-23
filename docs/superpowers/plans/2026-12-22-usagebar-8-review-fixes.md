@@ -33,7 +33,9 @@
 - [x] **Step 10: `CLAUDE_CONFIG_DIR` 완전한 경로 (B6, 낮음)** — 완전한 경로가 아니면 BadConfigDir, `USERPROFILE`이 없으면 `Environment.GetFolderPath(UserProfile)`. 테스트.
   - 2026-12-22 구현: `AppPaths.ClaudeConfigDir`가 완전한 경로가 아닌 `CLAUDE_CONFIG_DIR`에 ArgumentException(기존 흐름이 BadConfigDir·상태 읽기 path-error로 처리), `USERPROFILE`이 없으면 사용자 폴더 함수(기본 GetFolderPath), 그것도 없으면 예외. `IsFullPath`를 GitBash에서 `AppPaths`로 옮겨 함께 씀. 테스트 `ClaudeConfigDirNeedsAFullPath`. 설계서 3장은 Step 1에서 반영됨.
   - 검토 반영(Nas 결정: 추천대로): 사용자 폴더도 모르면 거부(같은 안내)를 설계서 3장·머리 기록에 적음, 경계 테스트 추가(`C:`, 따옴표 값, `//서버/…`, USERPROFILE 공백·우선순위), 안내 창(한/영)과 README 한/영 193줄에 전체 경로 형식 보충. 앞쪽 공백 Trim은 그대로. 빌드 ok, 테스트 257개 3회 통과.
-- [ ] **Step 11: 브리지 테스트 보강 (A3 a·c·d)** — Step 4 회귀(같이 넣음), 입력 앞 BOM 제거, 손상 + `rate_limits` 없음 때 `--statusline` 출력.
+- [x] **Step 11: 브리지 테스트 보강 (A3 a·c·d)** — Step 4 회귀(같이 넣음), 입력 앞 BOM 제거, 손상 + `rate_limits` 없음 때 `--statusline` 출력.
+  - 2026-12-23 구현: `UsageStore.SaveMerged`에 읽은 뒤·쓰기 전에 끼워 넣는 internal 오버로드(`beforeWrite`, 시도 번호), 테스트 `SaveRetriesAndMergesWhenAnotherSessionWroteFirst`(쓰는 순간 파일 유무로 되돌리면 실패 확인), `InputWithBomIsParsedAndPassedThrough`, `StatusLineWithCorruptFileAndNoRateLimitsShowsDashes`(8장 `5h -- · 7d --`). 
+  - 검토 반영(Nas 결정: 추천대로): BOM 테스트의 `--statusline` 부분을 빈 폴더에서 따로 실행, 손상 테스트에 `[UsageStore.Parse]` 기록과 파일 내용 미기록 확인, 읽은 뒤 표시 초기화로 지워진 경우 테스트 `SaveDoesNotResurrectValuesDeletedAfterRead` 추가(쓰는 순간 파일 유무로 되돌리면 실패 확인). 재시도 뒤 임시 파일 확인은 그대로(같은 이름이라 못 잡고 Step 4 테스트가 확인). 빌드 ok, 테스트 261개 3회 통과.
 - [ ] **Step 12: Nas 화면 확인과 배포 여부** — 자동 숨김 작업표시줄에서 100% 도달·초기화 때 미니 창이 보이는지(가능하면), 175%가 아니어도 패널 열기·닫기, 첫 실행 안내. 그 뒤 v0.1.4 배포 여부를 정한다.
   - 함께 정할 것: v0.1.4 릴리스 노트에 "v0.1.3 이하에서 `time`·`!`로 시작하는 statusline을 연결했다면 연결 해제 후 README 수동 설정을 따르세요" 한 줄(Step 8 참고), README의 "자동 연결을 하지 않는 경우"에 Step 6 동작(다시 쓸 수 없는 값, exe 경로의 쓸 수 없는 글자)을 넣을지, 예전 버전이 "연결된 상태"로 만든 `settings.json.original`을 릴리스 노트에 적을지(Step 9 참고), 설계서 1장 알려진 한계와 README 283줄을 "`CLAUDE_CONFIG_DIR`를 셸 프로필이나 설정 파일의 `env`(사용자·관리 설정)에만 두었다면"으로 넓힐지(Step 10 참고).
 
