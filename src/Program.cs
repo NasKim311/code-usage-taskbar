@@ -31,14 +31,15 @@ namespace UsageBar
         private static int GuiMain(string[] args)
         {
             bool forceOverlay = Array.IndexOf(args, "--force-overlay") >= 0;   // 겹침 방식 수동 확인용(확인 7, T8)
-            bool created;
-            using (var mutex = new Mutex(true, MutexName, out created))
+            // 6.5: 이미 실행 중이면(권한이 달라 표식을 열 수 없는 경우 포함, 11단계) 실행 중인 쪽에 메뉴를 열라고 알리고 끝낸다.
+            Mutex owned = SingleInstance.OwnOrNull((out bool created) => new Mutex(true, MutexName, out created));
+            if (owned == null)
             {
-                if (!created)
-                {
-                    GuiApp.NotifyRunningInstance();
-                    return 0;
-                }
+                GuiApp.NotifyRunningInstance();
+                return 0;
+            }
+            using (Mutex mutex = owned)
+            {
                 try
                 {
                     // 3장, 9단계: 데이터 폴더를 모르면 안내하고 아무 파일도 만들지 않고 끝낸다. 처음 실행할 때만 본다
