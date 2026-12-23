@@ -15,4 +15,5 @@
 - [x] **Step 3: 간격 규칙** — 툴팁·패널이 작업표시줄 간격을 모니터 배율로 재는 계산을 한 함수로 모으고 테스트.
   - 2026-12-23 구현: `PopupLayout.PlaceNearTaskbar(…, gap, monitorScale)`가 간격을 `BarSizes.Scaled(gap, 모니터 배율)`로 재서 `Place`를 부름. 툴팁(`TooltipCard`)·패널(`PanelWindow.Arrange`)이 이것을 씀(동작 그대로). 테스트 `PopupGapUsesTheMonitorScaleNotTheZoom`(100~200%, 위쪽 작업표시줄 175%). 간격에 1.3배를 곱하면 실패함을 확인. 빌드·spikes ok, 291개 3회 통과.
   - 검토 반영(Nas 결정: 추천대로): ① 부르는 쪽 검사: 자리 계산을 `TooltipPainter.Place(TipTarget, out scale, out card)`(창 자리)와 `PanelPainter.Place(content, PopupAnchor, out geometry)`(카드 자리)로 그대로 옮김. 테스트 `TooltipPlaceZoomsTheCardNotTheGap`(100%·150%·위쪽 175%, 다크·라이트: 1.3배 크기·그림자, 모니터 배율 간격)과 `PanelPlaceZoomsTheCardNotTheGap`(100%·150%) ② 간격 테스트 기대값을 숫자로 직접(10·13·15·18·20), 올림 변이는 그대로(반올림은 BarPainterTests가 확인) ③ 12.1 PopupGap 줄을 Tooltip·PanelWindow·PopupWindow 줄에 합침 ④ PopupLayout 머리 주석. 간격에 1.3배, 크기·그림자·배치를 모니터 배율로 바꾸는 다섯 가지를 일부러 넣으면 각각 실패함을 확인. 빌드·spikes ok, 테스트 293개 3회 통과.
-- [ ] **Step 4: Nas 화면 확인** — 패널 열기·닫기·반전·다른 미니 창으로 옮김, 툴팁 지연·누른 뒤 숨김이 전과 같은지.
+- [x] **Step 4: Nas 화면 확인** — 패널 열기·닫기·반전·다른 미니 창으로 옮김, 툴팁 지연·누른 뒤 숨김이 전과 같은지.
+  - 2026-12-23 Nas 화면 확인 정상(패널 열기·닫기·반전·다른 미니 창·따라가기, 툴팁 지연·누른 뒤 숨김·막힘, 간격).
