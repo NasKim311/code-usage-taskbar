@@ -304,6 +304,13 @@ namespace UsageBar
             exePath = AppPaths.ExePath;
             owner = new OwnerWindow();
             owner.AddHandler(OnOwnerMessage);
+            // 6.5, 11단계 결정: 관리자 권한으로 실행 중이면 일반 권한으로 한 번 더 실행해도 메뉴가 뜨게 메뉴 알림 하나만 허용한다.
+            IntPtr ownerHandle = owner.Handle;
+            if (!SingleInstance.AllowMenuMessage(SingleInstance.IsElevated(), ShowMenuMessage,
+                m => Native.ChangeWindowMessageFilterEx(ownerHandle, m, Native.MSGFLT_ALLOW, IntPtr.Zero)))
+            {
+                ErrorLog.Note("Gui.MessageFilter", "ChangeWindowMessageFilterEx failed");
+            }
             host = new TaskbarHost(owner, forceOverlay);
             host.RightClick += delegate { ShowMenu(); };
             host.Pressed += delegate { CloseAppMenu(); };   // 미니 창은 눌러도 활성 창을 바꾸지 않아 메뉴가 스스로 닫히지 않는다(D5)

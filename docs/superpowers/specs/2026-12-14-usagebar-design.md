@@ -147,7 +147,8 @@ exe는 설치 없이 아무 폴더에서 실행 가능(포터블). README에서 
 | `src/AppConfig.cs` | config.json 로드/저장, 기본값, 값 검증 | Json, AppPaths(SharedFile), ErrorLog |
 | `src/AppPaths.cs` | 경로 계산, 공유 모드 읽기·원자적 쓰기 도우미(`SharedFile`) | — |
 | `src/ErrorLog.cs` | error.log 기록(입력 원문 제외), 크기 초과 시 이름 바꾸기, 쓰기 실패 무시 | AppPaths |
-| `src/GuiApp.cs` | GUI 흐름: 시작, usage.json·config.json 감시, 1분 타이머, 연결·자동 실행 상태 확인, 테마 변경, 두 번째 실행 메뉴, 패널 열기·닫기·다시 그리기와 툴팁 막기(6.7) | TaskbarHost, PanelWindow, PanelModel, AppMenu, UsageData, UsageFormatter, AppConfig, ClaudeSettings, AutoStart, Localization, BarWindow(주인 창), ErrorLog |
+| `src/SingleInstance.cs` | 실행 여부 표식 얻기(접근 거부도 실행 중), 관리자 권한이면 메뉴 알림 허용 판단(6.5, 11단계) | — |
+| `src/GuiApp.cs` | GUI 흐름: 시작, usage.json·config.json 감시, 1분 타이머, 연결·자동 실행 상태 확인, 테마 변경, 두 번째 실행 메뉴, 패널 열기·닫기·다시 그리기와 툴팁 막기(6.7) | TaskbarHost, PanelWindow, PanelModel, AppMenu, UsageData, UsageFormatter, AppConfig, ClaudeSettings, AutoStart, Localization, BarWindow(주인 창), SingleInstance, ErrorLog |
 | `src/AppMenu.cs` | 우클릭 메뉴 동작(6.5), 연결·해제 흐름(5.1·5.2), 대화상자(TaskDialog), 첫 실행(6.6) | GuiApp, ClaudeSettings, AutoStart, Localization, MenuWindow, BarWindow(주인 창), Win32(TaskDialog) |
 | `src/TaskbarHost.cs` | 작업표시줄 목록 관리(주·보조), 작업표시줄마다 미니 창 생성·제거, 자식 창 붙이기, 재연결, 다시 계산하는 시점, 미니 창 호버 전환(6.8), 툴팁 띄우기(6.4), 패널을 연 미니 창(`ActiveBar`)·위쪽 창 자리(`AnchorFor`)·미니 창 변화 알림(`WindowChanged`), 자동 숨김 때 직전 자리 유지(6.7) | Win32, TaskbarScanner, BarPlacement, BarWindow, BarPainter, TooltipCard, PanelWindow(`PopupAnchor`), Animation, ErrorLog |
 | `src/TaskbarScanner.cs` | 작업표시줄 한 개의 버튼·알림 영역·시계 사각형 수집(UI Automation, 실패 시 Win32) | UIAutomationClient, Win32 |
@@ -747,7 +748,7 @@ Windows 기본 툴팁 대신 직접 그린 카드를 미니 창 위(작업표시
 ### 7.3 탐색기 재시작 대응
 
 - 숨겨진 최상위 메시지 창을 하나 두고 `RegisterWindowMessage("TaskbarCreated")`를 받는다. 수신 시 1초 후 다시 붙인다.
-- 2초 점검 시 `IsWindow(부모)`가 거짓이면 같은 재연결을 수행한다.
+- 2초 점검 시 `IsWindow(부모)`가 거짓이면 같은 재연결을 수행한다. 관리자 권한으로 실행 중이면 UIPI 때문에 `TaskbarCreated`를 받지 못할 수 있고, 이때는 이 2초 점검으로 다시 붙는다(11단계 Step 2 검토).
 - 재연결은 주·보조 작업표시줄 목록 전체를 다시 만든다(7.4).
 - 새로 만든 작업표시줄 창(시작, 탐색기 재시작, 늦게 생긴 보조 작업표시줄)은 만든 뒤 1초·3초에 한 번씩 더 읽는다. 다 그려지기 전의 작업표시줄을 읽으면 앱 버튼이 없는 것으로 보고 자리를 잡은 채 남을 수 있기 때문이다(T3 검토, 2026-12-16 결정. 값은 7.4 4와 같음).
 
@@ -887,7 +888,7 @@ Windows 기본 툴팁 대신 직접 그린 카드를 미니 창 위(작업표시
 - **PanelModel**: 상태 우선순위, 상태별 머리·칩·띠·정보 칸·아래 줄 문구(한/영), 경로 불일치 띠(데이터가 없으면 다시 연결 띠 하나), 사용률·값 색.
 - **PanelWindow**: 패널 색, 배치·넘침(모든 상태·배율), 띠 줄바꿈(띄어쓰기에서), 톱니·Esc 입력, 톱니 호버·오래됨 흐림 그리기., 자리(10단계 Step 3: 카드는 모니터 배율 × 1.3으로 배치, 작업표시줄 간격은 모니터 배율로만 — 100%·150%)
 - **PanelFlow**: 패널 열기·닫기 흐름(6.8 D7). 새로 열 때 카드·그림자를 먼저 그린 뒤 움직임 시작, 움직임 끝은 선명한 그림, 닫기와 Closed 한 번, 닫히는 중 같은 자리 반전·다른 자리·다른 미니 창으로 옮김, 숨길 때 다시 오는 닫기(재진입), 배치·준비·장면 실패면 바로 닫음, 애니메이션 꺼짐, 자리 바뀜(Follow)은 배치부터 다시(10단계 Step 1)
-- **SingleInstance**: 실행 여부 표식(6.5). 처음 만든 쪽만 소유, 이미 있으면 실행 중, 실제로 열 수 없는 표식(모두 거부로 잠금)과 접근 거부(권한이 다른 인스턴스)도 실행 중, 다른 예외는 숨기지 않음(11단계 Step 1)
+- **SingleInstance**: 실행 여부 표식(6.5). 처음 만든 쪽만 소유, 이미 있으면 실행 중, 실제로 열 수 없는 표식(모두 거부로 잠금)과 접근 거부(권한이 다른 인스턴스)도 실행 중, 다른 예외는 숨기지 않음(11단계 Step 1), 관리자 권한이고 메뉴 알림이 있을 때만 그 알림 하나를 허용하고 실패는 알림(11단계 Step 2)
 - **PopupWindow**: 활성 창(메뉴·패널)이 WinForms 메시지 루프를 지나도 Esc·화살표·Enter를 받음, 그림자 창은 마우스 통과·카드 창만 활성, 그림자 창 자리, 나눠 그린 그림자·카드 = 한 장 그림., 툴팁·패널 공통 간격 함수(PlaceNearTaskbar)는 모니터 배율로만 잼(100~200%, 위쪽 작업표시줄 포함, 10단계 Step 3)
 - **Animation**: 시간 곡선 값(CSS와 같음), 전환 진행·도중 반전·효과 꺼짐, 패널 투명도·위치·크기와 기준점, 장면 줄여 그리기, 호버 중간 색.
 - **TaskbarHost**: 겹침 방식 숨김 판정(전체 화면, 자동 숨김), 자동 숨김만으로 숨은 경우 판정(패널 유지), 작업표시줄이 자동 숨김으로 내려가 있는 동안 폭이 바뀌어도 붙인 창이 배치에 쓴 작업표시줄 사각형 기준 자리에 놓이고 다시 나타난 뒤 보임(전체 검토 결정, 2026-12-22), 앱 창 이벤트 거르기(7.2.3), 셸 창은 전체 화면 앱이 아님.

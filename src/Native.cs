@@ -215,6 +215,13 @@ namespace UsageBar
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
+        public const uint MSGFLT_ALLOW = 1;
+
+        // 6.5, 11단계: 관리자 권한 창이 낮은 권한 프로세스의 메시지 하나를 받도록 허용한다(UIPI).
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool ChangeWindowMessageFilterEx(IntPtr hwnd, uint message, uint action, IntPtr changeFilterStruct);
+
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool GetCursorPos(out POINT point);

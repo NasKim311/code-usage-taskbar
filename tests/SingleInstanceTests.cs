@@ -57,6 +57,22 @@ namespace UsageBar.Tests
             Assert.Null(mutex, "already running");
         }
 
+        // 11단계 Step 2: 관리자 권한으로 실행 중일 때만 메뉴 알림 하나를 낮은 권한에서도 받도록 허용한다(6.5).
+        [Test]
+        public static void OnlyAnElevatedInstanceAllowsTheMenuMessage()
+        {
+            var asked = new System.Collections.Generic.List<uint>();
+            Func<uint, bool> allow = m => { asked.Add(m); return true; };
+            Assert.True(SingleInstance.AllowMenuMessage(false, 0xC123, allow), "not elevated: nothing to do");
+            Assert.Equal(0, asked.Count, "not elevated: the filter is left alone");
+            Assert.True(SingleInstance.AllowMenuMessage(true, 0, allow), "no registered message: nothing to do");
+            Assert.Equal(0, asked.Count, "no message: the filter is left alone");
+            Assert.True(SingleInstance.AllowMenuMessage(true, 0xC123, allow), "elevated: allowed");
+            Assert.Equal(1, asked.Count, "asked once");
+            Assert.Equal(0xC123u, asked[0], "only the menu message");
+            Assert.False(SingleInstance.AllowMenuMessage(true, 0xC123, m => false), "a failure is reported");
+        }
+
         [Test]
         public static void OtherFailuresAreNotHidden()
         {
