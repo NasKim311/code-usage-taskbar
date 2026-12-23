@@ -33,6 +33,25 @@ namespace UsageBar.Tests
             return input;
         }
 
+        // 두 번째 시도가 다른 프로그램의 파일 잡음으로 막혔을 때의 기록(ERROR_SHARING_VIOLATION).
+        private const string SharingViolation = "[UsageStore.Save] System.IO.IOException (0x80070020)";
+
+        // 시나리오마다 따로 둔 error.log에 기록하게 하고(동시에 돌린 다른 실행과 섞이지 않게), 그 내용을 돌려준다.
+        private static string WithOwnErrorLog(string logPath, System.Action action)
+        {
+            string old = ErrorLog.PathOverride;
+            ErrorLog.PathOverride = logPath;
+            try
+            {
+                action();
+            }
+            finally
+            {
+                ErrorLog.PathOverride = old;
+            }
+            return File.Exists(logPath) ? File.ReadAllText(logPath) : "";
+        }
+
         // ── 입력 해석 (12.1 UsageData) ──
 
         [Test]
@@ -244,24 +263,36 @@ namespace UsageBar.Tests
         [Test]
         public static void SaveRetriesAndMergesWhenAnotherSessionWroteFirst()
         {
-            using (var dir = new TestDir())
+            // 방금 쓴 usage.json이나 임시 파일을 다른 프로그램(백신·검색 색인)이 잠깐 잡으면 두 번째 시도의 교체가 공유 위반으로
+            // 막힐 수 있다(앱은 4.2대로 한 번만 다시 시도). 그 실패만 새 폴더에서 시나리오를 다시 돌린다(최대 3번).
+            // 병합이 틀리거나, 첫 시도가 덮어쓰거나, 다른 오류면 바로 실패한다.
+            for (int run = 1; ; run++)
             {
-                string path = dir.PathOf("usage.json");
-                string other = UsageData.SerializeUsage(UsageData.Merge(null, Only(null, new LimitWindow(30, S)), Now));
-                var attempts = new System.Collections.Generic.List<int>();
-                UsageSnapshot s = UsageStore.SaveMerged(path, Only(new LimitWindow(10, F), null), Now, attempt =>
+                using (var dir = new TestDir())
                 {
-                    attempts.Add(attempt);
-                    if (attempt == 0) File.WriteAllText(path, other);   // 이 세션이 읽은 뒤(파일 없음) 다른 세션이 먼저 저장
-                });
-                Assert.Equal(2, attempts.Count, "first attempt failed, second one wrote");
-                Assert.NotNull(s, "saved on retry");
-                Assert.Equal(10.0, s.FiveHour.UsedPercentage, "own five_hour value");
-                Assert.NotNull(s.SevenDay, "the other session's seven_day kept");
-                Assert.Equal(30.0, s.SevenDay.UsedPercentage, "the other session's seven_day value");
-                LoadResult stored = UsageStore.Load(path);
-                Assert.Equal(30.0, stored.Snapshot.SevenDay.UsedPercentage, "file keeps both windows");
-                Assert.Equal(10.0, stored.Snapshot.FiveHour.UsedPercentage, "file has the merged five_hour");
+                    string path = dir.PathOf("usage.json");
+                    string other = UsageData.SerializeUsage(UsageData.Merge(null, Only(null, new LimitWindow(30, S)), Now));
+                    var attempts = new System.Collections.Generic.List<int>();
+                    UsageSnapshot s = null;
+                    string log = WithOwnErrorLog(dir.PathOf("error.log"), () =>
+                    {
+                        s = UsageStore.SaveMerged(path, Only(new LimitWindow(10, F), null), Now, attempt =>
+                        {
+                            attempts.Add(attempt);
+                            if (attempt == 0) File.WriteAllText(path, other);   // 이 세션이 읽은 뒤(파일 없음) 다른 세션이 먼저 저장
+                        });
+                    });
+                    Assert.Equal(2, attempts.Count, "first attempt failed, second one wrote");
+                    if (s == null && run < 3 && log.Contains(SharingViolation)) continue;
+                    Assert.NotNull(s, "saved on retry: " + log);
+                    Assert.Equal(10.0, s.FiveHour.UsedPercentage, "own five_hour value");
+                    Assert.NotNull(s.SevenDay, "the other session's seven_day kept");
+                    Assert.Equal(30.0, s.SevenDay.UsedPercentage, "the other session's seven_day value");
+                    LoadResult stored = UsageStore.Load(path);
+                    Assert.Equal(30.0, stored.Snapshot.SevenDay.UsedPercentage, "file keeps both windows");
+                    Assert.Equal(10.0, stored.Snapshot.FiveHour.UsedPercentage, "file has the merged five_hour");
+                    return;
+                }
             }
         }
 
