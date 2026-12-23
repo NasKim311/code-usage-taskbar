@@ -13,6 +13,17 @@ namespace UsageBar
     {
         public const float CardWidth = 206f;
         public const int Gap = 10;                 // 작업표시줄과 카드 사이(6.4 위치, D4 결정)
+
+        // 툴팁 자리(10단계 Step 3): 카드·그림자는 모니터 배율 × 1.3으로 재고, 작업표시줄 간격은 모니터 배율로만 잰다(6장 앞, 6.4).
+        // 돌려주는 값은 그림자 여백을 더한 창 자리. scale은 1.3배 값(그리기·키에 씀), card는 카드 자리.
+        internal static PxRect Place(TipTarget target, out double scale, out PxRect card)
+        {
+            scale = PopupLayout.ZoomedScale(target.Scale);
+            Size size = Measure(target.Content, scale);
+            Padding margin = PopupPainter.ShadowMargin(PopupStyle.Tooltip(target.Theme.IsLight), scale);
+            card = PopupLayout.PlaceNearTaskbar(target.Anchor, target.Taskbar, target.Monitor, target.Work, size.Width, size.Height, Gap, target.Scale);
+            return new PxRect(card.Left - margin.Left, card.Top - margin.Top, card.Right + margin.Right, card.Bottom + margin.Bottom);
+        }
         private const float Edge = 13f;            // 좌우: 테두리 1 + 안쪽 여백 12
         private const float Top = 11f;             // 위: 테두리 1 + 안쪽 여백 10
         private const float Bottom = 11f;          // 아래: 안쪽 여백 10 + 테두리 1
@@ -428,12 +439,9 @@ namespace UsageBar
                     return false;
                 }
                 // 툴팁은 모니터 배율 × 1.3으로 그리고, 작업표시줄과의 간격만 모니터 배율로 잰다(6장 앞 글자 크기 키움).
-                double scale = PopupLayout.ZoomedScale(target.Scale);
-                Size card = TooltipPainter.Measure(target.Content, scale);
-                Padding margin = PopupPainter.ShadowMargin(PopupStyle.Tooltip(target.Theme.IsLight), scale);
-                PxRect place = PopupLayout.Place(target.Anchor, target.Taskbar, target.Monitor, target.Work, card.Width, card.Height,
-                    BarSizes.Scaled(TooltipPainter.Gap, target.Scale));
-                var rect = new PxRect(place.Left - margin.Left, place.Top - margin.Top, place.Right + margin.Right, place.Bottom + margin.Bottom);
+                double scale;
+                PxRect place;
+                PxRect rect = TooltipPainter.Place(target, out scale, out place);
                 string key = target.Content.Key + "|" + (target.Theme.IsLight ? "light" : "dark") + "|" + scale.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
                 TooltipContent content = target.Content;
                 BarTheme theme = target.Theme;

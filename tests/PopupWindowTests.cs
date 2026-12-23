@@ -68,6 +68,67 @@ namespace UsageBar.Tests
             Assert.True(Math.Abs(zoomed.Height - baseCard.Height * 1.3) <= 3, "tooltip height x 1.3: " + baseCard.Height + " -> " + zoomed.Height);
         }
 
+        // 10단계 Step 3(F3): 툴팁·패널의 작업표시줄 간격은 1.3배 하지 않고 모니터 배율로만 잰다(6장 앞, 6.4·6.7).
+        [Test]
+        public static void PopupGapUsesTheMonitorScaleNotTheZoom()
+        {
+            var taskbar = new PxRect(0, 1352, 2560, 1440);
+            var monitor = new PxRect(0, 0, 2560, 1440);
+            var anchor = new PxRect(2000, 1352, 2200, 1440);
+            double[] scales = { 1.0, 1.25, 1.5, 1.75, 2.0 };
+            int[] gaps = { 10, 13, 15, 18, 20 };
+            for (int i = 0; i < scales.Length; i++)
+            {
+                PxRect at = PopupLayout.PlaceNearTaskbar(anchor, taskbar, monitor, monitor, 300, 200, 10, scales[i]);
+                Assert.Equal(taskbar.Top - gaps[i], at.Bottom, "gap at " + scales[i] + " is 10 x monitor scale, not x 1.3");
+            }
+            var top = new PxRect(0, 0, 2560, 88);
+            Assert.Equal(88 + 18, PopupLayout.PlaceNearTaskbar(new PxRect(2000, 0, 2200, 88), top, monitor, monitor, 300, 200, 10, 1.75).Top, "below at 175%");
+            Assert.Equal(10, TooltipPainter.Gap, "tooltip gap (6.4)");
+            Assert.Equal(10, PanelPainter.Gap, "panel gap (6.7)");
+        }
+
+        // 툴팁 자리(10단계 Step 3): 카드·그림자는 모니터 배율 × 1.3, 작업표시줄 간격은 모니터 배율로만 잰다(6장 앞, 6.4).
+        [Test]
+        public static void TooltipPlaceZoomsTheCardNotTheGap()
+        {
+            var monitor = new PxRect(0, 0, 2560, 1440);
+            var bottomBar = new PxRect(0, 1352, 2560, 1440);
+            var topBar = new PxRect(0, 0, 2560, 88);
+            Check(bottomBar, new PxRect(0, 0, 2560, 1352), new PxRect(2000, 1352, 2200, 1440), 1.0, 10, true);
+            Check(bottomBar, new PxRect(0, 0, 2560, 1352), new PxRect(2000, 1352, 2200, 1440), 1.5, 15, true);
+            Check(topBar, new PxRect(0, 88, 2560, 1440), new PxRect(2000, 0, 2200, 88), 1.75, 18, false);
+        }
+
+        private static void Check(PxRect taskbar, PxRect work, PxRect anchor, double monitorScale, int gap, bool atBottom)
+        {
+            foreach (bool light in new[] { false, true })
+            {
+                var target = new TipTarget();
+                target.Content = SampleTip();
+                target.Theme = light ? BarTheme.Light : BarTheme.Dark;
+                target.Scale = monitorScale;
+                target.Anchor = anchor;
+                target.Taskbar = taskbar;
+                target.Monitor = new PxRect(0, 0, 2560, 1440);
+                target.Work = work;
+                double scale;
+                PxRect card;
+                PxRect window = TooltipPainter.Place(target, out scale, out card);
+                string at = monitorScale + (light ? " light" : " dark");
+                Assert.True(Math.Abs(scale - PopupLayout.ZoomedScale(monitorScale)) < 1e-9, "drawn at x 1.3: " + at);
+                Size size = TooltipPainter.Measure(target.Content, PopupLayout.ZoomedScale(monitorScale));
+                Assert.Equal(size.Width, card.Width, "card width at x 1.3: " + at);
+                Assert.Equal(size.Height, card.Height, "card height at x 1.3: " + at);
+                if (atBottom) Assert.Equal(taskbar.Top - gap, card.Bottom, "gap above the taskbar: " + at);
+                else Assert.Equal(taskbar.Bottom + gap, card.Top, "gap below the taskbar: " + at);
+                Assert.Equal(anchor.Right, card.Right, "right edges aligned: " + at);
+                Padding margin = PopupPainter.ShadowMargin(PopupStyle.Tooltip(light), PopupLayout.ZoomedScale(monitorScale));
+                Assert.Equal(new PxRect(card.Left - margin.Left, card.Top - margin.Top, card.Right + margin.Right, card.Bottom + margin.Bottom), window,
+                    "window = card + shadow at x 1.3: " + at);
+            }
+        }
+
         private static TooltipContent SampleTip()
         {
             var content = new TooltipContent();

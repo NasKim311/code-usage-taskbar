@@ -319,6 +319,14 @@ namespace UsageBar
         private const float GearSize = 28f;
         private const float GearRadius = 5f;
 
+        // 패널 자리(10단계 Step 3): 카드는 모니터 배율 × 1.3으로 배치하고, 작업표시줄 간격은 모니터 배율로만 잰다(6장 앞, 6.7).
+        // 돌려주는 값은 카드 자리.
+        internal static PxRect Place(PanelContent content, PopupAnchor at, out PanelGeometry geometry)
+        {
+            geometry = Arrange(content, PopupLayout.ZoomedScale(at.Scale));
+            return PopupLayout.PlaceNearTaskbar(at.Anchor, at.Taskbar, at.Monitor, at.Work, geometry.Card.Width, geometry.Card.Height, Gap, at.Scale);
+        }
+
         public static PanelGeometry Arrange(PanelContent content, double scale)
         {
             using (var fonts = new PanelFonts(scale))
@@ -1279,9 +1287,7 @@ namespace UsageBar
             // 패널은 모니터 배율 × 1.3으로 그리고, 작업표시줄과의 간격만 모니터 배율로 잰다(6장 앞 글자 크기 키움).
             PopupAnchor anchor = flow.Anchor;
             taskbarAtBottom = PopupLayout.TaskbarAtBottom(anchor.Taskbar, anchor.Monitor);
-            geometry = PanelPainter.Arrange(content, PopupLayout.ZoomedScale(anchor.Scale));
-            card = PopupLayout.Place(anchor.Anchor, anchor.Taskbar, anchor.Monitor, anchor.Work, geometry.Card.Width, geometry.Card.Height,
-                BarSizes.Scaled(PanelPainter.Gap, anchor.Scale));
+            card = PanelPainter.Place(content, anchor, out geometry);
         }
 
         private string CardKey()

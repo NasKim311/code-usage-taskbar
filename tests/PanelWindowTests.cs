@@ -26,6 +26,33 @@ namespace UsageBar.Tests
             return s;
         }
 
+        // 패널 자리(10단계 Step 3): 카드는 모니터 배율 × 1.3으로 배치하고, 작업표시줄 간격은 모니터 배율로만 잰다(6장 앞, 6.7).
+        [Test]
+        public static void PanelPlaceZoomsTheCardNotTheGap()
+        {
+            PanelContent content = Build(Snap(40, 4800, 54, ThreeDaysFour, 180), ConnectionState.Connected, Lang.Ko);
+            var monitor = new PxRect(0, 0, 2560, 1440);
+            double[] scales = { 1.0, 1.5 };
+            int[] gaps = { 10, 15 };
+            for (int i = 0; i < scales.Length; i++)
+            {
+                var at = new PopupAnchor();
+                at.Scale = scales[i];
+                at.Anchor = new PxRect(2000, 1352, 2200, 1440);
+                at.Taskbar = new PxRect(0, 1352, 2560, 1440);
+                at.Monitor = monitor;
+                at.Work = new PxRect(0, 0, 2560, 1352);
+                PanelGeometry geometry;
+                PxRect card = PanelPainter.Place(content, at, out geometry);
+                Assert.True(Math.Abs(geometry.Scale - PopupLayout.ZoomedScale(scales[i])) < 1e-9, "laid out at x 1.3: " + scales[i]);
+                Assert.Equal(geometry.Card.Width, card.Width, "card width: " + scales[i]);
+                Assert.Equal(geometry.Card.Height, card.Height, "card height: " + scales[i]);
+                Assert.True(card.Top > at.Work.Top, "not pulled into the work area: " + scales[i]);
+                Assert.Equal(at.Taskbar.Top - gaps[i], card.Bottom, "gap above the taskbar is 10 x monitor scale: " + scales[i]);
+                Assert.Equal(at.Anchor.Right, card.Right, "right edges aligned: " + scales[i]);
+            }
+        }
+
         private static PanelContent Build(UsageSnapshot s, ConnectionState connection, Lang lang)
         {
             return PanelModel.Build(s, connection, Now, new AppConfig(), lang, lang == Lang.Ko ? KoTime : EnTime, Kst);

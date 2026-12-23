@@ -58,7 +58,7 @@ namespace UsageBar
     public static class PopupLayout
     {
         // 2026-12-22 글자 크기 키움(6장 앞): 툴팁·메뉴·패널은 각 절의 치수를 모니터 배율 × 1.3으로 그린다.
-        // 작업표시줄과의 간격(gap)은 곱하지 않는다(부르는 쪽이 모니터 배율로 잰다).
+        // 작업표시줄과의 간격(gap)은 곱하지 않는다(툴팁·패널은 PlaceNearTaskbar가 모니터 배율로 잰다).
         public const double Zoom = 1.3;
 
         public static double ZoomedScale(double monitorScale)
@@ -77,6 +77,12 @@ namespace UsageBar
                 top = Clamp(top, work.Top, work.Bottom - height);
             }
             return new PxRect(left, top, left + width, top + height);
+        }
+
+        // 툴팁·패널 자리(10단계 Step 3): 카드는 1.3배로 그리지만 작업표시줄과의 간격 gap은 모니터 배율로만 잰다(6장 앞, 6.4·6.7).
+        public static PxRect PlaceNearTaskbar(PxRect anchor, PxRect taskbar, PxRect monitor, PxRect work, int width, int height, int gap, double monitorScale)
+        {
+            return Place(anchor, taskbar, monitor, work, width, height, BarSizes.Scaled(gap, monitorScale));
         }
 
         // 작업표시줄이 모니터 아래쪽 절반에 있으면 위에 띄운다. 세로 작업표시줄에서는 미니 창을 숨기므로(7.2.2) 위·아래만 본다.
