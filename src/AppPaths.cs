@@ -8,15 +8,80 @@ namespace UsageBar
     // 설계서 3장 파일 위치
     public static class AppPaths
     {
+        private static bool dataDirLooked;
+        private static string dataDir;
+
+        // 로컬 앱 데이터 폴더를 모르거나 완전한 경로가 아니면 null(9단계 결정, 3장 파일 위치): 상대 경로 "UsageBar"로
+        // 현재 폴더(사용자 프로젝트 등)에 파일을 만들지 않게 한다. 앱은 시작할 때 확인해 안내 후 끝내고, 브리지는 출력만 한다.
+        // 프로세스마다 한 번만 구한다(9단계 검토 3): 시작 때 확인을 통과하면 실행 중에 값이 바뀌어도 같은 폴더를 쓴다
+        // (이미 걸어 둔 파일 감시와도 같은 폴더). 여러 스레드가 동시에 처음 불러도 같은 값을 넣을 뿐이다.
+        public static string DataDirOrNull
+        {
+            get
+            {
+                if (!dataDirLooked)
+                {
+                    dataDir = DataDirFromLookup(() => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+                    dataDirLooked = true;
+                }
+                return dataDir;
+            }
+        }
+
+        // .NET 4.8의 GetFolderPath는 상대 경로·금지 문자 값이면 ArgumentException을 던진다. 그런 예외와 Path.Combine 예외는
+        // "모름"(null)으로 본다(9단계 검토 1): 브리지가 출력 전에 죽지 않게(4.3), 앱이 안내 없이 끝나지 않게.
+        public static string DataDirFromLookup(Func<string> localAppData)
+        {
+            try
+            {
+                return DataDirFrom(localAppData());
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        public static string DataDirFrom(string localAppData)
+        {
+            if (string.IsNullOrWhiteSpace(localAppData) || !IsFullPath(localAppData.Trim())) return null;
+            return Path.Combine(localAppData.Trim(), "UsageBar");
+        }
+
+        // 앱 전용: 시작할 때 DataDirOrNull을 확인한 뒤에만 쓴다.
         public static string DataDir
         {
-            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UsageBar"); }
+            get
+            {
+                string dir = DataDirOrNull;
+                if (dir == null) throw new InvalidOperationException("local application data folder is unknown");
+                return dir;
+            }
         }
 
         public static string UsagePath { get { return Path.Combine(DataDir, "usage.json"); } }
         public static string ConfigPath { get { return Path.Combine(DataDir, "config.json"); } }
         public static string BackupsDir { get { return Path.Combine(DataDir, "backups"); } }
-        public static string ErrorLogPath { get { return Path.Combine(DataDir, "error.log"); } }
+
+        // 데이터 폴더를 모르면 null(ErrorLog가 쓰지 않는다).
+        public static string ErrorLogPath
+        {
+            get
+            {
+                string dir = DataDirOrNull;
+                return dir == null ? null : Path.Combine(dir, "error.log");
+            }
+        }
+
+        // 브리지용: 데이터 폴더를 모르면 null(저장하지 않는다).
+        public static string UsagePathOrNull
+        {
+            get
+            {
+                string dir = DataDirOrNull;
+                return dir == null ? null : Path.Combine(dir, "usage.json");
+            }
+        }
 
         public static string ExePath
         {

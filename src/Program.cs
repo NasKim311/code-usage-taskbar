@@ -39,9 +39,16 @@ namespace UsageBar
                     GuiApp.NotifyRunningInstance();
                     return 0;
                 }
-                InstallErrorHandlers();
                 try
                 {
+                    // 3장, 9단계: 데이터 폴더를 모르면 안내하고 아무 파일도 만들지 않고 끝낸다. 처음 실행할 때만 본다
+                    // (이미 실행 중이면 두 번째 실행은 위에서 메뉴를 열게 하고 끝난다, 6.5).
+                    if (AppPaths.DataDirOrNull == null)
+                    {
+                        GuiApp.ShowNoDataFolder();
+                        return 1;
+                    }
+                    InstallErrorHandlers();
                     return GuiApp.Run(forceOverlay);
                 }
                 finally
@@ -74,8 +81,9 @@ namespace UsageBar
                 using (Stream stdout = Console.OpenStandardOutput())
                 {
                     long now = UnixTime.Now();
-                    if (mode == "--tee") StatusLineBridge.RunTee(stdin, stdout, AppPaths.UsagePath, now);
-                    else StatusLineBridge.RunStatusLine(stdin, stdout, AppPaths.UsagePath, now);
+                    string usagePath = AppPaths.UsagePathOrNull;   // 데이터 폴더를 모르면 null: 출력만 한다(3장, 9단계)
+                    if (mode == "--tee") StatusLineBridge.RunTee(stdin, stdout, usagePath, now);
+                    else StatusLineBridge.RunStatusLine(stdin, stdout, usagePath, now);
                 }
             }
             catch (Exception ex)

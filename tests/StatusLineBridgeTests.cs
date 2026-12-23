@@ -208,6 +208,33 @@ namespace UsageBar.Tests
             }
         }
 
+        // 9단계(3장 파일 위치, A4): 데이터 폴더를 모르면(usagePath null) --tee는 입력을 그대로 넘기고
+        // --statusline은 값 없음(--)을 보인다. 저장·다시 읽기는 하지 않는다.
+        [Test]
+        public static void WithoutDataFolderTheBridgeOnlyOutputs()
+        {
+            using (var dir = new TestDir())
+            {
+                string previous = ErrorLog.PathOverride;
+                ErrorLog.PathOverride = dir.PathOf("error.log");
+                try
+                {
+                    byte[] input = new UTF8Encoding(false).GetBytes(Sample);
+                    var teeOut = new MemoryStream();
+                    Assert.Equal(0, StatusLineBridge.RunTee(new MemoryStream(input), teeOut, null, Now), "tee exit code");
+                    Assert.BytesEqual(input, teeOut.ToArray(), "tee passes the input through");
+                    var shown = new MemoryStream();
+                    Assert.Equal(0, StatusLineBridge.RunStatusLine(new MemoryStream(input), shown, null, Now), "statusline exit code");
+                    Assert.Equal("5h -- · 7d --", new UTF8Encoding(false).GetString(shown.ToArray()), "no stored value to show");
+                    Assert.False(File.Exists(dir.PathOf("error.log")), "skipping the save is not an error");
+                }
+                finally
+                {
+                    ErrorLog.PathOverride = previous;
+                }
+            }
+        }
+
         [Test]
         public static void ExitCodeIsZeroEvenIfStdoutFails()
         {

@@ -65,9 +65,10 @@ namespace UsageBar
         }
 
         // 병합 결과를 돌려준다. 입력을 해석하지 못했거나 저장에 실패하면 null이다(파일은 다시 읽지 않는다).
-        // 입력을 해석하지 못하면 저장하지 않는다.
+        // 입력을 해석하지 못하면 저장하지 않는다. usagePath가 null(데이터 폴더를 모름, 3장)이면 아무것도 하지 않는다.
         private static UsageSnapshot Save(byte[] input, string usagePath, long now)
         {
+            if (usagePath == null) return null;
             RateLimitsInput parsed;
             try
             {
@@ -92,6 +93,7 @@ namespace UsageBar
 
         private static UsageSnapshot LoadOrNull(string usagePath)
         {
+            if (usagePath == null) return null;
             try
             {
                 LoadResult current = UsageStore.Load(usagePath);

@@ -10,6 +10,27 @@ namespace UsageBar.Tests
             return name => name == "CLAUDE_CONFIG_DIR" ? configDir : name == "USERPROFILE" ? @"C:\Users\nas" : null;
         }
 
+        // 9단계(3장 파일 위치, A4): 로컬 앱 데이터 폴더를 모르거나 완전한 경로가 아니면 데이터 폴더를 쓰지 않는다(null).
+        [Test]
+        public static void DataDirNeedsAFullLocalAppDataPath()
+        {
+            Assert.Equal(@"C:\Users\nas\AppData\Local\UsageBar", AppPaths.DataDirFrom(@"C:\Users\nas\AppData\Local"), "normal");
+            foreach (string bad in new[] { null, "", "   ", "Local", @"\Local", "C:" })
+                Assert.Null(AppPaths.DataDirFrom(bad), "unknown: " + (bad ?? "null"));
+        }
+
+        // 9단계 검토 1·5: .NET 4.8의 GetFolderPath는 이상한 값(상대 경로·금지 문자)을 예외로 던진다.
+        // 폴더를 구하는 쪽에서 예외를 잡아 "모름"(null)으로 본다. 그래야 브리지가 출력 전에 죽지 않는다(4.3).
+        [Test]
+        public static void DataDirIsUnknownWhenTheFolderLookupFails()
+        {
+            Assert.Null(AppPaths.DataDirFromLookup(() => { throw new ArgumentException("Absolute path information is required."); }), "lookup throws");
+            Assert.Null(AppPaths.DataDirFromLookup(() => @"C:\a|b"), "invalid character");
+            Assert.Null(AppPaths.DataDirFromLookup(() => ""), "empty");
+            Assert.Equal(@"\\server\share\UsageBar", AppPaths.DataDirFromLookup(() => @"\\server\share"), "UNC path");
+            Assert.NotNull(AppPaths.DataDirFromLookup(() => "C:/Users/nas/AppData/Local"), "forward slashes");
+        }
+
         [Test]
         public static void ClaudeConfigDirUsesEnvironmentVariable()
         {

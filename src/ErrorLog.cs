@@ -18,22 +18,37 @@ namespace UsageBar
             get { return PathOverride ?? AppPaths.ErrorLogPath; }
         }
 
+        // 데이터 폴더를 모르면 LogPath가 null이라 쓰지 않는다(3장, 9단계: 현재 폴더에 만들지 않음).
         public static void Write(string where, Exception ex)
         {
             string what = ex == null
                 ? "-"
                 : ex.GetType().FullName + " (0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture) + ")";
-            Append(LogPath, where, what, MaxBytes, DateTime.Now);
+            Append(SafeLogPath(), where, what, MaxBytes, DateTime.Now);
+        }
+
+        // 기록 경로를 구하다 예외가 나도 기록하는 쪽(마지막 catch 등)으로 번지지 않게 한다(3장: 쓰기 실패 무시, 9단계 검토 1).
+        private static string SafeLogPath()
+        {
+            try
+            {
+                return LogPath;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         // note에는 프로그램이 정한 고정 문구만 넣는다(사용자 입력·파일 내용 금지).
         public static void Note(string where, string note)
         {
-            Append(LogPath, where, note, MaxBytes, DateTime.Now);
+            Append(SafeLogPath(), where, note, MaxBytes, DateTime.Now);
         }
 
         public static void Append(string path, string where, string what, long maxBytes, DateTime now)
         {
+            if (path == null) return;
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path));

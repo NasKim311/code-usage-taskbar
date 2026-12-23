@@ -280,6 +280,13 @@ namespace UsageBar
             return 0;
         }
 
+        // 3장, 9단계: 로컬 앱 데이터 폴더를 모르면 안내하고 끝낸다(설정은 읽을 수 없으므로 OS 표시 언어를 따른다).
+        public static void ShowNoDataFolder()
+        {
+            Strings t = Strings.For(Localization.Resolve(null, CultureInfo.CurrentUICulture));
+            MessageBox.Show(t.NoDataFolderContent, t.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
         // 6.5: 두 번째 실행. 실행 중인 쪽의 주인 창에 메뉴를 열라고 알리고, 메뉴가 앞에 뜨도록 그 프로세스에 전경 권한을 넘긴다.
         public static void NotifyRunningInstance()
         {

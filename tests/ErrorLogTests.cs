@@ -5,6 +5,13 @@ namespace UsageBar.Tests
 {
     public static class ErrorLogTests
     {
+        // 9단계: 데이터 폴더를 모르면 경로가 null이고, 기록은 조용히 건너뛴다(현재 폴더에 만들지 않음).
+        [Test]
+        public static void AppendWithoutPathDoesNothing()
+        {
+            ErrorLog.Append(null, "Test", "note", 100, DateTime.Now);
+        }
+
         [Test]
         public static void WritesTypeAndWhereButNeverMessage()
         {
