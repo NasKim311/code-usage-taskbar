@@ -183,12 +183,12 @@ UsageBar shows the usage values that Claude Code passes to the statusline comman
 **When it does not connect automatically** (it shows a message and changes nothing):
 
 - Git for Windows (Git Bash) was not found. If you installed it somewhere other than the default location, add `CLAUDE_CODE_GIT_BASH_PATH` to settings.json as described in [Tell Claude Code where Git Bash is](#tell-claude-code-where-git-bash-is) and connect again.
-- settings.json is not valid JSON or not UTF-8 (including loose JSON such as single quotes, and an empty file), or it cannot be opened because another program is using it or access is denied.
+- settings.json is not valid JSON or not UTF-8 (including loose JSON such as single quotes, and an empty file), contains a value UsageBar cannot write back unchanged (such as a lone `\uD800`), or it cannot be opened because another program is using it or access is denied.
 - The original command chains commands (`&&`, `||`, `;`, `&`, `|`, newline).
 - The original command uses syntax UsageBar cannot check (`$(`, `${`, backtick, `$'`, `#`).
 - The original command starts with `time` or `!` (they only work at the very start of a command, so putting UsageBar in front of it would break it; the manual setup form below works).
 - `statusLine` is not an object, has a `type` other than `command`, or the command is empty.
-- The exe path contains `$` or `` ` `` (exit UsageBar, move it to another folder and run it again; if you turned on Start with Windows, turn it on again from the menu).
+- The exe path contains `$`, `` ` `` or an unusable character (exit UsageBar, move it to another folder and run it again; if you turned on Start with Windows, turn it on again from the menu).
 - The exe file name is not `UsageBar.exe` (exit UsageBar, rename it and run it again; if you turned on Start with Windows, turn it on again from the menu).
 - The path in the `CLAUDE_CONFIG_DIR` environment variable is not valid (it must be a full path starting with `C:\…` or `\\server\…`; `~` and relative paths are not supported).
 
@@ -280,7 +280,7 @@ Add the line below inside `env` (adjust the path to your installation). If `env`
 - claude.ai web and app usage counts toward the same limits, but shows up only when Claude Code gets its next response.
 - The official documentation does not say whether the statusline runs in IDE extensions or the desktop app. This README assumes Claude Code in a terminal.
 - Switching accounts with `/login` in the same settings folder can leave the previous account's values or mix them. Press **Reset display** after switching.
-- If you set `CLAUDE_CONFIG_DIR` only in a shell profile (such as `.bashrc`), UsageBar does not know it (it sees only environment variables set at sign-in). Check the target path in the connect confirmation.
+- If you set `CLAUDE_CONFIG_DIR` only in a shell profile (such as `.bashrc`) or in the `env` of a Claude Code settings file (user or managed settings), UsageBar does not know it (it reads this value only from Windows environment variables). Check the target path in the connect confirmation.
 - Not supported: vertical taskbars (hidden on that taskbar), setups where the statusline runs in PowerShell without Git Bash, Claude Code running in WSL or over SSH, showing several accounts at once, limits other than 5-hour and 7-day, automatic updates.
 - If several Claude Code sessions save at the same moment, a lower value may show. It corrects itself at the next response of any session.
 - Tested on the developer's PC (Windows 11 23H2). Not yet checked on other versions (Windows 11 22H2, 24H2 or later, Windows 10). Please open an issue if something goes wrong.
