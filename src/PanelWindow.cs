@@ -958,42 +958,42 @@ namespace UsageBar
         }
     }
 
-    // 6.7 패널 창. 뜰 때 활성 창이 되어 Esc를 받고, 활성을 잃으면(바깥 클릭, 다른 창) 닫힌다(D6 결정).
-    // 활성 창이 되지 못하면 메뉴처럼 그대로 띄워 둔다(6.5).
-    // 6.8 열기·닫기는 0.2초 움직인다(D7 결정): visible은 열린 상태(입력을 받음), shown은 창이 화면에 있음(닫히는 움직임 포함)이다.
-    // 다 그린 카드·그림자 비트맵을 한 번 만들어 두고, 장면마다 줄여 그려 같은 투명도로 올린다. UI 스레드에서만 쓴다.
-    internal sealed class PanelWindow : IDisposable
+    // 패널 흐름이 창에 시키는 일(10단계 Step 1, 전체 검토 F3). PanelWindow가 실제 창으로 하고, 테스트는 가짜로 순서를 본다.
+    internal interface IPanelSurface
     {
-        private readonly ShadowedPopup window;
-        private readonly PanelInput input = new PanelInput();
+        // 새로 열기 전에 배치하고 카드·그림자를 미리 그려 둔다. 실패하면 false.
+        bool Prepare();
+        // 배치(글자 재기)부터 다시 한다. 실패하면 false(시계·장면은 건드리지 않는다).
+        bool Layout();
+        // still: 열린 동안의 선명한 그림, 아니면 열린 정도 openness의 한 장면. 실패하면 false.
+        bool Paint(bool still, double openness);
+        void StartFrames();   // 이미 돌고 있으면 그대로
+        void StopFrames();
+        void Hide();          // 창을 숨기고 그려 둔 비트맵·배치를 버린다
+        bool Inert { set; }   // 닫히는 동안 입력을 받지 않는다
+        void Activate();      // 활성 창이 되기를 요청한다
+    }
+
+    // 6.7·6.8 패널 열기·닫기 흐름(순수 로직, D7 결정). visible은 열린 상태(입력을 받음), shown은 창이 화면에 있음(닫히는 움직임 포함)이다.
+    // 시계와 애니메이션 효과 설정은 함수로 받는다(테스트에서 바꾼다). UI 스레드에서만 쓴다.
+    internal sealed class PanelFlow
+    {
+        private readonly IPanelSurface surface;
+        private readonly Func<long> now;
+        private readonly Func<bool> animate;
         private readonly Transition motion = new Transition(Curve.Panel, PanelMotion.DurationMs);   // 열린 정도(0~1)
-        private readonly Timer frameTimer = new Timer();   // 움직이는 동안만 돈다
         private bool shown;
-        private bool taskbarAtBottom;
-        // 다 그린 카드·그림자. 열기 움직임, 열림 끝의 선명한 그림, 닫기 움직임이 같은 그림을 쓰고 Vanish에서만 버린다(전체 검토 F1).
-        private readonly PopupImageCache cardImages = new PopupImageCache();
-        private readonly PopupImageCache shadowImages = new PopupImageCache();
-        private BarWindow bar;
-        private PopupAnchor anchor;
-        private PanelContent content;
-        private PanelGeometry geometry;
-        private bool light;
-        private PxRect card;
         private bool visible;
-        private bool tracking;
-        private Point? lastMouse;      // 같은 좌표의 이동 알림은 무시한다(MenuWindow와 같다)
-        private bool foregroundFailing;
-        private bool paintFailing;
+        private object bar;
+        private PopupAnchor anchor;
 
         public event Action Closed;
-        public event Action GearClicked;
 
-        public PanelWindow(OwnerWindow owner)
+        public PanelFlow(IPanelSurface surface, Func<long> now, Func<bool> animate)
         {
-            window = new ShadowedPopup(owner);
-            window.Handler = OnMessage;
-            frameTimer.Interval = TaskbarHost.FrameMs;
-            frameTimer.Tick += delegate { Frame(); };
+            this.surface = surface;
+            this.now = now;
+            this.animate = animate;
         }
 
         public bool Visible
@@ -1001,18 +1001,29 @@ namespace UsageBar
             get { return visible; }
         }
 
+        public bool Shown
+        {
+            get { return shown; }
+        }
+
         // 패널을 연 미니 창
-        public BarWindow Bar
+        public object Bar
         {
             get { return bar; }
+        }
+
+        public PopupAnchor Anchor
+        {
+            get { return anchor; }
         }
 
         // 띄우거나, 떠 있으면 내용·자리를 다시 맞춘다(다른 미니 창이면 그 자리로 옮긴다). 그리지 못하면 닫는다.
         // 6.8(D7 결정): 열기는 움직이며 나타난다. 닫히는 중에 같은 자리에서 다시 열면 지금 모습에서 거꾸로 돌아가고,
         // 다른 미니 창으로 옮기면 예전 자리는 바로 없애고 새 자리에서 열기 움직임을 보인다. 열린 동안 바뀐 내용·자리는 바로 바뀐다.
-        public void Show(BarWindow forBar, PopupAnchor at, PanelContent newContent, bool lightTheme)
+        // bind(appearing): 그리기 전에 내용·테마를 넣는다. appearing이면 입력 상태도 처음으로 돌린다.
+        public void Show(object forBar, PopupAnchor at, Action<bool> bind)
         {
-            if (forBar == null || at == null || newContent == null) return;
+            if (forBar == null || at == null) return;
             bool appearing = !visible;
             if (!appearing && forBar != bar)
             {
@@ -1027,49 +1038,32 @@ namespace UsageBar
             // 새로 나타남: 닫히는 중에 같은 자리에서 다시 여는 것(반전)이 아니다. 위 두 분기(다른 미니 창으로 옮김, 다른 자리)는
             // Vanish가 shown을 내리므로 여기서 한 번만 판정한다(Step 3 검토 1).
             bool fresh = appearing && !shown;
-            window.Inert = false;
+            surface.Inert = false;
             bar = forBar;
             anchor = at;
-            content = newContent;
-            light = lightTheme;
-            if (appearing)
-            {
-                input.Reset();
-                tracking = false;
-                lastMouse = null;
-            }
+            bind(appearing);
             visible = true;
             // 새로 나타날 때는 카드·그림자를 먼저 다 그린 뒤에 움직임 시계를 시작한다. 그리는 시간(고배율에서 수십 ms)만큼
             // 곡선을 건너뛰지 않게 한다(6.8, 전체 검토 F1). 닫히는 중의 반전은 이미 그림이 있어 바로 이어 간다.
             bool laidOut = false;
-            if (fresh && AnimationClock.Enabled)
+            bool animating = fresh && animate();   // 애니메이션 설정은 새로 열 때만 읽는다(예전과 같다)
+            if (animating)
             {
-                if (!Prepare())
+                if (!surface.Prepare())
                 {
                     CloseNow();
                     return;
                 }
                 laidOut = true;
             }
-            if (appearing) motion.To(1, AnimationClock.Now, shown || AnimationClock.Enabled);
+            if (appearing) motion.To(1, now(), shown || animating);
             if (!Repaint(!laidOut))
             {
                 CloseNow();
                 return;
             }
-            if (!appearing) return;
             // 닫히는 중에 다시 열면(반전) 카드 창이 이미 보이는 상태라 저절로 활성 창이 되지 않으므로 다시 요청한다(D7 검토).
-            if (Native.GetForegroundWindow() != window.Handle) Native.SetForegroundWindow(window.Handle);
-            if (Native.GetForegroundWindow() != window.Handle)
-            {
-                // 활성 창이 되지 못하면 패널을 누르기 전까지 Esc와 바깥 클릭 닫기가 되지 않는다. 패널은 그대로 둔다. 기록은 한 번만 쓴다.
-                if (!foregroundFailing) ErrorLog.Note("Panel.Foreground", "SetForegroundWindow failed");
-                foregroundFailing = true;
-            }
-            else
-            {
-                foregroundFailing = false;
-            }
+            if (appearing) surface.Activate();
         }
 
         // 미니 창이 움직였거나 배율이 바뀌었으면 자리를 다시 맞춘다(같은 내용).
@@ -1092,19 +1086,19 @@ namespace UsageBar
             Close(false);
         }
 
-        private void Close(bool animate)
+        private void Close(bool animated)
         {
             if (!visible)
             {
-                if (!animate) Vanish();
+                if (!animated) Vanish();
                 return;
             }
             visible = false;   // 숨길 때 오는 WM_ACTIVATE가 다시 닫지 않게 먼저 내린다
             bar = null;
-            if (animate && shown && AnimationClock.Enabled)
+            if (animated && shown && animate())
             {
-                window.Inert = true;
-                motion.To(0, AnimationClock.Now, true);
+                surface.Inert = true;
+                motion.To(0, now(), true);
                 if (!Repaint(false)) Vanish();
             }
             else
@@ -1118,41 +1112,172 @@ namespace UsageBar
         // 창을 바로 없애고 움직임·그려 둔 비트맵을 버린다.
         private void Vanish()
         {
-            frameTimer.Stop();
-            window.Hide();
-            window.Inert = false;
+            surface.StopFrames();
+            surface.Hide();
+            surface.Inert = false;
             shown = false;
             motion.Jump(0);
             anchor = null;
+        }
+
+        // 타이머 한 번: 지금 장면을 그리고, 움직임이 끝났으면 닫힌 쪽은 없애고 열린 쪽은 선명한 그림으로 바꾼다.
+        public void Frame()
+        {
+            if (!shown)
+            {
+                surface.StopFrames();
+                return;
+            }
+            long t = now();
+            bool running = motion.Running(t);
+            if (!running && motion.Target == 0)
+            {
+                Vanish();
+                return;
+            }
+            if (!running) surface.StopFrames();
+            if (Repaint(false)) return;
+            if (visible) CloseNow();
+            else Vanish();
+        }
+
+        // 지금 모습을 그린다. 실패하면 false(부르는 쪽이 닫는다). layout이면 배치를 먼저 하고 그 뒤에 시계를 읽는다:
+        // 배치(글자 재기)에 걸린 시간만큼 장면이 늦지 않게 한다(예전 순서 그대로). 그리기 실패는 예외든 아니든 shown을 내린다
+        // (부르는 쪽이 움직임 없이 바로 닫는다, 6.8 D7 결정).
+        public bool Repaint(bool layout)
+        {
+            if (layout && !surface.Layout()) return false;
+            long t = now();
+            bool still = !motion.Running(t) && motion.Target == 1;
+            bool ok = surface.Paint(still, motion.Value(t));
+            if (!still) surface.StartFrames();
+            shown = ok;
+            return ok;
+        }
+    }
+
+    // 6.7 패널 창. 뜰 때 활성 창이 되어 Esc를 받고, 활성을 잃으면(바깥 클릭, 다른 창) 닫힌다(D6 결정).
+    // 활성 창이 되지 못하면 메뉴처럼 그대로 띄워 둔다(6.5). 열기·닫기 판단은 PanelFlow가 하고, 이 창은 그리기·숨기기와 입력만 맡는다.
+    // 다 그린 카드·그림자 비트맵을 한 번 만들어 두고, 장면마다 줄여 그려 같은 투명도로 올린다. UI 스레드에서만 쓴다.
+    internal sealed class PanelWindow : IPanelSurface, IDisposable
+    {
+        private readonly ShadowedPopup window;
+        private readonly PanelInput input = new PanelInput();
+        private readonly PanelFlow flow;
+        private readonly Timer frameTimer = new Timer();   // 움직이는 동안만 돈다
+        private bool taskbarAtBottom;
+        // 다 그린 카드·그림자. 열기 움직임, 열림 끝의 선명한 그림, 닫기 움직임이 같은 그림을 쓰고 Hide에서만 버린다(전체 검토 F1).
+        private readonly PopupImageCache cardImages = new PopupImageCache();
+        private readonly PopupImageCache shadowImages = new PopupImageCache();
+        private PanelContent content;
+        private PanelGeometry geometry;
+        private bool light;
+        private PxRect card;
+        private bool tracking;
+        private Point? lastMouse;      // 같은 좌표의 이동 알림은 무시한다(MenuWindow와 같다)
+        private bool foregroundFailing;
+        private bool paintFailing;
+
+        public event Action Closed;
+        public event Action GearClicked;
+
+        public PanelWindow(OwnerWindow owner)
+        {
+            window = new ShadowedPopup(owner);
+            window.Handler = OnMessage;
+            frameTimer.Interval = TaskbarHost.FrameMs;
+            frameTimer.Tick += delegate { flow.Frame(); };
+            flow = new PanelFlow(this, () => AnimationClock.Now, () => AnimationClock.Enabled);
+            flow.Closed += delegate
+            {
+                Action closed = Closed;
+                if (closed != null) closed();
+            };
+        }
+
+        public bool Visible
+        {
+            get { return flow.Visible; }
+        }
+
+        // 패널을 연 미니 창
+        public BarWindow Bar
+        {
+            get { return flow.Bar as BarWindow; }
+        }
+
+        public void Show(BarWindow forBar, PopupAnchor at, PanelContent newContent, bool lightTheme)
+        {
+            if (newContent == null) return;
+            flow.Show(forBar, at, appearing =>
+            {
+                content = newContent;
+                light = lightTheme;
+                if (!appearing) return;
+                input.Reset();
+                tracking = false;
+                lastMouse = null;
+            });
+        }
+
+        public void Follow(PopupAnchor at)
+        {
+            flow.Follow(at);
+        }
+
+        public void Close()
+        {
+            flow.Close();
+        }
+
+        public void CloseNow()
+        {
+            flow.CloseNow();
+        }
+
+        bool IPanelSurface.Inert
+        {
+            set { window.Inert = value; }
+        }
+
+        void IPanelSurface.StartFrames()
+        {
+            if (!frameTimer.Enabled) frameTimer.Start();
+        }
+
+        void IPanelSurface.StopFrames()
+        {
+            frameTimer.Stop();
+        }
+
+        void IPanelSurface.Hide()
+        {
+            window.Hide();
             content = null;
             geometry = null;
             cardImages.Drop();
             shadowImages.Drop();
         }
 
-        // 타이머 한 번: 지금 장면을 그리고, 움직임이 끝났으면 닫힌 쪽은 없애고 열린 쪽은 선명한 그림으로 바꾼다.
-        private void Frame()
+        void IPanelSurface.Activate()
         {
-            if (!shown)
+            if (Native.GetForegroundWindow() != window.Handle) Native.SetForegroundWindow(window.Handle);
+            if (Native.GetForegroundWindow() != window.Handle)
             {
-                frameTimer.Stop();
-                return;
+                // 활성 창이 되지 못하면 패널을 누르기 전까지 Esc와 바깥 클릭 닫기가 되지 않는다. 패널은 그대로 둔다. 기록은 한 번만 쓴다.
+                if (!foregroundFailing) ErrorLog.Note("Panel.Foreground", "SetForegroundWindow failed");
+                foregroundFailing = true;
             }
-            bool running = motion.Running(AnimationClock.Now);
-            if (!running && motion.Target == 0)
+            else
             {
-                Vanish();
-                return;
+                foregroundFailing = false;
             }
-            if (!running) frameTimer.Stop();
-            if (Repaint(false)) return;
-            if (visible) CloseNow();
-            else Vanish();
         }
 
-        private void Layout()
+        private void Arrange()
         {
             // 패널은 모니터 배율 × 1.3으로 그리고, 작업표시줄과의 간격만 모니터 배율로 잰다(6장 앞 글자 크기 키움).
+            PopupAnchor anchor = flow.Anchor;
             taskbarAtBottom = PopupLayout.TaskbarAtBottom(anchor.Taskbar, anchor.Monitor);
             geometry = PanelPainter.Arrange(content, PopupLayout.ZoomedScale(anchor.Scale));
             card = PopupLayout.Place(anchor.Anchor, anchor.Taskbar, anchor.Monitor, anchor.Work, geometry.Card.Width, geometry.Card.Height,
@@ -1181,12 +1306,12 @@ namespace UsageBar
             return shadowImages.Get(ShadowedPopup.ShadowKey(size, style, scale), () => PopupPainter.PaintShadow(size, style, scale));
         }
 
-        // 새로 열기 전에 배치하고 카드·그림자를 미리 그려 둔다. 실패하면 Repaint와 같이 기록하고 false(부르는 쪽이 닫는다).
-        private bool Prepare()
+        // 새로 열기 전에 배치하고 카드·그림자를 미리 그려 둔다. 실패하면 Paint와 같이 기록하고 false(부르는 쪽이 닫는다).
+        bool IPanelSurface.Prepare()
         {
             try
             {
-                Layout();
+                Arrange();
                 CardImage(CardKey());
                 ShadowImage(PanelColors.Frame(content.State, light));
                 return true;
@@ -1199,19 +1324,32 @@ namespace UsageBar
             }
         }
 
-        // layout: 배치(글자 재기)부터 다시 한다. 배치도 그리기와 같은 예외 처리 안에서 한다: 실패하면 부르는 쪽이 닫고,
-        // 예외가 TaskbarHost.Place·Render 밖으로 나가지 않으며 기록은 한 번만 쓴다(D6 검토).
-        private bool Repaint(bool layout)
+        // 배치도 그리기와 같은 예외 처리를 한다: 실패하면 부르는 쪽이 닫고, 예외가 TaskbarHost.Place·Render 밖으로 나가지 않으며
+        // 기록은 한 번만 쓴다(D6 검토). 성공해도 실패 기록 상태는 그리기가 성공할 때 푼다.
+        bool IPanelSurface.Layout()
+        {
+            try
+            {
+                Arrange();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (!paintFailing) ErrorLog.Write("Panel.Paint", ex);
+                paintFailing = true;
+                return false;
+            }
+        }
+
+        bool IPanelSurface.Paint(bool still, double openness)
         {
             // 실패하면 부르는 쪽이 닫는다. 기록은 실패가 시작될 때 원인별로 한 번만 쓴다(MenuWindow와 같다).
             try
             {
-                if (layout) Layout();
                 string key = CardKey();
                 PopupStyle style = PanelColors.Frame(content.State, light);
-                long now = AnimationClock.Now;
                 bool ok;
-                if (!motion.Running(now) && motion.Target == 1)
+                if (still)
                 {
                     // 열린 동안의 선명한 그림. 움직일 때 그려 둔 그림의 사본을 쓰고(다시 그리지 않음), 내용이 바뀌었으면 새로 그려 보관한다.
                     // 보관한 그림은 닫기 움직임에서 다시 쓴다(전체 검토 F1). 장면과 같은 함수(CardImage·ShadowImage)를 지난다.
@@ -1222,10 +1360,8 @@ namespace UsageBar
                 }
                 else
                 {
-                    ok = ShowFrame(style, key, motion.Value(now));
-                    if (!frameTimer.Enabled) frameTimer.Start();
+                    ok = ShowFrame(style, key, openness);
                 }
-                shown = ok;
                 if (!ok)
                 {
                     if (!paintFailing) ErrorLog.Note("Panel.Paint", "UpdateLayeredWindow failed");
@@ -1301,7 +1437,7 @@ namespace UsageBar
         {
             // 닫히는 동안 카드가 활성 창으로 남아 있어도 키 입력은 버린다(D7 결정: 닫히는 중 입력 무시).
             // 기본 처리로 넘기면 Alt+F4가 카드 창을 없애 다시 열 수 없게 된다(D7 검토).
-            if (!visible) return shown && IsKey(m.Msg);
+            if (!flow.Visible) return flow.Shown && IsKey(m.Msg);
             switch (m.Msg)
             {
                 case Native.WM_MOUSEMOVE:
@@ -1310,13 +1446,13 @@ namespace UsageBar
                     Point raw = WindowPoint(m.LParam);
                     if (lastMouse.HasValue && lastMouse.Value == raw) return true;
                     lastMouse = raw;
-                    if (input.Move(geometry.OverGear(CardPoint(raw))) && !Repaint(false)) Close();
+                    if (input.Move(geometry.OverGear(CardPoint(raw))) && !flow.Repaint(false)) CloseNow();   // 그리기 실패면 움직임 없이 바로 닫는다(6.8 D7)
                     return true;
                 }
                 case Native.WM_MOUSELEAVE:
                     tracking = false;
                     lastMouse = null;
-                    if (input.Leave() && !Repaint(false)) Close();
+                    if (input.Leave() && !flow.Repaint(false)) CloseNow();   // 그리기 실패면 움직임 없이 바로 닫는다(6.8 D7)
                     return true;
                 case Native.WM_LBUTTONDOWN:
                 case Native.WM_RBUTTONDOWN:
