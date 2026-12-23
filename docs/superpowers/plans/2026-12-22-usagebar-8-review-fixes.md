@@ -36,10 +36,11 @@
 - [x] **Step 11: 브리지 테스트 보강 (A3 a·c·d)** — Step 4 회귀(같이 넣음), 입력 앞 BOM 제거, 손상 + `rate_limits` 없음 때 `--statusline` 출력.
   - 2026-12-23 구현: `UsageStore.SaveMerged`에 읽은 뒤·쓰기 전에 끼워 넣는 internal 오버로드(`beforeWrite`, 시도 번호), 테스트 `SaveRetriesAndMergesWhenAnotherSessionWroteFirst`(쓰는 순간 파일 유무로 되돌리면 실패 확인), `InputWithBomIsParsedAndPassedThrough`, `StatusLineWithCorruptFileAndNoRateLimitsShowsDashes`(8장 `5h -- · 7d --`). 
   - 검토 반영(Nas 결정: 추천대로): BOM 테스트의 `--statusline` 부분을 빈 폴더에서 따로 실행, 손상 테스트에 `[UsageStore.Parse]` 기록과 파일 내용 미기록 확인, 읽은 뒤 표시 초기화로 지워진 경우 테스트 `SaveDoesNotResurrectValuesDeletedAfterRead` 추가(쓰는 순간 파일 유무로 되돌리면 실패 확인). 재시도 뒤 임시 파일 확인은 그대로(같은 이름이라 못 잡고 Step 4 테스트가 확인). 빌드 ok, 테스트 261개 3회 통과.
-- [ ] **Step 12: Nas 화면 확인과 배포 여부** — 자동 숨김 작업표시줄에서 100% 도달·초기화 때 미니 창이 보이는지(가능하면), 175%가 아니어도 패널 열기·닫기, 첫 실행 안내. 그 뒤 v0.1.4 배포 여부를 정한다.
+- [x] **Step 12: Nas 화면 확인과 배포 여부** — 자동 숨김 작업표시줄에서 100% 도달·초기화 때 미니 창이 보이는지(가능하면), 175%가 아니어도 패널 열기·닫기, 첫 실행 안내. 그 뒤 v0.1.4 배포 여부를 정한다.
   - 함께 정할 것: v0.1.4 릴리스 노트에 "v0.1.3 이하에서 `time`·`!`로 시작하는 statusline을 연결했다면 연결 해제 후 README 수동 설정을 따르세요" 한 줄(Step 8 참고), README의 "자동 연결을 하지 않는 경우"에 Step 6 동작(다시 쓸 수 없는 값, exe 경로의 쓸 수 없는 글자)을 넣을지, 예전 버전이 "연결된 상태"로 만든 `settings.json.original`을 릴리스 노트에 적을지(Step 9 참고), 설계서 1장 알려진 한계와 README 283줄을 "`CLAUDE_CONFIG_DIR`를 셸 프로필이나 설정 파일의 `env`(사용자·관리 설정)에만 두었다면"으로 넓힐지(Step 10 참고).
   - 2026-12-23 Nas 결정(모두 추천대로): 릴리스 노트에 `time`·`!` 안내 한 줄 넣음, `.original` 안내는 넣지 않음, README "자동 연결을 하지 않는 경우"에 Step 6 동작(다시 쓸 수 없는 값, exe 경로의 쓸 수 없는 글자) 넣음, 설계서 1장 한계와 README 한/영을 설정 파일 `env`까지 넓힘. README 변경은 3단계 검토.
   - 검토 반영(Nas 결정: 추천대로): 설계서 머리 기록에 2026-12-23 결정 추가, README exe 경로 줄은 안내 창과 같은 "쓸 수 없는 글자"(용어 뺌), 영어 JSON 줄 "a lone `\uD800`", 한계 괄호를 "이 값은 Windows 환경변수에서만 읽음"으로(README 한/영·설계서 1장). 관리 설정 배포 방식 문구는 그대로.
+  - 2026-12-23 Nas 화면 확인: 정상. v0.1.4 배포는 미룸(Nas 결정). 배포할 때 `time`·`!` 안내 한 줄은 고정 문구 파일(`.github/release-notes.md`)이 아니라 만들어진 v0.1.4 Release 설명만 Nas가 직접 고쳐 넣는다: "v0.1.3 이하에서 `time` 또는 `!`로 시작하는 statusline 명령을 연결했다면 statusline이 동작하지 않을 수 있습니다. 메뉴에서 연결을 해제한 뒤 README의 수동 설정을 따르세요."
 
 ## 나중에 (설계 변경 없음, 이번에는 하지 않음)
 
