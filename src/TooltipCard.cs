@@ -232,35 +232,35 @@ namespace UsageBar
         public PxRect Work;
     }
 
-    // 6.4 툴팁을 띄우고 닫는다(D4 결정). UI 스레드에서만 쓴다.
+    // 툴팁 흐름이 창·타이머에 시키는 일(10단계 Step 2, 전체 검토 F3). TooltipCard가 실제로 하고, 테스트는 가짜로 순서를 본다.
+    internal interface ITooltipSurface
+    {
+        void StartDelay();         // 더블클릭 시간 뒤에 TooltipFlow.DelayElapsed를 부른다
+        void StopDelay();
+        bool Show(object bar);     // 그 미니 창 위에 띄운다. 띄우지 못하면 false(그리기에 실패했으면 창은 이미 숨어 있음)
+        void Hide();
+    }
+
+    // 6.4 툴팁을 띄우고 닫는 판단(순수 로직, D4 결정). UI 스레드에서만 쓴다.
     // - 마우스가 올라오고 더블클릭 시간(Windows 기본 툴팁과 같은 지연) 뒤에 뜬다. 저절로 사라지지 않는다.
     // - 벗어나거나 누르면 닫는다. 누른 뒤에는 벗어났다 다시 올라올 때까지 띄우지 않는다.
     // - Blocked(메뉴·대화상자·패널이 떠 있음)이면 띄우지 않는다.
-    internal sealed class TooltipCard : IDisposable
+    internal sealed class TooltipFlow
     {
-        private readonly PopupWindow window;
-        private readonly Func<BarWindow, TipTarget> locate;   // null을 돌려주면 띄우지 않는다(미니 창이 숨었거나 그릴 값이 없음)
-        private readonly Timer delay = new Timer();
-        private BarWindow hovered;     // 마우스가 올라와 있는 미니 창
-        private BarWindow shownFor;    // 툴팁이 떠 있는 미니 창
+        private readonly ITooltipSurface surface;
+        private object hovered;     // 마우스가 올라와 있는 미니 창
+        private object shownFor;    // 툴팁이 떠 있는 미니 창
         private bool dismissed;
         private bool blocked;
-        private bool paintFailing;
 
-        public TooltipCard(OwnerWindow owner, Func<BarWindow, TipTarget> locate)
+        public TooltipFlow(ITooltipSurface surface)
         {
-            this.locate = locate;
-            window = new PopupWindow(owner, true);
-            delay.Tick += delegate
-            {
-                delay.Stop();
-                if (hovered != null && !dismissed && !blocked) ShowFor(hovered);
-            };
+            this.surface = surface;
         }
 
-        public bool Visible
+        public object ShownFor
         {
-            get { return window.Visible; }
+            get { return shownFor; }
         }
 
         public bool Blocked
@@ -270,71 +270,162 @@ namespace UsageBar
             {
                 blocked = value;
                 if (!value) return;
-                delay.Stop();
+                surface.StopDelay();
                 Hide();
             }
         }
 
-        public void Enter(BarWindow bar)
+        public void DelayElapsed()
+        {
+            surface.StopDelay();
+            if (hovered != null && !dismissed && !blocked) ShowFor(hovered);
+        }
+
+        public void Enter(object bar)
         {
             hovered = bar;
             dismissed = false;
-            delay.Stop();
+            surface.StopDelay();
             if (blocked) return;
-            delay.Interval = Math.Max(1, SystemInformation.DoubleClickTime);
-            delay.Start();
+            surface.StartDelay();
         }
 
-        public void Leave(BarWindow bar)
+        public void Leave(object bar)
         {
             if (hovered == bar)
             {
                 hovered = null;
                 dismissed = false;
-                delay.Stop();
+                surface.StopDelay();
             }
             if (shownFor == bar) Hide();
         }
 
-        public void Press(BarWindow bar)
+        public void Press(object bar)
         {
             if (hovered == bar) dismissed = true;
-            delay.Stop();
+            surface.StopDelay();
             Hide();
         }
 
         // 미니 창을 다시 놓았거나 값이 바뀌었을 때: 그 창에 떠 있으면 자리와 내용을 다시 맞춘다.
-        public void Refresh(BarWindow bar)
+        public void Refresh(object bar)
         {
             if (shownFor == bar) ShowFor(bar);
         }
 
         // 미니 창을 없앨 때
-        public void Forget(BarWindow bar)
+        public void Forget(object bar)
         {
             if (hovered == bar)
             {
                 hovered = null;
-                delay.Stop();
+                surface.StopDelay();
             }
             if (shownFor == bar) Hide();
         }
 
         public void Hide()
         {
-            window.Hide();
+            surface.Hide();
             shownFor = null;
         }
 
-        private void ShowFor(BarWindow bar)
+        private void ShowFor(object bar)
+        {
+            shownFor = surface.Show(bar) ? bar : null;
+        }
+    }
+
+    // 6.4 툴팁 창. 띄우고 닫는 판단은 TooltipFlow가 하고, 이 창은 자리 계산·그리기와 지연 타이머만 맡는다. UI 스레드에서만 쓴다.
+    internal sealed class TooltipCard : ITooltipSurface, IDisposable
+    {
+        private readonly PopupWindow window;
+        private readonly Func<BarWindow, TipTarget> locate;   // null을 돌려주면 띄우지 않는다(미니 창이 숨었거나 그릴 값이 없음)
+        private readonly Timer delay = new Timer();
+        private readonly TooltipFlow flow;
+        private bool paintFailing;
+
+        public TooltipCard(OwnerWindow owner, Func<BarWindow, TipTarget> locate)
+        {
+            this.locate = locate;
+            window = new PopupWindow(owner, true);
+            flow = new TooltipFlow(this);
+            delay.Tick += delegate { flow.DelayElapsed(); };
+        }
+
+        public bool Visible
+        {
+            get { return window.Visible; }
+        }
+
+        public bool Blocked
+        {
+            get { return flow.Blocked; }
+            set { flow.Blocked = value; }
+        }
+
+        public void Enter(BarWindow bar)
+        {
+            flow.Enter(bar);
+        }
+
+        public void Leave(BarWindow bar)
+        {
+            flow.Leave(bar);
+        }
+
+        public void Press(BarWindow bar)
+        {
+            flow.Press(bar);
+        }
+
+        public void Refresh(BarWindow bar)
+        {
+            flow.Refresh(bar);
+        }
+
+        public void Forget(BarWindow bar)
+        {
+            flow.Forget(bar);
+        }
+
+        public void Hide()
+        {
+            flow.Hide();
+        }
+
+        void ITooltipSurface.StartDelay()
+        {
+            delay.Interval = Math.Max(1, SystemInformation.DoubleClickTime);
+            delay.Start();
+        }
+
+        void ITooltipSurface.StopDelay()
+        {
+            delay.Stop();
+        }
+
+        void ITooltipSurface.Hide()
+        {
+            window.Hide();
+        }
+
+        bool ITooltipSurface.Show(object bar)
+        {
+            return ShowFor((BarWindow)bar);
+        }
+
+        // 띄우지 못하면 false(그리기에 실패했으면 창은 이미 숨어 있음). TooltipFlow가 떠 있는 미니 창을 지운다.
+        private bool ShowFor(BarWindow bar)
         {
             try
             {
                 TipTarget target = locate(bar);
                 if (target == null || target.Content == null || target.Theme == null)
                 {
-                    Hide();
-                    return;
+                    window.Hide();
+                    return false;
                 }
                 // 툴팁은 모니터 배율 × 1.3으로 그리고, 작업표시줄과의 간격만 모니터 배율로 잰다(6장 앞 글자 크기 키움).
                 double scale = PopupLayout.ZoomedScale(target.Scale);
@@ -351,18 +442,18 @@ namespace UsageBar
                     // 레이어드 창 갱신 실패: 예전 그림이 보이지 않게 창은 이미 숨었다. 기록은 한 번만 쓴다.
                     if (!paintFailing) ErrorLog.Note("Tooltip.Paint", "UpdateLayeredWindow failed");
                     paintFailing = true;
-                    shownFor = null;
-                    return;
+                    return false;
                 }
-                shownFor = bar;
                 paintFailing = false;
+                return true;
             }
             catch (Exception ex)
             {
                 // 그리기(GDI+·GetHbitmap)가 실패하면 툴팁만 닫는다. 기록은 실패가 시작될 때 한 번만 쓴다(TaskbarHost.Place와 같다).
                 if (!paintFailing) ErrorLog.Write("Tooltip.Paint", ex);
                 paintFailing = true;
-                Hide();
+                window.Hide();
+                return false;
             }
         }
 
