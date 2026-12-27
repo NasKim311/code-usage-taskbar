@@ -1,7 +1,40 @@
+using System;
+
 namespace UsageBar.Tests
 {
     public static class TaskbarHostTests
     {
+        // 12단계 Step 1(전체 검토 C4): 7.2.1 기록은 작업표시줄마다 바뀔 때만 한 번. 보조 작업표시줄이 둘 이상이어도 서로 번갈아 쓰지 않는다.
+        [Test]
+        public static void ScanLogsOncePerTaskbar()
+        {
+            var book = new ScanLogBook();
+            IntPtr a = new IntPtr(1), b = new IntPtr(2);
+            Assert.True(book.SourceChanged(a, BaselineSource.TrayNotifyWindow), "A falls back: logged");
+            Assert.False(book.SourceChanged(b, BaselineSource.SystemTray), "B normal: nothing");
+            for (int i = 0; i < 3; i++)
+            {
+                Assert.False(book.SourceChanged(a, BaselineSource.TrayNotifyWindow), "A again: not logged again");
+                Assert.False(book.SourceChanged(b, BaselineSource.SystemTray), "B again: nothing");
+            }
+            Assert.False(book.SourceChanged(a, BaselineSource.SystemTray), "A back to normal: nothing to log");
+            Assert.True(book.SourceChanged(a, BaselineSource.TrayNotifyWindow), "A falls back again: logged once more");
+
+            Assert.True(book.UiaStarted(a, true), "A's UIA starts failing: logged");
+            Assert.True(book.UiaStarted(b, true), "B's UIA starts failing: logged separately");
+            Assert.False(book.UiaStarted(a, true), "A still failing: not again");
+            Assert.False(book.UiaStarted(a, false), "A recovers: nothing");
+            Assert.True(book.UiaStarted(a, true), "A fails again: logged");
+            Assert.True(book.SourceChanged(b, BaselineSource.TrayNotifyWindow), "B falls back too: logged");
+
+            // 다시 만들어도 남은 작업표시줄은 기억하고, 사라진 작업표시줄은 잊는다.
+            book.Keep(new[] { a });
+            Assert.False(book.SourceChanged(a, BaselineSource.TrayNotifyWindow), "A kept: not logged again");
+            Assert.False(book.UiaStarted(a, true), "A kept: still failing, not again");
+            Assert.True(book.SourceChanged(b, BaselineSource.TrayNotifyWindow), "B forgotten: a new B starts fresh");
+            Assert.True(book.UiaStarted(b, true), "B forgotten: its UIA failure is logged again");
+        }
+
         [Test]
         public static void AppWindowsAreUnownedOrAppWindowStyled()   // 7.2.3 이벤트 거르기
         {

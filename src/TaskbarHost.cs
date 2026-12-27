@@ -89,6 +89,46 @@ namespace UsageBar
         }
     }
 
+    // 7.2.1 기록 상태(대체 경로 기준선 출처, UIA 실패 시작)를 작업표시줄마다 둔다(12단계 Step 1, 전체 검토 C4).
+    // 키는 작업표시줄 창 핸들. 미니 창을 다시 만들어도 같은 핸들이면 다시 쓰지 않는다. 탐색기 재시작·모니터 재연결로 핸들이 바뀌면
+    // 새 작업표시줄로 보고 한 번 더 쓴다(12단계 Step 1 검토). 사라진 작업표시줄은 Keep으로 잊는다.
+    internal sealed class ScanLogBook
+    {
+        private readonly Dictionary<IntPtr, BaselineSource> sources = new Dictionary<IntPtr, BaselineSource>();
+        private readonly HashSet<IntPtr> uiaFailing = new HashSet<IntPtr>();
+
+        // 기준선 출처가 바뀌었고 대체 경로(SystemTray 외)면 true(기록할 때). 처음 보는 작업표시줄은 SystemTray에서 시작한다.
+        public bool SourceChanged(IntPtr taskbar, BaselineSource source)
+        {
+            BaselineSource logged;
+            if (!sources.TryGetValue(taskbar, out logged)) logged = BaselineSource.SystemTray;
+            if (source == logged) return false;
+            sources[taskbar] = source;
+            return source != BaselineSource.SystemTray;
+        }
+
+        // UIA가 실패하기 시작했으면 true(기록할 때).
+        public bool UiaStarted(IntPtr taskbar, bool failing)
+        {
+            if (!failing)
+            {
+                uiaFailing.Remove(taskbar);
+                return false;
+            }
+            return uiaFailing.Add(taskbar);
+        }
+
+        public void Keep(IEnumerable<IntPtr> taskbars)
+        {
+            var keep = new HashSet<IntPtr>(taskbars);
+            foreach (IntPtr taskbar in new List<IntPtr>(sources.Keys))
+            {
+                if (!keep.Contains(taskbar)) sources.Remove(taskbar);
+            }
+            uiaFailing.IntersectWith(keep);
+        }
+    }
+
     // 작업표시줄 목록(주 + 보조), 작업표시줄마다 미니 창 하나, 다시 계산하는 시점(7.2.3, 7.3, 7.4)을 맡는다.
     // UI 스레드에서만 쓴다. UIA 읽기는 백그라운드 스레드에서 하고 결과만 여기서 반영한다(7.1 4).
     // await 뒤가 UI 스레드로 돌아와야 하므로 Start 전에 UI 동기화 문맥(WindowsFormsSynchronizationContext)이 있어야 한다.
@@ -138,9 +178,8 @@ namespace UsageBar
         private BarState state;
         private BarWindow activeBar;   // 패널을 연 미니 창(6.1: 패널이 열려 있는 동안 호버 색)
         private string appWindows;
-        // 7.2.1 기록은 주·보조 작업표시줄별로 한 번(창을 다시 만들어도 다시 쓰지 않게). [0] 주, [1] 보조
-        private readonly BaselineSource[] loggedSource = { BaselineSource.SystemTray, BaselineSource.SystemTray };
-        private readonly bool[] uiaFailing = new bool[2];
+        // 7.2.1 기록은 작업표시줄(핸들)마다 바뀔 때만 한 번(미니 창을 다시 만들어도 같은 핸들이면 다시 쓰지 않게, C4)
+        private readonly ScanLogBook scanLog = new ScanLogBook();
         // 미니 창을 만들지 못한 작업표시줄. 2초 점검이 목록이 바뀐 것으로 보고 Rebuild를 되풀이하지 않게 기억한다(T5 검토).
         private readonly HashSet<IntPtr> failedTaskbars = new HashSet<IntPtr>();
         private int displayGeneration;
@@ -280,6 +319,7 @@ namespace UsageBar
             appWindows = top.AppWindows;
             var found = new HashSet<IntPtr>(top.Taskbars);
             failedTaskbars.IntersectWith(found);   // 사라진 작업표시줄은 잊는다
+            scanLog.Keep(found);
             foreach (IntPtr taskbar in new List<IntPtr>(slots.Keys))
             {
                 Slot old = slots[taskbar];
@@ -496,13 +536,13 @@ namespace UsageBar
                 {
                     // 한 번 성공한 뒤의 UIA 실패는 시간 초과처럼 직전 결과를 유지하고 다음 점검에서 다시 읽는다(확인 9).
                     // Win32 대체 경로(7.2.1 2)는 겹침 판정을 못 하므로 UIA를 한 번도 읽지 못했을 때만 쓴다.
-                    RememberUia(primary, scan);
+                    RememberUia(taskbar, primary, scan);
                     slot.ScannedSignature = null;
                     Log((primary ? "primary" : "secondary") + " uia failed, keeping the previous result (" + reason + ")");
                     return;
                 }
-                RememberUia(primary, scan);
-                RememberSource(primary, scan);
+                RememberUia(taskbar, primary, scan);
+                RememberSource(taskbar, primary, scan);
                 slot.Scan = scan;
                 slot.Rect = endRect;
                 slot.Dpi = Native.GetDpiForWindow(taskbar);
@@ -522,20 +562,15 @@ namespace UsageBar
         }
 
         // 7.2.1: 대체 경로(SystemTray 외의 기준선, Win32, 숨김)로 바뀔 때와 UIA가 실패하기 시작할 때만 error.log에 한 번 쓴다.
-        // 쓴 상태는 주·보조별로 둔다. 버린 결과(직전 결과 유지)의 기준선 출처는 기록하지 않는다.
-        private void RememberSource(bool primary, TaskbarScan scan)
+        // 쓴 상태는 작업표시줄마다 둔다(C4). 버린 결과(직전 결과 유지)의 기준선 출처는 기록하지 않는다.
+        private void RememberSource(IntPtr taskbar, bool primary, TaskbarScan scan)
         {
-            int i = primary ? 0 : 1;
-            if (scan.Source == loggedSource[i]) return;
-            if (scan.Source != BaselineSource.SystemTray) ErrorLog.Note("Taskbar", (primary ? "primary" : "secondary") + " baseline from " + scan.Source);
-            loggedSource[i] = scan.Source;
+            if (scanLog.SourceChanged(taskbar, scan.Source)) ErrorLog.Note("Taskbar", (primary ? "primary" : "secondary") + " baseline from " + scan.Source);
         }
 
-        private void RememberUia(bool primary, TaskbarScan scan)
+        private void RememberUia(IntPtr taskbar, bool primary, TaskbarScan scan)
         {
-            int i = primary ? 0 : 1;
-            if (scan.UiaError != null && !uiaFailing[i]) ErrorLog.Write("Taskbar.Uia", scan.UiaError);
-            uiaFailing[i] = scan.UiaError != null;
+            if (scanLog.UiaStarted(taskbar, scan.UiaError != null)) ErrorLog.Write("Taskbar.Uia", scan.UiaError);
         }
 
         // 7.2.2 자리 고르기 → 미니 창에 반영. 결과 위치·단계·그림이 같으면 BarWindow가 아무것도 하지 않는다(7.2.3).
