@@ -17,6 +17,27 @@ namespace UsageBar.Tests
             return string.Join(",", menu.Select(e => e.IsSeparator ? "-" : e.Command.ToString()));
         }
 
+        // 13단계(전체 검토 E4): 한/영 문구의 자리표시자({0}{1}{2})가 같다(string.Format이 한쪽만 깨지지 않게).
+        [Test]
+        public static void KoreanAndEnglishUseTheSamePlaceholders()
+        {
+            var placeholder = new System.Text.RegularExpressions.Regex(@"\{(\d+)[^}]*\}");
+            int checkedCount = 0;
+            foreach (FieldInfo field in typeof(Strings).GetFields(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if (field.FieldType != typeof(string)) continue;
+                string ko = (string)field.GetValue(Strings.Ko);
+                string en = (string)field.GetValue(Strings.En);
+                Assert.NotNull(ko, field.Name + " ko");
+                Assert.NotNull(en, field.Name + " en");
+                string koSet = string.Join(",", placeholder.Matches(ko).Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).Distinct().OrderBy(v => v));
+                string enSet = string.Join(",", placeholder.Matches(en).Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).Distinct().OrderBy(v => v));
+                Assert.Equal(koSet, enSet, field.Name + " placeholders");
+                if (koSet.Length > 0) checkedCount++;
+            }
+            Assert.True(checkedCount >= 10, "found the formatted strings: " + checkedCount);
+        }
+
         [Test]
         public static void MenuShowsOneConnectItemForEachState()   // 6.5
         {

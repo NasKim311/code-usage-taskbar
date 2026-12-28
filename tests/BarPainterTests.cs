@@ -289,6 +289,18 @@ namespace UsageBar.Tests
                             {
                                 Assert.True(MinAlpha(bitmap) >= 1, form + " " + model.Key + " hover " + hover + " has a fully transparent pixel");
                             }
+                            // 13단계(전체 검토 D4): 다른 배율과 낮은 작업표시줄(가장 낮은 높이, 40px 경계)에서도 배치와 같은 창 크기로 본다.
+                            foreach (double scale in new[] { 1.25, 1.75 })
+                            {
+                                foreach (int height in new[] { BarSizes.MinTaskbarHeightAt(scale), BarSizes.Scaled(40, scale), BarSizes.Scaled(TaskbarHeight, scale) })
+                                {
+                                    int width = BarSizes.Scaled(BarSizes.Width(form, model.Lock, BarSizes.IsLowTaskbar(height, scale)), scale);
+                                    using (Bitmap bitmap = BarPainter.Paint(form, model, theme, scale, width, height, hover))
+                                    {
+                                        Assert.True(MinAlpha(bitmap) >= 1, form + " " + model.Key + " hover " + hover + " at " + scale + " height " + height + " has a fully transparent pixel");
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -485,8 +497,17 @@ namespace UsageBar.Tests
         {
             UsageSnapshot worst = Snapshot(100, 100);
             worst.FiveHour = new LimitWindow(100, Now + 4 * 3600 + 59 * 60);   // 4h59m
+            UsageSnapshot estimated = Snapshot(100, 100);
+            estimated.FiveHour = new LimitWindow(100, Now - 60);   // 초기화 시각이 지난 추정값(0%·—, 8장)
+            Assert.True(Model(estimated).Five.Status == WindowStatus.Expired, "the 5h window is an estimate");
+            Assert.Equal("—", Model(estimated).Five.Remaining, "the estimate shows —");
             foreach (double scale in new[] { 1.0, 1.25, 1.5, 1.75 })
             {
+                // 13단계(전체 검토 D5): 넓음·보통의 추정값, 좁음의 N/A
+                Assert.True(BarPainter.HorizontalOverflow(BarForm.Wide, Model(estimated), scale) <= 0, "wide estimated at " + scale);
+                Assert.True(BarPainter.HorizontalOverflow(BarForm.Medium, Model(estimated), scale) <= 0, "large medium estimated at " + scale);
+                Assert.True(BarPainter.HorizontalOverflow(BarForm.Medium, Model(estimated), scale, true) <= 0, "small medium estimated at " + scale);
+                Assert.True(BarPainter.HorizontalOverflow(BarForm.Narrow, Model(new UsageSnapshot()), scale) <= 0, "narrow N/A at " + scale);
                 Assert.True(BarPainter.HorizontalOverflow(BarForm.Wide, Model(worst), scale) <= 0, "wide 100% / 4h59m at " + scale);
                 Assert.True(BarPainter.HorizontalOverflow(BarForm.Wide, Model(new UsageSnapshot()), scale) <= 0, "wide N/A at " + scale);
                 Assert.True(BarPainter.HorizontalOverflow(BarForm.Narrow, Model(worst), scale) <= 0, "narrow 100% at " + scale);

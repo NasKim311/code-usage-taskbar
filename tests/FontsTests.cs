@@ -90,6 +90,25 @@ namespace UsageBar.Tests
             }
         }
 
+        // 13단계(전체 검토 D6): 글꼴이 없는 PC의 대체 글꼴로도 600 굵기(Bold)를 만들 수 있다(11.1).
+        [Test]
+        public static void FallbackFontsCanBeBold()
+        {
+            foreach (bool monospace in new[] { true, false })
+            {
+                using (FontFamily family = FontSet.Resolve("UsageBar No Such Font", monospace))
+                {
+                    Assert.True(family.IsStyleAvailable(FontStyle.Bold), (monospace ? "mono" : "sans") + " fallback has bold");
+                    using (Font font = new Font(family, 11f, FontStyle.Bold, GraphicsUnit.Pixel))
+                    {
+                        Assert.True(font.Bold, (monospace ? "mono" : "sans") + " fallback draws bold");
+                    }
+                }
+            }
+            Assert.True(FontSet.UsesBold(FontRole.Mono, 600), "numbers at 600 use bold");
+            Assert.True(FontSet.UsesBold(FontRole.Korean, 600), "korean at 600 uses bold");
+        }
+
         [Test]
         public static void LatinPicksFirstInstalled()
         {
