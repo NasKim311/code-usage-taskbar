@@ -35,6 +35,22 @@ namespace UsageBar.Tests
             Assert.True(book.UiaStarted(b, true), "B forgotten: its UIA failure is logged again");
         }
 
+        // 12단계 Step 3(전체 검토 C9): 붙이기에 실패해 겹침 방식이 된 작업표시줄은 처음 한 번만 기록한다.
+        [Test]
+        public static void OverlayFallbackIsLoggedOncePerTaskbar()
+        {
+            var book = new ScanLogBook();
+            IntPtr a = new IntPtr(1), b = new IntPtr(2);
+            Assert.True(book.OverlayStarted(a, true), "A could not attach: logged");
+            Assert.False(book.OverlayStarted(a, true), "A's window made again, still overlay: not again");
+            Assert.True(book.OverlayStarted(b, true), "B logged separately");
+            Assert.False(book.OverlayStarted(a, false), "A attached this time: nothing");
+            Assert.True(book.OverlayStarted(a, true), "A falls back again: logged");
+            book.Keep(new[] { a });
+            Assert.False(book.OverlayStarted(a, true), "A kept: not again");
+            Assert.True(book.OverlayStarted(b, true), "B forgotten: logged again");
+        }
+
         [Test]
         public static void AppWindowsAreUnownedOrAppWindowStyled()   // 7.2.3 이벤트 거르기
         {

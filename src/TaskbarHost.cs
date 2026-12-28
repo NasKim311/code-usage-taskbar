@@ -89,13 +89,14 @@ namespace UsageBar
         }
     }
 
-    // 7.2.1 기록 상태(대체 경로 기준선 출처, UIA 실패 시작)를 작업표시줄마다 둔다(12단계 Step 1, 전체 검토 C4).
+    // 7.2.1 기록 상태(대체 경로 기준선 출처, UIA 실패 시작)와 7.1 2 겹침 방식 전환 기록 상태를 작업표시줄마다 둔다(12단계 Step 1·3, 전체 검토 C4·C9).
     // 키는 작업표시줄 창 핸들. 미니 창을 다시 만들어도 같은 핸들이면 다시 쓰지 않는다. 탐색기 재시작·모니터 재연결로 핸들이 바뀌면
     // 새 작업표시줄로 보고 한 번 더 쓴다(12단계 Step 1 검토). 사라진 작업표시줄은 Keep으로 잊는다.
     internal sealed class ScanLogBook
     {
         private readonly Dictionary<IntPtr, BaselineSource> sources = new Dictionary<IntPtr, BaselineSource>();
         private readonly HashSet<IntPtr> uiaFailing = new HashSet<IntPtr>();
+        private readonly HashSet<IntPtr> overlay = new HashSet<IntPtr>();
 
         // 기준선 출처가 바뀌었고 대체 경로(SystemTray 외)면 true(기록할 때). 처음 보는 작업표시줄은 SystemTray에서 시작한다.
         public bool SourceChanged(IntPtr taskbar, BaselineSource source)
@@ -118,6 +119,17 @@ namespace UsageBar
             return uiaFailing.Add(taskbar);
         }
 
+        // 7.1 2: 붙이기에 실패해 겹침 방식이 되기 시작했으면 true(기록할 때). 붙으면 잊는다.
+        public bool OverlayStarted(IntPtr taskbar, bool isOverlay)
+        {
+            if (!isOverlay)
+            {
+                overlay.Remove(taskbar);
+                return false;
+            }
+            return overlay.Add(taskbar);
+        }
+
         public void Keep(IEnumerable<IntPtr> taskbars)
         {
             var keep = new HashSet<IntPtr>(taskbars);
@@ -126,6 +138,7 @@ namespace UsageBar
                 if (!keep.Contains(taskbar)) sources.Remove(taskbar);
             }
             uiaFailing.IntersectWith(keep);
+            overlay.IntersectWith(keep);
         }
     }
 
@@ -230,6 +243,10 @@ namespace UsageBar
             uint flags = Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS;
             objectHook = Native.SetWinEventHook(Native.EVENT_OBJECT_CREATE, Native.EVENT_OBJECT_HIDE, IntPtr.Zero, winEventProc, 0, 0, flags);
             foregroundHook = Native.SetWinEventHook(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, winEventProc, 0, 0, flags);
+            // 감시를 걸지 못하면 앱 창 변화(7.2.3)와 겹침 창의 활성 창 변화 대응(7.1 2)은 2초 점검으로만 따라간다.
+            // Start는 한 번뿐이라 한 번 남는다(C9).
+            if (objectHook == IntPtr.Zero) ErrorLog.Note("Taskbar", "SetWinEventHook failed (object events)");
+            if (foregroundHook == IntPtr.Zero) ErrorLog.Note("Taskbar", "SetWinEventHook failed (foreground)");
             checkTimer.Start();
         }
 
@@ -348,6 +365,9 @@ namespace UsageBar
                     continue;
                 }
                 failedTaskbars.Remove(taskbar);
+                // 7.1 2: 붙이기 실패로 겹침 방식이 됐으면 작업표시줄마다 한 번 남긴다(--force-overlay는 일부러라 남기지 않음, C9).
+                if (scanLog.OverlayStarted(taskbar, !forceOverlay && !slot.Window.Attached))
+                    ErrorLog.Note("Taskbar", (slot.Primary ? "primary" : "secondary") + " taskbar: could not attach, using overlay");
                 slot.Window.RightClick += OnRightClick;
                 slot.Window.LeftClick += OnLeftClick;
                 slot.Window.HoverChanged += OnHoverChanged;
