@@ -213,6 +213,61 @@ namespace UsageBar
         }
     }
 
+    // settings.json 연결 상태(5.3)·자동 실행(6.5) 읽기가 겹칠 때의 판단(12단계 Step 2, 전체 검토 E2). UI 스레드에서만 쓴다.
+    // 읽는 중에 온 2초 점검은 버린다. 메뉴 뒤 강제 읽기는 버리지 않고, 지금 읽기가 끝난 뒤 강제로 한 번 더 읽는다(여럿이 와도 한 번).
+    public sealed class RefreshGate
+    {
+        private bool running;
+        private bool forcePending;
+
+        // 읽기 반복: 시작할 수 있으면 읽고, 남은 강제 읽기가 있으면 강제로 다시 읽는다. readOnce가 false면(앱 종료) 멈춘다.
+        // 읽기의 예외는 돌려준 Task에 담기고, 문은 풀린다.
+        public async Task RunAsync(bool force, Func<bool, Task<bool>> readOnce)
+        {
+            if (!TryStart(force)) return;
+            try
+            {
+                do
+                {
+                    if (!await readOnce(force)) return;
+                    force = true;   // 읽는 동안 온 메뉴 뒤 읽기는 강제(E2)
+                }
+                while (Again());
+            }
+            finally
+            {
+                Done();
+            }
+        }
+
+        // 지금 읽기를 시작하면 true. 이미 읽는 중이면 false(강제 읽기면 끝난 뒤 한 번 더 읽도록 남긴다).
+        public bool TryStart(bool force)
+        {
+            if (running)
+            {
+                if (force) forcePending = true;
+                return false;
+            }
+            running = true;
+            return true;
+        }
+
+        // 읽기 하나가 끝났을 때: 남은 강제 읽기가 있으면 true(이어서 강제로 읽는다).
+        public bool Again()
+        {
+            if (!forcePending) return false;
+            forcePending = false;
+            return true;
+        }
+
+        // 읽기를 마침(예외·종료 포함). 남은 강제 읽기는 버리고 다음 점검에 맡긴다.
+        public void Done()
+        {
+            running = false;
+            forcePending = false;
+        }
+    }
+
     // GUI 전체 흐름(T6): 시작, usage.json·config.json 감시와 1분 타이머(3장), 2초 상태 확인(settings.json 연결 상태 5.3·자동 실행 6.5),
     // 테마·시간대 변경(6.1·6.4), 두 번째 실행 메뉴(6.5). 지역 설정(시각 형식)을 바꾸면 다시 시작할 때 반영된다. 파일·레지스트리 작업은 백그라운드에서 하고 결과만 UI 스레드에서 반영한다(7.1 4).
     // 메뉴·대화상자는 T7(AppMenu.cs)이 아래 partial 메서드를 구현해 붙인다.
@@ -255,7 +310,7 @@ namespace UsageBar
         private bool settingsFailing;
         private bool autoStartFailing;
         private bool watchFailing;
-        private bool refreshing;
+        private readonly RefreshGate refreshGate = new RefreshGate();   // 상태 읽기 겹침(5.3·6.5, E2)
         private bool rendering;        // Render가 미니 창을 다시 놓는 중(패널은 끝에서 한 번 맞춘다)
         private PanelWindow panel;     // 6.7 패널(D6). 처음 열 때 만든다
         private bool disposed;
@@ -626,22 +681,18 @@ namespace UsageBar
         // settings.json 연결 상태(5.3)와 자동 실행 상태(6.5)를 백그라운드에서 읽는다. force면 바뀌지 않았어도 다시 읽는다.
         private async Task RefreshStateAsync(bool force)
         {
-            if (refreshing || disposed) return;
-            refreshing = true;
-            try
+            if (disposed) return;
+            await refreshGate.RunAsync(force, async forced =>
             {
-                string last = force ? null : settingsSignature;
+                string last = forced ? null : settingsSignature;
                 string exe = exePath;
                 StateRead read = await Task.Run(() => ReadState(last, exe));
-                if (disposed) return;
+                if (disposed) return false;
                 bool changed = ApplySettings(read.Settings);
                 changed |= ApplyAutoStart(read);
                 if (changed) Render();
-            }
-            finally
-            {
-                refreshing = false;
-            }
+                return true;
+            });
         }
 
         private static StateRead ReadState(string lastSignature, string exe)
