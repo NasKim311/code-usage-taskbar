@@ -4,7 +4,7 @@
 
 - 작성: 2026-12-29
 - 목표: 우클릭 메뉴의 "UsageBar 제거…" 하나로 연결 해제, 자동 실행 해제, 데이터 폴더 삭제를 하고 exe 위치를 보여 준 뒤 끝낸다.
-- 설계서: 6.5(메뉴), 11.3(순서와 멈추는 조건), 2장 4·5.1 4(백업 예외), 16장 15번(남은 미정)
+- 설계서: 6.5(메뉴), 11.3(순서와 멈추는 조건), 2장 4·5.1 4(백업 예외)
 - 구조: 판단은 `SettingsFlow`(settings.json)와 새 파일 `src/Uninstaller.cs`(기다리기·지우기)에 두어 테스트하고, `GuiApp`(AppMenu.cs)은 순서대로 부르고 대화상자만 띄운다.
 - 지킬 것: C# 5(`csc.exe` 4.0.30319), 외부 패키지 없음, 네트워크 통신 없음. 테스트는 실제 `%LOCALAPPDATA%\UsageBar`, 실제 settings.json, 실제 Run 값을 건드리지 않는다(`TestDir`, `Software\UsageBarTests`).
 - 권장 노력: **high** — 사용자의 settings.json을 고치고 백업까지 지워 되돌릴 수 없다.
@@ -23,12 +23,14 @@
 
 ## 작업 항목
 
-- [ ] **Step 1: 남은 결정** (Nas) — 정한 값은 설계서 11.3에 적고 16장 15번에서 지운다.
+- [x] **Step 1: 남은 결정** (Nas) — 2026-12-29 Nas 결정: 셋 다 추천대로. 설계서 11.3에 적고 16장 15번을 지웠다.
   - ① 브리지 대기 시간. 추천 **10초**: 13장 9에서 잰 추가 지연은 가장 길 때 약 1초라 평소에는 충분하다. 2026-12-29처럼 1분 30초 넘게 밀리는 경우까지 기다리면 멈춘 것처럼 보이므로, 그때는 안내로 처리한다.
   - ② 명령에 `UsageBar.exe`가 있지만 연결된 형태와 다를 때. 추천: 멈추고 직접 빼라고 안내(11.3 3의 "확인되지 않으면 멈춘다"와 같은 처리). README의 수동 설정 형식을 그대로 쓴 명령은 "연결됨"으로 알아보므로 해당하지 않는다.
   - ③ 확인 창의 기본 단추. 추천: **취소**(Enter를 잘못 눌러 백업까지 지우지 않게).
 
-- [ ] **Step 2: settings.json 판단** — 아래는 ②가 추천대로일 때다. 테스트를 먼저 쓰고 실패를 확인한 뒤 구현한다.
+- [x] **Step 2: settings.json 판단** — 테스트를 먼저 쓰고 실패를 확인한 뒤 구현한다.
+  - 2026-12-29 구현: 아래 코드 그대로. 테스트 `UninstallDisconnectsOnlyWhenConnected`, `UninstallStopsWhenItCannotBeSure`, `EveryProblemHasItsOwnMessage`. 메뉴에는 아직 연결하지 않음(Step 4). 테스트 307개 3회 통과. 변이 넷(언급 무시, 확인이 연결 상태 무시, 대소문자 구분, 문구 빠짐)을 레포 밖 복사본에서 확인.
+  - 검토 반영(Nas 결정 2026-12-29, 추천대로): ① settings.json이 없다고 나오면 `IsMissing`이 위 폴더로 올라가며 정말 없는지 확인하고, 아니면 `Unreadable`(끊긴 드라이브·폴더 연결, 그 자리에 폴더) ② `RunsUsageBar`: `UsageBar.exe` 또는 `UsageBar` + `--tee`·`--statusline` ③ settings.json이 사라진 뒤 다시 제거하면 백업까지 지우는 것은 그대로 ④·⑥·⑦은 Step 4에 적음 ⑤ 두 번 감싼 명령 테스트. 테스트 `UninstallTellsMissingFromUnreachable`, `UninstallIgnoresUnrelatedCommands`, `UninstallStopsAfterRemovingOnlyTheOuterWrap` 추가. 310개 3회 통과, 변이 넷(없음 확인 생략, 위 폴더로 올라가지 않음, 이름만 봄, `--tee`만 봄) 확인. 네트워크 주소는 4~7초 걸려 자동 테스트에 넣지 않음. 아래 코드는 검토 전 모양이고 최종은 `src/AppMenu.cs`.
   - `FlowProblem`에 `StillConnected`를 더하고, `Strings.Problem`과 한/영 문구 `StillConnectedInstruction`·`StillConnectedContent`를 넣는다.
 
     ```csharp
@@ -106,6 +108,8 @@
   - 테스트: 바로 0, 두 번째에 0, 끝까지 남음(잔 시간의 합 = 대기 시간). 하위 폴더·읽기 전용 파일 포함 삭제, 없는 폴더는 true, 잠긴 파일이 있으면 false이고 나머지는 지워짐, 정션 안쪽 파일은 남음. `Stopped`면 지운 폴더가 다시 생기지 않음(테스트 뒤 되돌림).
 
 - [ ] **Step 4: 메뉴와 흐름** — `MenuModel.Build`의 `About`과 `Exit` 사이에 `Uninstall`. 기존 테스트 `MenuShowsOneConnectItemForEachState`의 기대값도 `…,-,About,Uninstall,Exit`로 바꾼다.
+  - Step 2 검토에서 넘어온 것(Nas 결정 2026-12-29): `ShowProblem`이 `StillConnected`일 때도 지금 명령을 보임. 연결되지 않았으면 확인 창에 "연결 안 됨: <settings.json 경로>"(11.3 1). `UnreadableContent`(한/영)에 "드라이브나 네트워크 폴더가 연결되지 않았을 수 있습니다"를 더함.
+  - 구현할 때 볼 것: 해제를 저장한 뒤 `VerifyRemoved`가 `InvalidJson`이면 "이 파일을 바꾸지 않았습니다"라는 기존 문구가 사실과 다르다(그 사이 다른 프로그램이 파일을 망가뜨린 드문 경우).
   - 문구: `UsageBar 제거…` / `Uninstall UsageBar…`, 단추 `제거` / `Uninstall`. 확인 창 본문은 하는 일만 적는다: 연결 해제(대상 파일, 다른 위치면 exe 경로), 자동 실행 해제, 데이터 폴더 경로와 "설정 백업도 함께 삭제됩니다", "UsageBar.exe는 지우지 않습니다. 끝나면 탐색기로 위치를 보여 줍니다".
   - `TaskDialogs.Confirm`에 기본 단추를 고르는 인자를 더한다(③). 연결·해제 확인 창은 지금 그대로 둔다.
   - `UninstallAsync` 순서:
@@ -119,7 +123,7 @@
     8. `OpenProgramFolder`. 실패하면 기존 열기 실패 안내와 exe 경로. 그 뒤 `Exit()`.
   - 테스트: 메뉴 자리와 한/영 문구, 확인 창 본문(연결됨, 미연결, 다른 위치), 남은 항목 문구.
   - README 한/영: 메뉴 표에 한 줄, "제거"를 메뉴로 하는 방법(먼저)과 직접 하는 방법으로 나눈다.
-  - 설계서: 6.5·11.3의 "구현 전" 삭제, 3장 소스 표에 `src/Uninstaller.cs`, 12.1에 Uninstaller 줄.
+  - 설계서: 6.5·11.3의 "구현 전" 삭제, 3장 소스 표에 `src/Uninstaller.cs`, 12.1에 Uninstaller 줄과 제거 판단(Step 2) 테스트.
 
 - [ ] **Step 5: Nas 화면 확인** — 실제 데이터 폴더와 백업이 지워진다. 시작 전에 `%LOCALAPPDATA%\UsageBar`와 `settings.json`을 다른 곳에 복사해 둔다.
   - ① 취소하면 아무것도 바뀌지 않음 ② 연결된 상태에서 제거: 기존 statusline이 계속 보이고, 작업 관리자 시작 프로그램에서 사라지고, 데이터 폴더가 없고, 탐색기에 exe가 선택됨 ③ 몇 분 뒤에도 데이터 폴더가 다시 생기지 않음 ④ exe를 다시 실행하면 첫 실행 안내가 뜨고 다시 연결됨

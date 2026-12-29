@@ -182,6 +182,201 @@ namespace UsageBar.Tests
             }
         }
 
+        private static void WriteCommand(string path, string command)
+        {
+            File.WriteAllText(path, "{\"model\":\"opus\",\"statusLine\":{\"type\":\"command\",\"command\":\"" + command.Replace("\"", "\\\"") + "\"}}");
+        }
+
+        // 11.3 1·2: 연결되지 않았거나 파일이 없으면 해제를 건너뛰고(바꿀 것 없음), 연결됐으면 다른 위치의 exe도 함께 해제한다.
+        [Test]
+        public static void UninstallDisconnectsOnlyWhenConnected()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                Func<string> at = () => path;
+                Action<string> skips = name =>
+                {
+                    SettingsFlow flow = SettingsFlow.PrepareUninstall(at);
+                    Assert.Equal(FlowProblem.None, flow.Problem, name + ": goes on");
+                    Assert.False(flow.Plan.Changes, name + ": nothing to disconnect");
+                    Assert.Equal(path, flow.SettingsPath, name + ": path for the dialog");
+                    Assert.Equal(FlowProblem.None, SettingsFlow.VerifyRemoved(at), name + ": verified");
+                };
+                skips("no file");
+                Assert.False(File.Exists(path), "settings.json is not created");
+                File.WriteAllText(path, "{\"model\":\"opus\"}");
+                skips("no statusLine");
+                File.WriteAllText(path, "{\"statusLine\":null}");
+                skips("null statusLine");
+                WriteCommand(path, "node mine.js");
+                skips("the user's own command");
+
+                foreach (string command in new[]
+                {
+                    "\"C:/Tools/UsageBar/UsageBar.exe\" --statusline",
+                    "{ \"C:/Tools/UsageBar/UsageBar.exe\" --tee || cat; } | node s.js",
+                    "{ \"D:/Other/UsageBar.exe\" --tee || cat; } | node s.js",
+                    "{ \"C:/Tools/UsageBar/UsageBar.exe\" --tee || cat; } | { node a.js && node b.js; }"   // README 수동 설정 형식
+                })
+                {
+                    WriteCommand(path, command);
+                    SettingsFlow flow = SettingsFlow.PrepareUninstall(at);
+                    Assert.Equal(FlowProblem.None, flow.Problem, "connected: " + command);
+                    Assert.True(flow.Plan.Changes, "disconnects: " + command);
+                    Assert.Equal(FlowProblem.StillConnected, SettingsFlow.VerifyRemoved(at), "not removed yet: " + command);
+                    Assert.Null(SettingsFlow.Apply(flow, dir.PathOf("backups"), false), "saved: " + command);
+                    Assert.Equal(FlowProblem.None, SettingsFlow.VerifyRemoved(at), "removed: " + command);
+                    string saved = File.ReadAllText(path);
+                    Assert.False(saved.Contains("UsageBar"), "no UsageBar left: " + saved);
+                    Assert.True(saved.Contains("\"model\": \"opus\""), "other keys stay: " + saved);
+                    if (command.Contains("s.js")) Assert.True(saved.Contains("\"node s.js\""), "the user's command stays: " + saved);
+                }
+            }
+        }
+
+        // 11.3 1·3: 뗄 수 없는 연결이 남아 있거나 확인할 수 없으면 멈춘다(아무 파일도 지우지 않게).
+        [Test]
+        public static void UninstallStopsWhenItCannotBeSure()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                Func<string> at = () => path;
+                Action<FlowProblem, string> stops = (problem, name) =>
+                {
+                    Assert.Equal(problem, SettingsFlow.PrepareUninstall(at).Problem, name + ": prepare");
+                    Assert.Equal(problem, SettingsFlow.VerifyRemoved(at), name + ": verify");
+                };
+                foreach (string command in new[]
+                {
+                    "{ \"C:/Tools/UsageBar/UsageBar.exe\"  --tee || cat; } | node s.js",   // 띄어쓰기가 다름
+                    "c:/tools/usagebar.EXE --tee | node s.js",                                // 따옴표 없음, 대소문자 다름
+                    "\"C:/Tools/UsageBar\" --tee | node s.js",                                // Git Bash는 .exe 없이도 실행한다
+                    "\"C:/Tools/UsageBar\" --statusline",
+                    "\"C:/Tools/UsageBar (1).exe\" --tee | node s.js"                         // 받을 때 이름이 바뀐 exe
+                })
+                {
+                    WriteCommand(path, command);
+                    SettingsFlow flow = SettingsFlow.PrepareUninstall(at);
+                    Assert.Equal(command, flow.Plan.OldCommand, "command shown to the user");
+                    stops(FlowProblem.StillConnected, command);
+                }
+                File.WriteAllText(path, "{'statusLine':null}");
+                stops(FlowProblem.InvalidJson, "loose JSON");
+                File.WriteAllText(path, "{}", System.Text.Encoding.Unicode);
+                stops(FlowProblem.InvalidJson, "UTF-16");
+                using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    stops(FlowProblem.Unreadable, "locked file");
+                }
+                Func<string> bad = () => { throw new ArgumentException("bad"); };
+                Assert.Equal(FlowProblem.BadConfigDir, SettingsFlow.PrepareUninstall(bad).Problem, "bad CLAUDE_CONFIG_DIR: prepare");
+                Assert.Equal(FlowProblem.BadConfigDir, SettingsFlow.VerifyRemoved(bad), "bad CLAUDE_CONFIG_DIR: verify");
+                Assert.True(SettingsFlow.IsWarning(FlowProblem.StillConnected), "shown as a warning");
+            }
+        }
+
+        // 11.3 1: UsageBar라는 글자만 있거나 옵션만 있는 관계없는 명령은 막지 않는다.
+        [Test]
+        public static void UninstallIgnoresUnrelatedCommands()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                foreach (string command in new[] { "node C:/work/UsageBar/line.js", "mytool --tee log.txt", "other.exe --statusline" })
+                {
+                    WriteCommand(path, command);
+                    Assert.Equal(FlowProblem.None, SettingsFlow.VerifyRemoved(() => path), command);
+                }
+            }
+        }
+
+        // 11.3 1·3: 접근하지 못한 settings.json을 "없음"으로 보고 백업까지 지우지 않는다. 정말 없을 때만 건너뛴다.
+        [Test]
+        public static void UninstallTellsMissingFromUnreachable()
+        {
+            using (var dir = new TestDir())
+            {
+                Action<FlowProblem, string, string> check = (expected, path, name) =>
+                {
+                    Assert.Equal(expected, SettingsFlow.PrepareUninstall(() => path).Problem, name + ": prepare");
+                    Assert.Equal(expected, SettingsFlow.VerifyRemoved(() => path), name + ": verify");
+                };
+                check(FlowProblem.None, dir.PathOf("settings.json"), "no file");
+                check(FlowProblem.None, dir.PathOf(@".claude\settings.json"), "no settings folder");
+                check(FlowProblem.None, dir.PathOf(@"a\b\settings.json"), "no parent folders");
+
+                string folder = dir.PathOf("folder.json");
+                Directory.CreateDirectory(folder);
+                check(FlowProblem.Unreadable, folder, "a folder in its place");
+
+                string[] drives = Directory.GetLogicalDrives();
+                char letter = "QXYZWVUTSRPONMLKJIHGFEDBA".FirstOrDefault(c => !drives.Any(d => char.ToUpperInvariant(d[0]) == c));
+                if (letter != '\0') check(FlowProblem.Unreadable, letter + @":\claude\settings.json", "drive not connected");
+
+                string target = dir.PathOf("target");
+                string link = dir.PathOf("link");
+                Directory.CreateDirectory(target);
+                var start = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c mklink /J \"" + link + "\" \"" + target + "\"");
+                start.UseShellExecute = false;
+                start.CreateNoWindow = true;
+                start.RedirectStandardOutput = true;
+                using (var process = System.Diagnostics.Process.Start(start))
+                {
+                    process.StandardOutput.ReadToEnd();
+                    process.WaitForExit();
+                }
+                Assert.True(Directory.Exists(link), "junction made");
+                try
+                {
+                    Directory.Delete(target);
+                    check(FlowProblem.Unreadable, Path.Combine(link, "settings.json"), "settings folder link is broken");
+                }
+                finally
+                {
+                    Directory.Delete(link);
+                }
+            }
+        }
+
+        // 11.3 3: 두 번 감싼 명령은 한 번에 하나만 떼어지므로 해제한 뒤 확인이 멈추게 한다. 다시 하면 안쪽도 떼어진다.
+        [Test]
+        public static void UninstallStopsAfterRemovingOnlyTheOuterWrap()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                Func<string> at = () => path;
+                WriteCommand(path, "{ \"C:/A/UsageBar.exe\" --tee || cat; } | { \"C:/B/UsageBar.exe\" --tee || cat; } | node s.js");
+                Assert.Null(SettingsFlow.Apply(SettingsFlow.PrepareUninstall(at), dir.PathOf("backups"), false), "outer removed");
+                Assert.Equal(FlowProblem.StillConnected, SettingsFlow.VerifyRemoved(at), "inner still runs UsageBar");
+                SettingsFlow inner = SettingsFlow.PrepareUninstall(at);
+                Assert.Equal("{ \"C:/B/UsageBar.exe\" --tee || cat; } | node s.js", inner.Plan.OldCommand, "inner command is intact");
+                Assert.Null(SettingsFlow.Apply(inner, dir.PathOf("backups"), false), "inner removed");
+                Assert.Equal(FlowProblem.None, SettingsFlow.VerifyRemoved(at), "nothing left");
+                Assert.True(File.ReadAllText(path).Contains("\"node s.js\""), "the user's command stays");
+            }
+        }
+
+        // 안내 문구를 빠뜨려 다른 문제의 문구가 나오지 않게 한다: 문제마다 문구가 다르다.
+        [Test]
+        public static void EveryProblemHasItsOwnMessage()
+        {
+            foreach (Strings t in new[] { Strings.Ko, Strings.En })
+            {
+                var seen = new HashSet<string>();
+                foreach (FlowProblem problem in Enum.GetValues(typeof(FlowProblem)))
+                {
+                    if (problem == FlowProblem.None) continue;
+                    string instruction, content;
+                    t.Problem(problem, out instruction, out content);
+                    Assert.False(string.IsNullOrEmpty(instruction) || string.IsNullOrEmpty(content), problem + " has a message");
+                    Assert.True(seen.Add(instruction), problem + " has its own message: " + instruction);
+                }
+            }
+        }
+
         [Test]
         public static void ApplyErrorsBecomeMessages()   // 5.1 4, C2 검토
         {

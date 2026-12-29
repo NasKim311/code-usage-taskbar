@@ -126,6 +126,8 @@ namespace UsageBar
         public string ChangedContent;
         public string SaveFailedInstruction;
         public string SaveFailedContent;
+        public string StillConnectedInstruction;
+        public string StillConnectedContent;
         public string AutoStartFailedInstruction;
         public string AutoStartFailedContent;
         public string OpenFailedInstruction;
@@ -252,6 +254,8 @@ namespace UsageBar
             ChangedContent = "다시 시도하세요.",
             SaveFailedInstruction = "settings.json을 저장하지 못했습니다",
             SaveFailedContent = "파일은 바뀌지 않았습니다. 다른 프로그램이 쓰고 있거나 권한이 없거나, 바로 가기(심볼릭 링크)일 수 있습니다.",
+            StillConnectedInstruction = "settings.json의 statusline에 아직 UsageBar가 있습니다",
+            StillConnectedContent = "UsageBar가 자동으로 뺄 수 없는 형식이거나 그 사이 다시 연결되었습니다. settings.json의 statusLine에서 UsageBar.exe를 실행하는 부분을 직접 지운 뒤 다시 시도하세요. 자동 실행 설정과 데이터 폴더는 그대로 두었습니다.",
             AutoStartFailedInstruction = "자동 실행 설정을 바꾸지 못했습니다",
             AutoStartFailedContent = "레지스트리에 쓰지 못했습니다(그룹 정책 등).",
             OpenFailedInstruction = "열지 못했습니다",
@@ -378,6 +382,8 @@ namespace UsageBar
             ChangedContent = "Try again.",
             SaveFailedInstruction = "Could not save settings.json",
             SaveFailedContent = "The file was not changed. Another program may be using it, access may be denied, or it may be a symbolic link.",
+            StillConnectedInstruction = "The statusline in settings.json still runs UsageBar",
+            StillConnectedContent = "It is in a form UsageBar cannot remove automatically, or it was connected again meanwhile. Delete the part of statusLine in settings.json that runs UsageBar.exe, then try again. Start with Windows and the data folder were left as they are.",
             AutoStartFailedInstruction = "Could not change Start with Windows",
             AutoStartFailedContent = "Writing to the registry failed (for example, blocked by group policy).",
             OpenFailedInstruction = "Could not open it",
@@ -410,6 +416,7 @@ namespace UsageBar
                 case FlowProblem.AlreadyDisconnected: instruction = AlreadyDisconnectedInstruction; content = AlreadyDisconnectedContent; return;
                 case FlowProblem.Changed: instruction = ChangedInstruction; content = ChangedContent; return;
                 case FlowProblem.SaveFailed: instruction = SaveFailedInstruction; content = SaveFailedContent; return;
+                case FlowProblem.StillConnected: instruction = StillConnectedInstruction; content = StillConnectedContent; return;
                 default: instruction = AppTitle; content = ""; return;
             }
         }

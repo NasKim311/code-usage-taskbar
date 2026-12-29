@@ -106,7 +106,7 @@ namespace UsageBar
         }
     }
 
-    public enum FlowProblem { None, BadConfigDir, Unreadable, InvalidJson, GitBashMissing, Compound, Unsupported, ExePath, ExeName, AlreadyConnected, AlreadyDisconnected, Changed, SaveFailed }
+    public enum FlowProblem { None, BadConfigDir, Unreadable, InvalidJson, GitBashMissing, Compound, Unsupported, ExePath, ExeName, AlreadyConnected, AlreadyDisconnected, Changed, SaveFailed, StillConnected }
 
     // 5.1·5.2 연결·해제 준비와 저장(백그라운드에서 부른다). 확인 창은 GuiApp이 띄운다.
     public sealed class SettingsFlow
@@ -141,6 +141,53 @@ namespace UsageBar
             flow.Plan = ClaudeSettings.PlanDisconnect(flow.Text);
             flow.Problem = ProblemFor(flow.Plan.Outcome);
             return flow;
+        }
+
+        // 11.3 메뉴로 제거. 연결되지 않았거나 파일이 없으면 해제를 건너뛴다(Problem None, Plan.Changes false).
+        // 연결된 형태(5.1)가 아닌데 UsageBar를 실행하는 명령이면 뗄 수 없고 브리지도 계속 실행되므로 멈춘다(StillConnected).
+        // 파일이 정말 없는지 확인할 수 없으면(끊긴 드라이브·네트워크 폴더 등) 멈춘다(Unreadable).
+        public static SettingsFlow PrepareUninstall(Func<string> settingsPath)
+        {
+            SettingsFlow flow = PrepareDisconnect(settingsPath);
+            if (flow.Problem != FlowProblem.AlreadyDisconnected) return flow;
+            if (flow.Text == null && !IsMissing(flow.SettingsPath)) flow.Problem = FlowProblem.Unreadable;
+            else flow.Problem = RunsUsageBar(flow.Plan.OldCommand) ? FlowProblem.StillConnected : FlowProblem.None;
+            return flow;
+        }
+
+        // Git Bash는 .exe 없이도 실행하고, 받을 때 이름이 "UsageBar (1).exe"가 될 수도 있어 UsageBar와 브리지 옵션이 함께 있는 것도 본다.
+        private static bool RunsUsageBar(string command)
+        {
+            if (command == null) return false;
+            if (command.IndexOf(StatusLineCommand.ExeFileName, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return command.IndexOf("UsageBar", StringComparison.OrdinalIgnoreCase) >= 0
+                && (command.Contains("--tee") || command.Contains("--statusline"));
+        }
+
+        // File.Exists는 접근하지 못해도 false라 "없음"과 구분되지 않는다. 위 폴더로 올라가며 확인해, 있는 폴더 안에
+        // 그 이름이 없을 때만 없음으로 본다. 끊긴 드라이브·공유·폴더 연결, 그 자리에 폴더가 있는 경우는 false다.
+        private static bool IsMissing(string path)
+        {
+            for (string at = path; !string.IsNullOrEmpty(at); at = Path.GetDirectoryName(at))
+            {
+                try
+                {
+                    File.GetAttributes(at);
+                    return false;
+                }
+                catch (FileNotFoundException) { return true; }
+                catch (DirectoryNotFoundException) { }   // 위 폴더도 없음: 한 단계 위에서 다시 본다
+                catch (Exception) { return false; }
+            }
+            return false;
+        }
+
+        // 11.3 3: 해제한 뒤(건너뛴 경우도) 다시 읽어 확인한다. None이 아니면 백업을 포함해 아무 파일도 지우지 않는다.
+        public static FlowProblem VerifyRemoved(Func<string> settingsPath)
+        {
+            SettingsFlow flow = PrepareUninstall(settingsPath);
+            if (flow.Problem != FlowProblem.None) return flow.Problem;
+            return flow.Plan.Changes ? FlowProblem.StillConnected : FlowProblem.None;
         }
 
         // 더 갈 수 없으면 false. UTF-8이 아니면 InvalidJson으로 두고 true(연결은 Git Bash 확인 뒤에 알린다).
