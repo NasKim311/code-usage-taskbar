@@ -76,6 +76,7 @@ namespace UsageBar
         public string MenuOpenDataFolder;
         public string MenuOpenProgramFolder;
         public string MenuAbout;
+        public string MenuUninstall;
         public string MenuExit;
 
         // ── 대화상자 공통 ──
@@ -83,6 +84,7 @@ namespace UsageBar
         public string ButtonConnect;
         public string ButtonDisconnect;
         public string ButtonReconnect;
+        public string ButtonUninstall;
         public string ButtonLater;
         public string ButtonCancel;
         public string ButtonOk;
@@ -99,6 +101,20 @@ namespace UsageBar
         public string ConnectInstruction;
         public string ReconnectInstruction;
         public string DisconnectInstruction;
+
+        // ── 메뉴로 제거(11.3) ──
+        public string UninstallInstruction;
+        public string UninstallDisconnect;
+        public string UninstallNotConnected;
+        public string UninstallOtherExe;
+        public string UninstallAutoStart;
+        public string UninstallData;
+        public string UninstallExeStays;
+        public string LeftInstruction;
+        public string LeftAutoStart;
+        public string LeftFolder;
+        public string LeftExeInside;
+        public string LeftBridges;
 
         // ── 안내·오류(5.1, 5.2, C2·C7·C8·C9 검토) ──
         public string BadConfigDirInstruction;
@@ -128,6 +144,8 @@ namespace UsageBar
         public string SaveFailedContent;
         public string StillConnectedInstruction;
         public string StillConnectedContent;
+        public string NotVerifiedInstruction;
+        public string NotVerifiedContent;
         public string AutoStartFailedInstruction;
         public string AutoStartFailedContent;
         public string OpenFailedInstruction;
@@ -207,12 +225,14 @@ namespace UsageBar
             MenuOpenDataFolder = "데이터 폴더 열기",
             MenuOpenProgramFolder = "프로그램 폴더 열기",
             MenuAbout = "정보",
+            MenuUninstall = "UsageBar 제거…",
             MenuExit = "종료",
 
             AppTitle = "UsageBar",   // 제품 이름에 Claude·Anthropic 이름을 넣지 않는다(2장 5)
             ButtonConnect = "연결",
             ButtonDisconnect = "연결 해제",
             ButtonReconnect = "다시 연결",
+            ButtonUninstall = "제거",
             ButtonLater = "나중에",
             ButtonCancel = "취소",
             ButtonOk = "확인",
@@ -229,11 +249,24 @@ namespace UsageBar
             ReconnectInstruction = "settings.json의 UsageBar 경로를 지금 위치로 바꿉니다",
             DisconnectInstruction = "settings.json의 statusline에서 UsageBar를 뺍니다",
 
+            UninstallInstruction = "UsageBar를 제거할까요?",
+            UninstallDisconnect = "statusline 연결을 해제합니다",
+            UninstallNotConnected = "연결 안 됨",
+            UninstallOtherExe = "다른 위치의 UsageBar.exe와 연결되어 있습니다",
+            UninstallAutoStart = "Windows 시작 시 자동 실행을 해제합니다.",
+            UninstallData = "데이터 폴더를 지웁니다. 설정 백업도 함께 삭제됩니다",
+            UninstallExeStays = "실행 중인 UsageBar.exe는 지우지 않습니다. 끝나면(길면 10초쯤 걸립니다) 탐색기로 위치를 보여 주니 직접 지우세요.",
+            LeftInstruction = "제거한 뒤 확인할 것이 있습니다",
+            LeftAutoStart = "Windows 시작 시 자동 실행을 해제하지 못했습니다. 작업 관리자의 시작 프로그램에서 UsageBar를 끄세요.",
+            LeftFolder = "데이터 폴더가 남았습니다. 직접 지우세요",
+            LeftExeInside = "UsageBar.exe가 이 폴더 안에 있어 남았습니다.",
+            LeftBridges = "아직 끝나지 않은 statusline 실행이 있어 데이터 폴더가 다시 생길 수 있습니다. 나중에 확인해 직접 지우세요",
+
             BadConfigDirInstruction = "Claude 설정 폴더 경로가 올바르지 않습니다",
             BadConfigDirContent = "CLAUDE_CONFIG_DIR 환경변수 값을 확인하세요. C:\\…처럼 전체 경로여야 합니다.",
             NoDataFolderContent = "Windows 로컬 앱 데이터 폴더(%LOCALAPPDATA%)를 찾을 수 없어 UsageBar를 시작할 수 없습니다.",
             UnreadableInstruction = "settings.json을 열 수 없습니다",
-            UnreadableContent = "다른 프로그램이 쓰고 있거나 권한이 없습니다. 잠시 뒤 다시 시도하세요.",
+            UnreadableContent = "다른 프로그램이 쓰고 있거나 권한이 없습니다. 드라이브나 네트워크 폴더가 연결되지 않았을 수도 있습니다. 잠시 뒤 다시 시도하세요.",
             InvalidJsonInstruction = "settings.json을 고칠 수 없습니다",
             InvalidJsonContent = "JSON 형식이 올바르지 않거나, UsageBar가 그대로 다시 쓸 수 없는 값(짝 없는 \\uD800 등)이 있거나, UTF-8이 아닙니다. 파일을 고친 뒤 다시 시도하세요. UsageBar는 이 파일을 바꾸지 않았습니다.",
             GitBashMissingInstruction = "Git for Windows(Git Bash)를 찾지 못했습니다",
@@ -256,6 +289,8 @@ namespace UsageBar
             SaveFailedContent = "파일은 바뀌지 않았습니다. 다른 프로그램이 쓰고 있거나 권한이 없거나, 바로 가기(심볼릭 링크)일 수 있습니다.",
             StillConnectedInstruction = "settings.json의 statusline에 아직 UsageBar가 있습니다",
             StillConnectedContent = "UsageBar가 자동으로 뺄 수 없는 형식이거나 그 사이 다시 연결되었습니다. settings.json의 statusLine에서 UsageBar.exe를 실행하는 부분을 직접 지운 뒤 다시 시도하세요. 자동 실행 설정과 데이터 폴더는 그대로 두었습니다.",
+            NotVerifiedInstruction = "연결이 해제됐는지 확인하지 못해 제거를 멈췄습니다",
+            NotVerifiedContent = "settings.json을 다시 읽지 못했거나 그 사이 내용이 바뀌었습니다. 파일을 확인한 뒤 다시 시도하세요. 자동 실행 설정과 데이터 폴더는 그대로 두었습니다.",
             AutoStartFailedInstruction = "자동 실행 설정을 바꾸지 못했습니다",
             AutoStartFailedContent = "레지스트리에 쓰지 못했습니다(그룹 정책 등).",
             OpenFailedInstruction = "열지 못했습니다",
@@ -335,12 +370,14 @@ namespace UsageBar
             MenuOpenDataFolder = "Open data folder",
             MenuOpenProgramFolder = "Open program folder",
             MenuAbout = "About",
+            MenuUninstall = "Uninstall UsageBar…",
             MenuExit = "Exit",
 
             AppTitle = "UsageBar",   // 제품 이름에 Claude·Anthropic 이름을 넣지 않는다(2장 5)
             ButtonConnect = "Connect",
             ButtonDisconnect = "Disconnect",
             ButtonReconnect = "Reconnect",
+            ButtonUninstall = "Uninstall",
             ButtonLater = "Later",
             ButtonCancel = "Cancel",
             ButtonOk = "OK",
@@ -357,11 +394,24 @@ namespace UsageBar
             ReconnectInstruction = "Update the UsageBar path in settings.json",
             DisconnectInstruction = "Remove UsageBar from the statusline in settings.json",
 
+            UninstallInstruction = "Uninstall UsageBar?",
+            UninstallDisconnect = "Disconnects the statusline",
+            UninstallNotConnected = "Not connected",
+            UninstallOtherExe = "It is connected to a UsageBar.exe in another location",
+            UninstallAutoStart = "Turns off Start with Windows.",
+            UninstallData = "Deletes the data folder, including the settings backups",
+            UninstallExeStays = "The running UsageBar.exe is not deleted. Its location opens in File Explorer at the end (this can take about 10 seconds) so that you can delete it.",
+            LeftInstruction = "Some things are left to check",
+            LeftAutoStart = "Start with Windows could not be turned off. Disable UsageBar under Startup apps in Task Manager.",
+            LeftFolder = "The data folder is still there. Delete it yourself",
+            LeftExeInside = "It was left because UsageBar.exe is inside this folder.",
+            LeftBridges = "A statusline run has not finished yet, so the data folder may come back. Check later and delete it yourself",
+
             BadConfigDirInstruction = "The Claude settings folder path is not valid",
             BadConfigDirContent = "Check the CLAUDE_CONFIG_DIR environment variable. It must be a full path, such as C:\\….",
             NoDataFolderContent = "UsageBar cannot start because the Windows local application data folder (%LOCALAPPDATA%) was not found.",
             UnreadableInstruction = "Cannot open settings.json",
-            UnreadableContent = "Another program may be using it, or access is denied. Try again in a moment.",
+            UnreadableContent = "Another program may be using it, access may be denied, or its drive or network folder may not be connected. Try again in a moment.",
             InvalidJsonInstruction = "Cannot change settings.json",
             InvalidJsonContent = "It is not valid JSON, has a value UsageBar cannot write back unchanged (such as a lone \\uD800), or is not UTF-8. Fix the file and try again. UsageBar did not change it.",
             GitBashMissingInstruction = "Git for Windows (Git Bash) was not found",
@@ -384,6 +434,8 @@ namespace UsageBar
             SaveFailedContent = "The file was not changed. Another program may be using it, access may be denied, or it may be a symbolic link.",
             StillConnectedInstruction = "The statusline in settings.json still runs UsageBar",
             StillConnectedContent = "It is in a form UsageBar cannot remove automatically, or it was connected again meanwhile. Delete the part of statusLine in settings.json that runs UsageBar.exe, then try again. Start with Windows and the data folder were left as they are.",
+            NotVerifiedInstruction = "Stopped because the disconnection could not be confirmed",
+            NotVerifiedContent = "settings.json could not be read again, or it changed meanwhile. Check the file and try again. Start with Windows and the data folder were left as they are.",
             AutoStartFailedInstruction = "Could not change Start with Windows",
             AutoStartFailedContent = "Writing to the registry failed (for example, blocked by group policy).",
             OpenFailedInstruction = "Could not open it",
@@ -417,6 +469,7 @@ namespace UsageBar
                 case FlowProblem.Changed: instruction = ChangedInstruction; content = ChangedContent; return;
                 case FlowProblem.SaveFailed: instruction = SaveFailedInstruction; content = SaveFailedContent; return;
                 case FlowProblem.StillConnected: instruction = StillConnectedInstruction; content = StillConnectedContent; return;
+                case FlowProblem.NotVerified: instruction = NotVerifiedInstruction; content = NotVerifiedContent; return;
                 default: instruction = AppTitle; content = ""; return;
             }
         }

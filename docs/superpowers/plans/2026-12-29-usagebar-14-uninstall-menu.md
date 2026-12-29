@@ -109,7 +109,10 @@
   - `ErrorLog.Stopped`(volatile bool): 참이면 `SafeLogPath`가 null을 돌려줘 `Write`·`Note` 모두 폴더를 만들지 않는다.
   - 테스트: 바로 0, 두 번째에 0, 끝까지 남음(잔 시간의 합 = 대기 시간). 하위 폴더·읽기 전용 파일 포함 삭제, 없는 폴더는 true, 잠긴 파일이 있으면 false이고 나머지는 지워짐, 정션 안쪽 파일은 남음. `Stopped`면 지운 폴더가 다시 생기지 않음(테스트 뒤 되돌림).
 
-- [ ] **Step 4: 메뉴와 흐름** — `MenuModel.Build`의 `About`과 `Exit` 사이에 `Uninstall`. 기존 테스트 `MenuShowsOneConnectItemForEachState`의 기대값도 `…,-,About,Uninstall,Exit`로 바꾼다.
+- [x] **Step 4: 메뉴와 흐름** — `MenuModel.Build`의 `About`과 `Exit` 사이에 `Uninstall`. 기존 테스트 `MenuShowsOneConnectItemForEachState`의 기대값도 `…,-,About,Uninstall,Exit`로 바꾼다.
+  - 2026-12-29 구현: 아래 순서대로. 6의 정리 순서는 테스트할 수 있게 `Uninstaller.Clean`(남은 것은 `UninstallResult`)으로, 본문은 `UninstallText`로 뗐다. 5부터는 `finally`로 꼭 끝낸다. 제거 중에는 시간대 변경이나 예약된 감시 이벤트가 타이머를 다시 켜지 못하게 `removing`을 둠. 해제를 저장한 뒤 확인에서 읽기 문제가 나면 새 안내 `NotVerified`를 띄움(계획에 없던 것, 아래 "볼 것"의 문구 문제). 확인 창 문구는 "실행 중인 UsageBar.exe는 지우지 않습니다". 테스트 326개 3회 통과. 실제 화면과 전체 흐름은 실행해 보지 않음(실제 데이터 폴더를 쓰므로 Step 5에서 Nas가 확인).
+  - 2026-12-29 검토 반영(Nas 결정, 모두 추천대로): 해제 저장과 확인을 `SettingsFlow.DisconnectAndVerify`로 떼어 테스트하고, 멈출 때 남은 명령을 보임. 기록 멈추기 테스트 보강. 남은 항목 창 제목을 "제거한 뒤 확인할 것이 있습니다"로, 확인 창에 "길면 10초쯤 걸립니다" 추가. README의 옮기기 안내 링크를 "직접 제거"로 바꾸고 1번에 메뉴에 연결 해제가 없을 때를 더함. `NotVerified` 안내 승인. 확인 직후 새로 시작된 브리지가 폴더를 다시 만들 수 있는 문제는 고치지 않고 Step 5 ③에서 본다. 생기면 지운 뒤 기다려 한 번 더 지우는 시간을 Nas가 정한다. 테스트 327개 3회 통과.
+  - reviewer가 원본 테스트를 11회 돌리는 중 1회에서 1개가 실패했으나 이름을 남기지 못함. 그 뒤 다시 나오지 않았고 원인은 모른다. 다시 나오면 실패한 테스트 이름을 적는다.
   - Step 2 검토에서 넘어온 것(Nas 결정 2026-12-29): `ShowProblem`이 `StillConnected`일 때도 지금 명령을 보임. 연결되지 않았으면 확인 창에 "연결 안 됨: <settings.json 경로>"(11.3 1). `UnreadableContent`(한/영)에 "드라이브나 네트워크 폴더가 연결되지 않았을 수 있습니다"를 더함.
   - Step 3 검토에서 넘어온 것(Nas 결정 2026-12-29): 6의 백그라운드 작업에서 예상 못 한 예외가 나도 "남음"으로 처리하고 7·8을 꼭 지난다. exe가 데이터 폴더 안에 있어 남았으면 그 이유를 알린다(11.3 4). `UninstallAsync`는 `RunAsync` 안에서 끝까지 await한다(`menuBusy`가 다시 연결을 막게).
   - 구현할 때 볼 것: 실행 중이 아닌 다른 `UsageBar.exe`가 데이터 폴더 안에 있으면 함께 지워져 "UsageBar.exe는 지우지 않습니다" 문구와 어긋난다. 해제를 저장한 뒤 `VerifyRemoved`가 `InvalidJson`이면 "이 파일을 바꾸지 않았습니다"라는 기존 문구가 사실과 다르다(그 사이 다른 프로그램이 파일을 망가뜨린 드문 경우).
@@ -129,7 +132,7 @@
   - 설계서: 6.5·11.3의 "구현 전" 삭제, 3장 소스 표에 `src/Uninstaller.cs`, 12.1에 Uninstaller 줄과 제거 판단(Step 2) 테스트.
 
 - [ ] **Step 5: Nas 화면 확인** — 실제 데이터 폴더와 백업이 지워진다. 시작 전에 `%LOCALAPPDATA%\UsageBar`와 `settings.json`을 다른 곳에 복사해 둔다.
-  - ① 취소하면 아무것도 바뀌지 않음 ② 연결된 상태에서 제거: 기존 statusline이 계속 보이고, 작업 관리자 시작 프로그램에서 사라지고, 데이터 폴더가 없고, 탐색기에 exe가 선택됨 ③ 몇 분 뒤에도 데이터 폴더가 다시 생기지 않음 ④ exe를 다시 실행하면 첫 실행 안내가 뜨고 다시 연결됨
+  - ① 확인 창이 뜨자마자 Enter를 누르면 취소되고 아무것도 바뀌지 않음. settings.json의 명령을 `--tee  ||`처럼 띄어쓰기를 바꾸면 확인 창 대신 안내가 뜨고 데이터 폴더와 자동 실행이 남음(확인한 뒤 되돌린다) ② 연결된 상태에서 제거: 기존 statusline이 계속 보이고, 작업 관리자 시작 프로그램에서 사라지고, 데이터 폴더가 없고, 탐색기에 exe가 선택됨 ③ Claude Code가 응답하는 중에 제거하고, 몇 분 뒤에도 데이터 폴더가 다시 생기지 않음 ④ exe를 다시 실행하면 첫 실행 안내가 뜨고 다시 연결됨
 
 - [ ] **Step 6: 배포 여부** (Nas) — 버전과 시점을 정한다(11.2).
 

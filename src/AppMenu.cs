@@ -6,12 +6,13 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32;
 
 namespace UsageBar
 {
-    public enum MenuCommand { None = 0, Connect, Disconnect, Reconnect, AutoStart, OpenConfig, ResetDisplay, OpenDataFolder, OpenProgramFolder, About, Exit }
+    public enum MenuCommand { None = 0, Connect, Disconnect, Reconnect, AutoStart, OpenConfig, ResetDisplay, OpenDataFolder, OpenProgramFolder, About, Uninstall, Exit }
 
     public sealed class MenuEntry
     {
@@ -49,6 +50,7 @@ namespace UsageBar
             menu.Add(new MenuEntry(MenuCommand.OpenProgramFolder, t.MenuOpenProgramFolder, false));
             menu.Add(Separator());
             menu.Add(new MenuEntry(MenuCommand.About, t.MenuAbout, false));
+            menu.Add(new MenuEntry(MenuCommand.Uninstall, t.MenuUninstall, false));
             menu.Add(new MenuEntry(MenuCommand.Exit, t.MenuExit, false));
             return menu;
         }
@@ -106,7 +108,7 @@ namespace UsageBar
         }
     }
 
-    public enum FlowProblem { None, BadConfigDir, Unreadable, InvalidJson, GitBashMissing, Compound, Unsupported, ExePath, ExeName, AlreadyConnected, AlreadyDisconnected, Changed, SaveFailed, StillConnected }
+    public enum FlowProblem { None, BadConfigDir, Unreadable, InvalidJson, GitBashMissing, Compound, Unsupported, ExePath, ExeName, AlreadyConnected, AlreadyDisconnected, Changed, SaveFailed, StillConnected, NotVerified }
 
     // 5.1·5.2 연결·해제 준비와 저장(백그라운드에서 부른다). 확인 창은 GuiApp이 띄운다.
     public sealed class SettingsFlow
@@ -155,6 +157,12 @@ namespace UsageBar
             return flow;
         }
 
+        // 해제를 저장한 뒤에는 읽기 문제의 안내("파일을 바꾸지 않았습니다")가 틀리므로 확인 실패로 알린다.
+        public static FlowProblem ProblemForVerify(FlowProblem problem)
+        {
+            return problem == FlowProblem.None || problem == FlowProblem.StillConnected ? problem : FlowProblem.NotVerified;
+        }
+
         // Git Bash는 .exe 없이도 실행하고, 받을 때 이름이 "UsageBar (1).exe"가 될 수도 있어 UsageBar와 브리지 옵션이 함께 있는 것도 본다.
         private static bool RunsUsageBar(string command)
         {
@@ -183,11 +191,25 @@ namespace UsageBar
         }
 
         // 11.3 3: 해제한 뒤(건너뛴 경우도) 다시 읽어 확인한다. None이 아니면 백업을 포함해 아무 파일도 지우지 않는다.
-        public static FlowProblem VerifyRemoved(Func<string> settingsPath)
+        public static SettingsFlow VerifyRemoved(Func<string> settingsPath)
         {
             SettingsFlow flow = PrepareUninstall(settingsPath);
-            if (flow.Problem != FlowProblem.None) return flow.Problem;
-            return flow.Plan.Changes ? FlowProblem.StillConnected : FlowProblem.None;
+            if (flow.Problem == FlowProblem.None && flow.Plan.Changes) flow.Problem = FlowProblem.StillConnected;
+            return flow;
+        }
+
+        // 11.3 2·3: 바꿀 것이 있으면 해제를 저장하고, 다시 읽어 확인한다. Problem이 None일 때만 삭제로 넘어간다.
+        // flow는 PrepareUninstall이 문제 없이 끝난 것이다. 돌려주는 Plan.OldCommand는 아직 남은 명령(안내용)이다.
+        public static SettingsFlow DisconnectAndVerify(SettingsFlow flow, Func<string> settingsPath, string backupsDir)
+        {
+            if (flow.Plan.Changes)
+            {
+                Exception error = Apply(flow, backupsDir, false);
+                if (error != null) return new SettingsFlow { Problem = ProblemForApply(error), SettingsPath = flow.SettingsPath };
+            }
+            SettingsFlow after = VerifyRemoved(settingsPath);
+            after.Problem = ProblemForVerify(after.Problem);
+            return after;
         }
 
         // 더 갈 수 없으면 false. UTF-8이 아니면 InvalidJson으로 두고 true(연결은 Git Bash 확인 뒤에 알린다).
@@ -277,6 +299,45 @@ namespace UsageBar
         }
     }
 
+    // 11.3 메뉴로 제거할 때의 본문(순수 로직).
+    public static class UninstallText
+    {
+        // 11.3 1 확인 창. flow는 PrepareUninstall이 문제 없이 끝난 것이다.
+        public static string Confirm(Strings t, SettingsFlow flow, string exePath, string dataDir)
+        {
+            var text = new StringBuilder();
+            if (flow.Plan.Changes)
+            {
+                text.Append(t.UninstallDisconnect).Append(":\n").Append(flow.SettingsPath);
+                string connected = StatusLineCommand.Parse(flow.Plan.OldCommand).ExePath.Replace('/', '\\');
+                if (!string.Equals(connected, exePath, StringComparison.OrdinalIgnoreCase))
+                    text.Append("\n\n").Append(t.UninstallOtherExe).Append(":\n").Append(connected);
+            }
+            else
+            {
+                text.Append(t.UninstallNotConnected).Append(":\n").Append(flow.SettingsPath);   // 다른 설정 폴더를 보고 있으면 알아챌 수 있게
+            }
+            text.Append("\n\n").Append(t.UninstallAutoStart);
+            text.Append("\n\n").Append(t.UninstallData).Append(":\n").Append(dataDir);
+            text.Append("\n\n").Append(t.UninstallExeStays);
+            return text.ToString();
+        }
+
+        // 11.3 4 남은 항목과 경로. 남은 것이 없으면 null.
+        public static string Left(Strings t, UninstallResult result, string dataDir, string exePath)
+        {
+            var parts = new List<string>();
+            if (result.AutoStartLeft) parts.Add(t.LeftAutoStart);
+            if (result.FolderLeft)
+            {
+                bool exeInside = exePath.StartsWith(dataDir + "\\", StringComparison.OrdinalIgnoreCase);
+                parts.Add(t.LeftFolder + ":\n" + dataDir + (exeInside ? "\n" + t.LeftExeInside : ""));
+            }
+            if (result.BridgesLeft) parts.Add(t.LeftBridges + ":\n" + dataDir);
+            return parts.Count == 0 ? null : string.Join("\n\n", parts);
+        }
+    }
+
     // 대화상자(TaskDialogIndirect). 단추 글자를 UI 언어로 쓰려고 공용 단추 대신 직접 만든 단추를 쓴다.
     // 주인 창을 마우스가 있는 모니터 가운데로 옮겨 그 모니터에 띄운다.
     internal static class TaskDialogs
@@ -299,10 +360,11 @@ namespace UsageBar
             return 0;   // S_OK: 단추·닫기는 기본 동작 그대로
         }
 
-        public static bool Confirm(OwnerWindow owner, Strings t, string instruction, string content, string okText)
+        // cancelIsDefault: Enter가 취소다(되돌릴 수 없는 제거, 11.3 1).
+        public static bool Confirm(OwnerWindow owner, Strings t, string instruction, string content, string okText, bool cancelIsDefault = false)
         {
             bool unused;
-            return Show(owner, t.AppTitle, instruction, content, Native.TD_INFORMATION_ICON, new[] { okText, t.ButtonCancel }, null, false, out unused) == FirstButton;
+            return Show(owner, t.AppTitle, instruction, content, Native.TD_INFORMATION_ICON, new[] { okText, t.ButtonCancel }, null, false, out unused, cancelIsDefault ? FirstButton + 1 : FirstButton) == FirstButton;
         }
 
         public static void Message(OwnerWindow owner, Strings t, string instruction, string content, bool warning)
@@ -322,7 +384,7 @@ namespace UsageBar
         }
 
         // 누른 단추 번호(FirstButton부터). 취소·닫기는 IDCANCEL(2), 띄우지 못하면 0.
-        private static int Show(OwnerWindow owner, string title, string instruction, string content, IntPtr icon, string[] buttons, string verification, bool verificationChecked, out bool verified)
+        private static int Show(OwnerWindow owner, string title, string instruction, string content, IntPtr icon, string[] buttons, string verification, bool verificationChecked, out bool verified, int defaultButton = FirstButton)
         {
             CenterOnCursorMonitor(owner);
             Native.SetForegroundWindow(owner.Handle);
@@ -350,7 +412,7 @@ namespace UsageBar
                 config.pszContent = content;
                 config.cButtons = (uint)buttons.Length;
                 config.pButtons = array;
-                config.nDefaultButton = FirstButton;
+                config.nDefaultButton = defaultButton;
                 config.pszVerificationText = verification;
                 config.pfCallback = Callback;
                 int pressed;
@@ -488,6 +550,9 @@ namespace UsageBar
                     Strings t = Strings.For(lang);
                     TaskDialogs.Message(owner, t, t.AppTitle, t.AboutContent, false);
                     break;
+                case MenuCommand.Uninstall:
+                    await UninstallAsync();
+                    break;
                 case MenuCommand.Exit:
                     Exit();
                     break;
@@ -539,6 +604,49 @@ namespace UsageBar
             await ApplyAsync(flow, false);
         }
 
+        // 11.3 메뉴로 제거: 확인 창 → 연결 해제 → settings.json 확인 → 자동 실행 해제·데이터 폴더 삭제 → exe 위치를 보여 주고 종료.
+        // 확인하기 전에 멈추면 아무 파일도 지우지 않고 앱은 계속 실행한다. 끝까지 await해 menuBusy가 그동안 메뉴(다시 연결 등)를 막는다.
+        private async Task UninstallAsync()
+        {
+            Strings t = Strings.For(lang);
+            string exe = exePath;
+            string dataDir = AppPaths.DataDir;
+            SettingsFlow flow = await Task.Run(() => SettingsFlow.PrepareUninstall(AppPaths.ClaudeSettingsPath));
+            if (disposed) return;
+            if (flow.Problem != FlowProblem.None)
+            {
+                ShowProblem(flow.Problem, flow.SettingsPath, flow.Plan == null ? null : flow.Plan.OldCommand);
+                await RefreshStateAsync(true);
+                return;
+            }
+            if (!TaskDialogs.Confirm(owner, t, t.UninstallInstruction, UninstallText.Confirm(t, flow, exe, dataDir), t.ButtonUninstall, true)) return;
+            string backups = AppPaths.BackupsDir;
+            SettingsFlow after = await Task.Run(() => SettingsFlow.DisconnectAndVerify(flow, AppPaths.ClaudeSettingsPath, backups));
+            if (disposed) return;
+            if (after.Problem != FlowProblem.None)
+            {
+                ShowProblem(after.Problem, flow.SettingsPath, after.Plan == null ? null : after.Plan.OldCommand);
+                await RefreshStateAsync(true);
+                return;
+            }
+
+            // 여기부터는 되돌릴 수 없다. 무엇이 실패해도 앱을 끝낸다: 타이머와 감시를 멈춘 채 남지 않게.
+            try
+            {
+                StopWatching();
+                UninstallResult result = await Task.Run(() => Uninstaller.Clean(dataDir, () => TrySetAutoStart(false, exe), Uninstaller.OtherInstances, Thread.Sleep));
+                if (disposed) return;
+                string remaining = UninstallText.Left(t, result, dataDir, exe);
+                if (remaining != null) TaskDialogs.Message(owner, t, t.LeftInstruction, remaining, true);
+                Exception openError = await Task.Run(() => OpenProgramFolder());
+                if (!disposed && openError != null) TaskDialogs.Message(owner, t, t.OpenFailedInstruction, t.OpenFailedContent + "\n\n" + exe, true);
+            }
+            finally
+            {
+                if (!disposed) Exit();
+            }
+        }
+
         private static string FindGitBash(string settingsText)
         {
             return GitBash.Find(GitBash.PathFromSettings(settingsText), Environment.GetEnvironmentVariable, GitBash.RegistryInstallPath, File.Exists);
@@ -560,7 +668,7 @@ namespace UsageBar
             string content;
             t.Problem(problem, out instruction, out content);
             var text = new StringBuilder(content);
-            if (command != null && (problem == FlowProblem.Compound || problem == FlowProblem.Unsupported))
+            if (command != null && (problem == FlowProblem.Compound || problem == FlowProblem.Unsupported || problem == FlowProblem.StillConnected))
                 text.Append("\n\n").Append(t.LabelCurrentCommand).Append(":\n").Append(command);
             if (settingsPath != null) text.Append("\n\n").Append(t.LabelFile).Append(":\n").Append(settingsPath);
             TaskDialogs.Message(owner, t, instruction, text.ToString(), SettingsFlow.IsWarning(problem));

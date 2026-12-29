@@ -4,6 +4,19 @@ using System.IO;
 
 namespace UsageBar
 {
+    // 11.3 4에서 끝내지 못한 것.
+    public sealed class UninstallResult
+    {
+        public bool AutoStartLeft;   // 자동 실행 값이 남음
+        public bool BridgesLeft;     // 기다려도 끝나지 않은 브리지가 있음: 데이터 폴더가 다시 생길 수 있다
+        public bool FolderLeft;      // 데이터 폴더가 남음
+
+        public bool AnyLeft
+        {
+            get { return AutoStartLeft || BridgesLeft || FolderLeft; }
+        }
+    }
+
     // 11.3 4 메뉴로 제거: 브리지 기다리기와 데이터 폴더 지우기. 백그라운드에서 부른다(대화상자와 순서는 GuiApp).
     // 연결 해제를 확인한 뒤(SettingsFlow.VerifyRemoved)에만 쓴다.
     public static class Uninstaller
@@ -11,6 +24,22 @@ namespace UsageBar
         public const int BridgeWaitMs = 10000;   // 11.3 4
         public const int PollMs = 200;           // 기다리는 동안 확인하는 간격, 지우기를 다시 시도하는 간격
         public const int DeleteTries = 5;        // 백신 등이 파일을 잠깐 잡고 있으면 다시 시도한다
+
+        // 11.3 4: 자동 실행 해제 → 브리지 기다리기 → 폴더 지우기. 하나가 실패하거나 예상 못 한 예외가 나도 나머지를 계속하고
+        // 예외를 내보내지 않는다: 부르는 쪽이 남은 것을 알리고 앱을 끝내는 데까지 꼭 가게 한다.
+        // disableAutoStart: 실패하면 예외를 돌려준다. ErrorLog.Stopped는 켠 채로 둔다(앱이 곧 끝난다).
+        public static UninstallResult Clean(string dataDir, Func<Exception> disableAutoStart, Func<int> others, Action<int> sleep)
+        {
+            var result = new UninstallResult();
+            try { result.AutoStartLeft = disableAutoStart() != null; }
+            catch (Exception) { result.AutoStartLeft = true; }
+            try { result.BridgesLeft = !WaitForBridges(others, BridgeWaitMs, sleep); }
+            catch (Exception) { result.BridgesLeft = true; }
+            ErrorLog.Stopped = true;
+            try { result.FolderLeft = !DeleteFolder(dataDir, sleep); }
+            catch (Exception) { result.FolderLeft = true; }
+            return result;
+        }
 
         // 다른 UsageBar.exe가 없어지면 true, 시간이 다 되면 false. sleep: 테스트가 실제로 기다리지 않게 바꾼다.
         public static bool WaitForBridges(Func<int> others, int timeoutMs, Action<int> sleep)

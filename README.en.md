@@ -146,6 +146,7 @@ A mini window sits in the free space just left of the notification area (clock) 
 | Open data folder | Opens `%LOCALAPPDATA%\UsageBar` |
 | Open program folder | Opens the folder of the running `UsageBar.exe` with the file selected. Handy when updating |
 | About | Version, repository address, and the note about moving the exe |
+| Uninstall UsageBar… | Disconnects the statusline, turns off Start with Windows, and deletes the data folder (including settings backups) in one go ([details](#uninstall)) |
 | Exit | Closes UsageBar |
 
 **Opening the menu when the mini window is hidden:** run `UsageBar.exe` again. The running UsageBar opens the menu at the mouse position (the second one exits right away).
@@ -171,14 +172,14 @@ UsageBar shows the usage values that Claude Code passes to the statusline comman
 
     UsageBar passes its input unchanged to the original command. If the exe cannot run because it was deleted or moved, `|| cat` passes the input instead, so your statusline keeps working (only the usage updates stop).
 - **Backups:** before any change it makes a backup in `%LOCALAPPDATA%\UsageBar\backups\`.
-  - `settings.json.original`: the file as it was before the first connection. Kept for good.
+  - `settings.json.original`: the file as it was before the first connection. Kept until you [uninstall](#uninstall) from the menu.
   - `settings.json.YYYYMMDD-HHmmss`: a backup for each connect and disconnect. Only the latest 10 are kept.
 - No notification appears after connecting. If no values are saved yet, the tooltip changes to "Connected — shown after Claude Code gets a response", and values appear after Claude Code's next response.
 - When the file is rewritten, JSON formatting (2-space indentation, number notation, escapes, duplicate keys) may be normalized. The values mean the same.
 
 **Disconnect:** right-click → **Disconnect statusline**. It removes only the part it added and restores the original command (if the statusline only ran UsageBar, the `statusLine` entry is removed). If you edited the original command part while connected, your edits stay. A backup is made before disconnecting too.
 
-**Reconnect:** if you move the exe to another folder (or, if you copied it, delete the old file and run UsageBar again), settings.json still has the old path. The tooltip then shows "Reconnect needed" and the menu shows **Reconnect statusline**, which updates the path to the current location. If Start with Windows was on, **Start with Windows** in the menu also shows as off because the registry still has the old path; turn it on again. See [Uninstall](#uninstall) for what to do before moving it.
+**Reconnect:** if you move the exe to another folder (or, if you copied it, delete the old file and run UsageBar again), settings.json still has the old path. The tooltip then shows "Reconnect needed" and the menu shows **Reconnect statusline**, which updates the path to the current location. If Start with Windows was on, **Start with Windows** in the menu also shows as off because the registry still has the old path; turn it on again. See [By hand](#by-hand) for what to do before moving it.
 
 **When it does not connect automatically** (it shows a message and changes nothing):
 
@@ -267,7 +268,7 @@ Add the line below inside `env` (adjust the path to your installation). If `env`
   | `usage.json` | 5-hour and 7-day usage, reset times, last update time |
   | `config.json` | The settings above |
   | `config.json.broken` | The original file kept at startup when config.json was broken (only if that happened) |
-  | `backups\` | settings.json backups. Each is a **full copy** of the file, so values you put in `env` in settings.json are in it too. `settings.json.original` is kept for good |
+  | `backups\` | settings.json backups. Each is a **full copy** of the file, so values you put in `env` in settings.json are in it too. `settings.json.original` is deleted only when you uninstall from the menu |
   | `error.log` | Only the kind of error and where it happened (never the input itself). Over 256 KB it is renamed to `error.log.1` and a new one starts |
 
 - **Protects your settings.** settings.json is always backed up before a change, and disconnecting restores the original command.
@@ -322,9 +323,23 @@ Search for "Git Bash" in the Start menu. If it is not there, install Git for Win
 
 ## Uninstall
 
+### From the menu
+
+1. Right-click → **Uninstall UsageBar…**
+2. Check the file to be changed and the folder to be deleted, then press **Uninstall**. It disconnects the statusline, turns off Start with Windows, and deletes the data folder `%LOCALAPPDATA%\UsageBar`. **The settings backups are deleted too.** If you need them, copy the `backups` folder somewhere else first.
+3. File Explorer opens with `UsageBar.exe` selected and UsageBar closes. Delete that file yourself.
+
+- If it cannot confirm that the statusline was disconnected, it stops without deleting anything. Follow the message to fix settings.json and try again, or uninstall by hand as described below.
+- If a statusline run has not finished, it waits up to about 10 seconds. It tells you at the end if something could not be removed.
+- If the data folder is a link to another place (a junction or symbolic link), it is not deleted and you are told so.
+
+### By hand
+
+Use this on an older version without the menu item, or when the menu cannot finish.
+
 > Do steps 1 and 2 **before** deleting or moving the exe. Otherwise the old path stays in settings.json and in the Start with Windows registry value (if UsageBar wrapped an existing statusline, that statusline keeps working).
 
-1. Right-click → **Disconnect statusline**
+1. Right-click → **Disconnect statusline**. If the menu does not show it but `statusLine` in settings.json still contains UsageBar, delete that part yourself.
 2. Uncheck **Start with Windows** → **Exit**
 3. Delete `UsageBar.exe` (or the `%LOCALAPPDATA%\Programs\UsageBar` folder) and the data folder `%LOCALAPPDATA%\UsageBar` (including backups).
 

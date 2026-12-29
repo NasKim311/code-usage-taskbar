@@ -240,6 +240,88 @@ namespace UsageBar.Tests
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, ref FILE_BASIC_INFO info, int size);
 
+        private static UninstallResult Clean(string data, Func<Exception> autoStart, Func<int> others, Action<int> sleep)
+        {
+            string previous = ErrorLog.PathOverride;
+            ErrorLog.PathOverride = Path.Combine(data, "error.log");
+            try
+            {
+                UninstallResult result = Uninstaller.Clean(data, autoStart, others, sleep);
+                Assert.True(ErrorLog.Stopped, "11.3 4: logging stays off after the folder is deleted");
+                return result;
+            }
+            finally
+            {
+                ErrorLog.Stopped = false;
+                ErrorLog.PathOverride = previous;
+            }
+        }
+
+        // 11.3 4 순서: 자동 실행 해제 → 브리지 기다리기 → 기록 멈추기 → 폴더 지우기.
+        [Test]
+        public static void CleansInOrder()
+        {
+            using (var dir = new TestDir())
+            {
+                string data = dir.PathOf("UsageBar");
+                Directory.CreateDirectory(data);
+                var steps = new List<string>();
+                int left = 2;
+                UninstallResult result = Clean(data,
+                    () =>
+                    {
+                        steps.Add("autostart" + (Directory.Exists(data) ? "" : " after delete") + (ErrorLog.Stopped ? " stopped" : ""));
+                        return null;
+                    },
+                    () =>
+                    {
+                        steps.Add("check" + (Directory.Exists(data) ? "" : " after delete") + (ErrorLog.Stopped ? " stopped" : ""));
+                        return --left;
+                    }, NoSleep);
+                Assert.Equal("autostart,check,check", string.Join(",", steps), "before the folder is deleted, logging still on");
+                Assert.False(result.AnyLeft, "nothing left");
+                Assert.False(Directory.Exists(data), "folder is gone");
+            }
+        }
+
+        // 하나가 실패하거나 예상 못 한 예외가 나도 나머지를 계속하고, 실패한 것만 남은 것으로 알린다.
+        [Test]
+        public static void CleaningGoesOnAfterAFailure()
+        {
+            Func<Exception> ok = () => null;
+            Func<int> none = () => 0;
+            using (var dir = new TestDir())
+            {
+                string data = dir.PathOf("UsageBar");
+                Action<string, UninstallResult, bool, bool> check = (name, result, autoStart, bridges) =>
+                {
+                    Assert.Equal(autoStart, result.AutoStartLeft, name + ": start with Windows");
+                    Assert.Equal(bridges, result.BridgesLeft, name + ": bridges");
+                    Assert.False(result.FolderLeft, name + ": folder");
+                    Assert.False(Directory.Exists(data), name + ": folder is still deleted");
+                };
+                Directory.CreateDirectory(data);
+                check("registry refused", Clean(data, () => new UnauthorizedAccessException(), none, NoSleep), true, false);
+                Directory.CreateDirectory(data);
+                check("registry step throws", Clean(data, () => { throw new InvalidOperationException(); }, none, NoSleep), true, false);
+                Directory.CreateDirectory(data);
+                check("bridges keep running", Clean(data, ok, () => 1, NoSleep), false, true);
+                Directory.CreateDirectory(data);
+                check("bridge check throws", Clean(data, ok, () => { throw new InvalidOperationException(); }, NoSleep), false, true);
+
+                Directory.CreateDirectory(data);
+                using (new FileStream(Path.Combine(data, "locked"), FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    bool stopped = false;
+                    UninstallResult result = Clean(data, ok, none, ms => stopped = ErrorLog.Stopped);   // 지우기를 다시 시도하는 동안
+                    Assert.True(stopped, "logging is off before deleting");
+                    Assert.True(result.FolderLeft && result.AnyLeft, "locked file: folder is left");
+                    Assert.False(result.AutoStartLeft || result.BridgesLeft, "only the folder");
+                    Assert.True(Clean(data, ok, none, ms => { throw new InvalidOperationException(); }).FolderLeft, "delete step throws: folder is left");
+                }
+            }
+        }
+
         // 11.3 4: 지운 뒤에는 오류를 기록하느라 폴더를 다시 만들지 않는다.
         [Test]
         public static void NothingIsLoggedAfterStopping()

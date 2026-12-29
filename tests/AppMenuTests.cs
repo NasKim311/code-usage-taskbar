@@ -42,7 +42,7 @@ namespace UsageBar.Tests
         public static void MenuShowsOneConnectItemForEachState()   // 6.5
         {
             List<MenuEntry> menu = MenuModel.Build(ConnectionState.NotConnected, true, Strings.Ko);
-            Assert.Equal("Connect,-,AutoStart,OpenConfig,ResetDisplay,OpenDataFolder,OpenProgramFolder,-,About,Exit", Commands(menu), "items in 6.5 order");
+            Assert.Equal("Connect,-,AutoStart,OpenConfig,ResetDisplay,OpenDataFolder,OpenProgramFolder,-,About,Uninstall,Exit", Commands(menu), "items in 6.5 order");
             Assert.Equal("statusline 연결", menu[0].Text, "connect text");
             Assert.True(menu[2].Checked, "start with Windows is checked");
             List<MenuEntry> connected = MenuModel.Build(ConnectionState.Connected, false, Strings.Ko);
@@ -201,7 +201,7 @@ namespace UsageBar.Tests
                     Assert.Equal(FlowProblem.None, flow.Problem, name + ": goes on");
                     Assert.False(flow.Plan.Changes, name + ": nothing to disconnect");
                     Assert.Equal(path, flow.SettingsPath, name + ": path for the dialog");
-                    Assert.Equal(FlowProblem.None, SettingsFlow.VerifyRemoved(at), name + ": verified");
+                    Assert.Equal(FlowProblem.None, SettingsFlow.VerifyRemoved(at).Problem, name + ": verified");
                 };
                 skips("no file");
                 Assert.False(File.Exists(path), "settings.json is not created");
@@ -224,9 +224,9 @@ namespace UsageBar.Tests
                     SettingsFlow flow = SettingsFlow.PrepareUninstall(at);
                     Assert.Equal(FlowProblem.None, flow.Problem, "connected: " + command);
                     Assert.True(flow.Plan.Changes, "disconnects: " + command);
-                    Assert.Equal(FlowProblem.StillConnected, SettingsFlow.VerifyRemoved(at), "not removed yet: " + command);
+                    Assert.Equal(FlowProblem.StillConnected, SettingsFlow.VerifyRemoved(at).Problem, "not removed yet: " + command);
                     Assert.Null(SettingsFlow.Apply(flow, dir.PathOf("backups"), false), "saved: " + command);
-                    Assert.Equal(FlowProblem.None, SettingsFlow.VerifyRemoved(at), "removed: " + command);
+                    Assert.Equal(FlowProblem.None, SettingsFlow.VerifyRemoved(at).Problem, "removed: " + command);
                     string saved = File.ReadAllText(path);
                     Assert.False(saved.Contains("UsageBar"), "no UsageBar left: " + saved);
                     Assert.True(saved.Contains("\"model\": \"opus\""), "other keys stay: " + saved);
@@ -246,7 +246,7 @@ namespace UsageBar.Tests
                 Action<FlowProblem, string> stops = (problem, name) =>
                 {
                     Assert.Equal(problem, SettingsFlow.PrepareUninstall(at).Problem, name + ": prepare");
-                    Assert.Equal(problem, SettingsFlow.VerifyRemoved(at), name + ": verify");
+                    Assert.Equal(problem, SettingsFlow.VerifyRemoved(at).Problem, name + ": verify");
                 };
                 foreach (string command in new[]
                 {
@@ -272,7 +272,7 @@ namespace UsageBar.Tests
                 }
                 Func<string> bad = () => { throw new ArgumentException("bad"); };
                 Assert.Equal(FlowProblem.BadConfigDir, SettingsFlow.PrepareUninstall(bad).Problem, "bad CLAUDE_CONFIG_DIR: prepare");
-                Assert.Equal(FlowProblem.BadConfigDir, SettingsFlow.VerifyRemoved(bad), "bad CLAUDE_CONFIG_DIR: verify");
+                Assert.Equal(FlowProblem.BadConfigDir, SettingsFlow.VerifyRemoved(bad).Problem, "bad CLAUDE_CONFIG_DIR: verify");
                 Assert.True(SettingsFlow.IsWarning(FlowProblem.StillConnected), "shown as a warning");
             }
         }
@@ -287,7 +287,7 @@ namespace UsageBar.Tests
                 foreach (string command in new[] { "node C:/work/UsageBar/line.js", "mytool --tee log.txt", "other.exe --statusline" })
                 {
                     WriteCommand(path, command);
-                    Assert.Equal(FlowProblem.None, SettingsFlow.VerifyRemoved(() => path), command);
+                    Assert.Equal(FlowProblem.None, SettingsFlow.VerifyRemoved(() => path).Problem, command);
                 }
             }
         }
@@ -301,7 +301,7 @@ namespace UsageBar.Tests
                 Action<FlowProblem, string, string> check = (expected, path, name) =>
                 {
                     Assert.Equal(expected, SettingsFlow.PrepareUninstall(() => path).Problem, name + ": prepare");
-                    Assert.Equal(expected, SettingsFlow.VerifyRemoved(() => path), name + ": verify");
+                    Assert.Equal(expected, SettingsFlow.VerifyRemoved(() => path).Problem, name + ": verify");
                 };
                 check(FlowProblem.None, dir.PathOf("settings.json"), "no file");
                 check(FlowProblem.None, dir.PathOf(@".claude\settings.json"), "no settings folder");
@@ -341,13 +341,136 @@ namespace UsageBar.Tests
                 Func<string> at = () => path;
                 WriteCommand(path, "{ \"C:/A/UsageBar.exe\" --tee || cat; } | { \"C:/B/UsageBar.exe\" --tee || cat; } | node s.js");
                 Assert.Null(SettingsFlow.Apply(SettingsFlow.PrepareUninstall(at), dir.PathOf("backups"), false), "outer removed");
-                Assert.Equal(FlowProblem.StillConnected, SettingsFlow.VerifyRemoved(at), "inner still runs UsageBar");
+                Assert.Equal(FlowProblem.StillConnected, SettingsFlow.VerifyRemoved(at).Problem, "inner still runs UsageBar");
                 SettingsFlow inner = SettingsFlow.PrepareUninstall(at);
                 Assert.Equal("{ \"C:/B/UsageBar.exe\" --tee || cat; } | node s.js", inner.Plan.OldCommand, "inner command is intact");
                 Assert.Null(SettingsFlow.Apply(inner, dir.PathOf("backups"), false), "inner removed");
-                Assert.Equal(FlowProblem.None, SettingsFlow.VerifyRemoved(at), "nothing left");
+                Assert.Equal(FlowProblem.None, SettingsFlow.VerifyRemoved(at).Problem, "nothing left");
                 Assert.True(File.ReadAllText(path).Contains("\"node s.js\""), "the user's command stays");
             }
+        }
+
+        [Test]
+        public static void UninstallItemSitsBetweenAboutAndExit()   // 6.5, 14단계 결정
+        {
+            foreach (ConnectionState state in Enum.GetValues(typeof(ConnectionState)))
+            {
+                List<MenuEntry> ko = MenuModel.Build(state, false, Strings.Ko);
+                int index = ko.FindIndex(e => e.Command == MenuCommand.Uninstall);
+                Assert.Equal(MenuCommand.About, ko[index - 1].Command, "below About: " + state);
+                Assert.Equal(MenuCommand.Exit, ko[index + 1].Command, "above Exit: " + state);
+                Assert.Equal("UsageBar 제거…", ko[index].Text, "korean text");
+                Assert.Equal("Uninstall UsageBar…", MenuModel.Build(state, false, Strings.En)[index].Text, "english text");
+            }
+        }
+
+        // 11.3 1: 확인 창 본문. 연결 상태에 따라 대상 파일, 다른 위치의 exe, "연결 안 됨"을 보인다.
+        [Test]
+        public static void UninstallConfirmationSaysWhatWillChange()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                const string data = @"C:\Data\UsageBar";
+                foreach (Strings t in new[] { Strings.Ko, Strings.En })
+                {
+                    Func<string> body = () => UninstallText.Confirm(t, SettingsFlow.PrepareUninstall(() => path), Exe, data);
+                    File.Delete(path);
+                    string none = body();
+                    Assert.True(none.Contains(t.UninstallNotConnected + ":\n" + path), "not connected, with the path: " + none);
+                    Assert.False(none.Contains(t.UninstallDisconnect), "nothing to disconnect: " + none);
+                    WriteCommand(path, "node mine.js");
+                    Assert.Equal(none, body(), "the user's own command: same as no file");
+
+                    WriteCommand(path, "{ \"C:/Tools/UsageBar/UsageBar.exe\" --tee || cat; } | node s.js");
+                    string ours = body();
+                    Assert.True(ours.Contains(t.UninstallDisconnect + ":\n" + path), "disconnects this file: " + ours);
+                    Assert.False(ours.Contains(t.UninstallNotConnected), "connected: " + ours);
+                    Assert.False(ours.Contains(t.UninstallOtherExe), "this exe: no extra path: " + ours);
+                    WriteCommand(path, "\"D:/Other/UsageBar.exe\" --statusline");
+                    string other = body();
+                    Assert.True(other.Contains(t.UninstallOtherExe + ":\nD:\\Other\\UsageBar.exe"), "the other exe's path: " + other);
+
+                    foreach (string text in new[] { none, ours, other })
+                    {
+                        Assert.True(text.Contains(t.UninstallAutoStart), "start with Windows: " + text);
+                        Assert.True(text.Contains(t.UninstallData + ":\n" + data), "data folder: " + text);
+                        Assert.True(text.EndsWith(t.UninstallExeStays, StringComparison.Ordinal), "the exe stays: " + text);
+                    }
+                }
+                Assert.True(Strings.Ko.UninstallData.Contains("설정 백업도 함께 삭제됩니다"), "11.3 1 wording");
+            }
+        }
+
+        // 11.3 4: 남은 것만 이유·경로와 함께 알린다.
+        [Test]
+        public static void UninstallReportsOnlyWhatIsLeft()
+        {
+            const string data = @"C:\Data\UsageBar";
+            foreach (Strings t in new[] { Strings.Ko, Strings.En })
+            {
+                Assert.Null(UninstallText.Left(t, new UninstallResult(), data, Exe), "nothing left: no dialog");
+                Assert.Equal(t.LeftAutoStart, UninstallText.Left(t, new UninstallResult { AutoStartLeft = true }, data, Exe), "start with Windows");
+                Assert.Equal(t.LeftFolder + ":\n" + data, UninstallText.Left(t, new UninstallResult { FolderLeft = true }, data, Exe), "folder and its path");
+                Assert.Equal(t.LeftFolder + ":\n" + data + "\n" + t.LeftExeInside,
+                    UninstallText.Left(t, new UninstallResult { FolderLeft = true }, data, @"c:\data\usagebar\bin\UsageBar.exe"), "because the exe is inside");
+                Assert.Equal(t.LeftFolder + ":\n" + data,
+                    UninstallText.Left(t, new UninstallResult { FolderLeft = true }, data, @"C:\Data\UsageBar2\UsageBar.exe"), "a folder with a similar name is not inside");
+                Assert.Equal(t.LeftBridges + ":\n" + data, UninstallText.Left(t, new UninstallResult { BridgesLeft = true }, data, Exe), "the folder may come back");
+                Assert.Equal(t.LeftAutoStart + "\n\n" + t.LeftFolder + ":\n" + data + "\n\n" + t.LeftBridges + ":\n" + data,
+                    UninstallText.Left(t, new UninstallResult { AutoStartLeft = true, FolderLeft = true, BridgesLeft = true }, data, Exe), "all in one message");
+            }
+        }
+
+        // 11.3 2·3: 해제를 저장하고 다시 읽어 확인한다. Problem이 None일 때만 다음(삭제)으로 넘어간다.
+        [Test]
+        public static void DisconnectAndVerifyIsOnlyFineWhenNothingIsLeft()
+        {
+            using (var dir = new TestDir())
+            {
+                string path = dir.PathOf("settings.json");
+                string backups = dir.PathOf("backups");
+                Func<string> at = () => path;
+                const string ours = "{ \"C:/A/UsageBar.exe\" --tee || cat; } | node s.js";
+                Func<SettingsFlow, SettingsFlow> run = flow => SettingsFlow.DisconnectAndVerify(flow, at, backups);
+
+                Assert.Equal(FlowProblem.None, run(SettingsFlow.PrepareUninstall(at)).Problem, "no file: nothing to do");
+                WriteCommand(path, ours);
+                Assert.Equal(FlowProblem.None, run(SettingsFlow.PrepareUninstall(at)).Problem, "disconnected");
+                Assert.True(File.ReadAllText(path).Contains("\"node s.js\""), "the user's command stays");
+
+                SettingsFlow skipped = SettingsFlow.PrepareUninstall(at);
+                WriteCommand(path, ours);   // 확인 창이 떠 있는 동안 다시 연결됨
+                Assert.Equal(FlowProblem.StillConnected, run(skipped).Problem, "connected again meanwhile");
+
+                SettingsFlow stale = SettingsFlow.PrepareUninstall(at);
+                WriteCommand(path, ours + " --mine");
+                SettingsFlow changed = run(stale);
+                Assert.Equal(FlowProblem.Changed, changed.Problem, "saving fails: file changed meanwhile");
+                Assert.Equal(path, changed.SettingsPath, "path for the message");
+                Assert.True(File.ReadAllText(path).Contains("--mine"), "the change is kept");
+
+                WriteCommand(path, "{ \"C:/A/UsageBar.exe\" --tee || cat; } | " + ours.Replace("C:/A", "C:/B"));
+                SettingsFlow inner = run(SettingsFlow.PrepareUninstall(at));
+                Assert.Equal(FlowProblem.StillConnected, inner.Problem, "wrapped twice");
+                Assert.Equal(ours.Replace("C:/A", "C:/B"), inner.Plan.OldCommand, "the command that is left, for the message");
+
+                WriteCommand(path, ours);
+                string broken = dir.PathOf("broken.json");
+                File.WriteAllText(broken, "{");
+                SettingsFlow unsure = SettingsFlow.DisconnectAndVerify(SettingsFlow.PrepareUninstall(at), () => broken, backups);   // 저장한 뒤 읽으니 망가져 있음
+                Assert.Equal(FlowProblem.NotVerified, unsure.Problem, "cannot confirm");
+            }
+        }
+
+        // 11.3 3: 해제를 저장한 뒤에는 "파일을 바꾸지 않았습니다" 같은 읽기 문제 안내가 틀릴 수 있어 확인 실패로 알린다.
+        [Test]
+        public static void VerifyProblemsAfterSavingAreReportedAsNotVerified()
+        {
+            Assert.Equal(FlowProblem.StillConnected, SettingsFlow.ProblemForVerify(FlowProblem.StillConnected), "still connected");
+            foreach (FlowProblem problem in new[] { FlowProblem.InvalidJson, FlowProblem.Unreadable, FlowProblem.BadConfigDir })
+                Assert.Equal(FlowProblem.NotVerified, SettingsFlow.ProblemForVerify(problem), problem.ToString());
+            Assert.Equal(FlowProblem.None, SettingsFlow.ProblemForVerify(FlowProblem.None), "verified");
         }
 
         // 안내 문구를 빠뜨려 다른 문제의 문구가 나오지 않게 한다: 문제마다 문구가 다르다.

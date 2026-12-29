@@ -314,6 +314,7 @@ namespace UsageBar
         private bool rendering;        // Render가 미니 창을 다시 놓는 중(패널은 끝에서 한 번 맞춘다)
         private PanelWindow panel;     // 6.7 패널(D6). 처음 열 때 만든다
         private bool disposed;
+        private bool removing;         // 메뉴로 제거하는 중(11.3 4): 타이머·감시를 다시 켜지 않는다
 
         // 6.5 두 번째 실행 알림. 고정 WM_APP 번호는 다른 프로그램의 방송과 겹칠 수 있어 이름으로 등록한다(실패하면 0).
         private static readonly uint ShowMenuMessage = Native.RegisterWindowMessage("UsageBar.ShowMenu.7d0c5e7a");
@@ -471,11 +472,24 @@ namespace UsageBar
             return Watch(fileName, delay);
         }
 
+        // 11.3 4: 데이터 폴더를 지우기 전에 타이머와 파일 감시를 멈춘다. 감시가 폴더를 잡고 있으면 지우지 못하고,
+        // 지운 뒤 다시 읽으면 없는 설정·값으로 바뀐다. 시간대 변경이나 이미 예약된 감시 이벤트가 다시 켜지 못하게 removing을 먼저 세운다.
+        private void StopWatching()
+        {
+            removing = true;
+            minuteTimer.Stop();
+            stateTimer.Stop();
+            usageDelay.Stop();
+            configDelay.Stop();
+            if (usageWatcher != null) usageWatcher.Dispose();
+            if (configWatcher != null) configWatcher.Dispose();
+        }
+
         private void Post(Action action)
         {
             ui.Post(delegate
             {
-                if (!disposed) action();
+                if (!disposed && !removing) action();
             }, null);
         }
 
@@ -663,6 +677,7 @@ namespace UsageBar
 
         private void ScheduleMinute()
         {
+            if (removing) return;
             minuteTimer.Stop();
             minuteTimer.Interval = GuiTiming.MsToNextMinute(DateTime.UtcNow);
             minuteTimer.Start();
