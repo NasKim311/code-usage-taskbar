@@ -103,6 +103,24 @@ namespace UsageBar.Tests
         }
     }
 
+    // 폴더 연결(정션). 관리자 권한 없이 만들 수 있다.
+    public static class TestLinks
+    {
+        public static void Junction(string link, string target)
+        {
+            var start = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c mklink /J \"" + link + "\" \"" + target + "\"");
+            start.UseShellExecute = false;
+            start.CreateNoWindow = true;
+            start.RedirectStandardOutput = true;
+            using (var process = System.Diagnostics.Process.Start(start))
+            {
+                process.StandardOutput.ReadToEnd();
+                process.WaitForExit();
+            }
+            Assert.True(Directory.Exists(link), "junction made: " + link);
+        }
+    }
+
     public static class Text
     {
         // 줄바꿈을 늘 \n으로 만든다. 소스 파일의 줄바꿈이 CRLF로 바뀌어도 기대값이 흔들리지 않게 한다.

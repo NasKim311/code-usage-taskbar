@@ -56,7 +56,9 @@
     ```
   - 테스트(`AppMenuTests`): 파일 없음·`statusLine` 없음·사용자 명령 → `None`이고 `Changes` false. `--statusline`·`--tee` 두 형태와 다른 위치의 exe → `None`이고 `Changes` true, 이때 `VerifyRemoved`는 `StillConnected`. `Apply` 뒤 `VerifyRemoved`는 `None`이고 원래 명령이 남음. 띄어쓰기가 다른 `--tee` 명령 → `StillConnected`. JSON 오류·UTF-16 → `InvalidJson`, 잠긴 파일 → `Unreadable`, 잘못된 설정 폴더 → `BadConfigDir`.
 
-- [ ] **Step 3: 기다리기와 지우기** — `src/Uninstaller.cs`. `BridgeWaitMs`는 ①에서 정한 값이다. 200ms는 확인 간격이다.
+- [x] **Step 3: 기다리기와 지우기** — `src/Uninstaller.cs`. `BridgeWaitMs`는 ①에서 정한 값이다. 200ms는 확인 간격이다.
+  - 2026-12-29 구현: 아래 코드에 더해, 백신 등이 파일을 잠깐 잡고 있는 경우를 위해 `DeleteFolder`가 200ms 간격으로 5번까지 시도한다(계획에 없던 것). 데이터 폴더 자체가 읽기 전용이어도 지운다. 폴더 연결을 만드는 테스트 도우미는 `TestLinks.Junction`으로 옮겨 Step 2 테스트와 함께 쓴다. 메뉴에는 아직 연결하지 않음(Step 4). 테스트 317개 3회 통과, 변이 여섯(연결을 따라감, 읽기 전용, 멈춘 뒤 기록, 한 번만 시도, 자기 자신도 셈, 마지막 확인 생략) 확인.
+  - 검토 반영(Nas 결정 2026-12-29, 추천대로): ① 이름이 점·공백으로 끝나는 항목은 건너뜀(`...` 폴더가 위 폴더로 읽혀 밖을 지우던 문제) ② `catch (Exception)`으로 하나가 실패해도 계속 ③ 데이터 폴더 자체가 연결이면 지우지 않고 false ④ 5번 시도를 설계서 11.3 4에 적음 ⑤ `OtherInstances`가 프로세스 목록을 인자로 받아 이름·실패를 테스트 ⑥ 하드 링크는 그대로. ⑦은 Step 4. 테스트 `ALinkedDataFolderIsLeftAlone`, `NamesThatPointElsewhereAreSkipped`, `AFileThatCannotBeChangedDoesNotStopTheRest` 추가. 320개 3회 통과, 변이 넷(좁은 catch, 데이터 폴더 연결을 따라감, 틀린 프로세스 이름, 실패를 0으로) 확인. ①의 변이는 실제로 위 폴더를 지우고 비정상 종료하므로 돌리지 않음(검토에서 재현). 아래 코드는 검토 전 모양이고 최종은 `src/Uninstaller.cs`.
 
     ```csharp
     // 다른 UsageBar.exe가 없어지면 true, 시간이 다 되면 false.
@@ -109,7 +111,8 @@
 
 - [ ] **Step 4: 메뉴와 흐름** — `MenuModel.Build`의 `About`과 `Exit` 사이에 `Uninstall`. 기존 테스트 `MenuShowsOneConnectItemForEachState`의 기대값도 `…,-,About,Uninstall,Exit`로 바꾼다.
   - Step 2 검토에서 넘어온 것(Nas 결정 2026-12-29): `ShowProblem`이 `StillConnected`일 때도 지금 명령을 보임. 연결되지 않았으면 확인 창에 "연결 안 됨: <settings.json 경로>"(11.3 1). `UnreadableContent`(한/영)에 "드라이브나 네트워크 폴더가 연결되지 않았을 수 있습니다"를 더함.
-  - 구현할 때 볼 것: 해제를 저장한 뒤 `VerifyRemoved`가 `InvalidJson`이면 "이 파일을 바꾸지 않았습니다"라는 기존 문구가 사실과 다르다(그 사이 다른 프로그램이 파일을 망가뜨린 드문 경우).
+  - Step 3 검토에서 넘어온 것(Nas 결정 2026-12-29): 6의 백그라운드 작업에서 예상 못 한 예외가 나도 "남음"으로 처리하고 7·8을 꼭 지난다. exe가 데이터 폴더 안에 있어 남았으면 그 이유를 알린다(11.3 4). `UninstallAsync`는 `RunAsync` 안에서 끝까지 await한다(`menuBusy`가 다시 연결을 막게).
+  - 구현할 때 볼 것: 실행 중이 아닌 다른 `UsageBar.exe`가 데이터 폴더 안에 있으면 함께 지워져 "UsageBar.exe는 지우지 않습니다" 문구와 어긋난다. 해제를 저장한 뒤 `VerifyRemoved`가 `InvalidJson`이면 "이 파일을 바꾸지 않았습니다"라는 기존 문구가 사실과 다르다(그 사이 다른 프로그램이 파일을 망가뜨린 드문 경우).
   - 문구: `UsageBar 제거…` / `Uninstall UsageBar…`, 단추 `제거` / `Uninstall`. 확인 창 본문은 하는 일만 적는다: 연결 해제(대상 파일, 다른 위치면 exe 경로), 자동 실행 해제, 데이터 폴더 경로와 "설정 백업도 함께 삭제됩니다", "UsageBar.exe는 지우지 않습니다. 끝나면 탐색기로 위치를 보여 줍니다".
   - `TaskDialogs.Confirm`에 기본 단추를 고르는 인자를 더한다(③). 연결·해제 확인 창은 지금 그대로 둔다.
   - `UninstallAsync` 순서:

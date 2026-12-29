@@ -13,6 +13,10 @@ namespace UsageBar
         // 테스트가 실제 %LOCALAPPDATA%에 쓰지 않도록 바꿀 수 있게 둔다. null이면 기본 경로.
         public static string PathOverride;
 
+        // 11.3 4 메뉴로 제거: 데이터 폴더를 지우기 직전에 켠다. 그 뒤에는 기록하지 않아 지운 폴더를 다시 만들지 않는다.
+        // 지우는 스레드와 다른 스레드가 함께 보므로 volatile.
+        public static volatile bool Stopped;
+
         public static string LogPath
         {
             get { return PathOverride ?? AppPaths.ErrorLogPath; }
@@ -30,6 +34,7 @@ namespace UsageBar
         // 기록 경로를 구하다 예외가 나도 기록하는 쪽(마지막 catch 등)으로 번지지 않게 한다(3장: 쓰기 실패 무시, 9단계 검토 1).
         private static string SafeLogPath()
         {
+            if (Stopped) return null;
             try
             {
                 return LogPath;

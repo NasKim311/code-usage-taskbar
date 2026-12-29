@@ -318,16 +318,7 @@ namespace UsageBar.Tests
                 string target = dir.PathOf("target");
                 string link = dir.PathOf("link");
                 Directory.CreateDirectory(target);
-                var start = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c mklink /J \"" + link + "\" \"" + target + "\"");
-                start.UseShellExecute = false;
-                start.CreateNoWindow = true;
-                start.RedirectStandardOutput = true;
-                using (var process = System.Diagnostics.Process.Start(start))
-                {
-                    process.StandardOutput.ReadToEnd();
-                    process.WaitForExit();
-                }
-                Assert.True(Directory.Exists(link), "junction made");
+                TestLinks.Junction(link, target);
                 try
                 {
                     Directory.Delete(target);
