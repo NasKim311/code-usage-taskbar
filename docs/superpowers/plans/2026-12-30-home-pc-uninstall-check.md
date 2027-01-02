@@ -6,6 +6,7 @@
 - 작성: 2026-12-30, 회사 PC
 - 대상: `2026-12-29-usagebar-14-uninstall-menu.md`의 Step 5(14단계). 설계는 설계서 6.5, 11.3.
 - 집 PC 레포: `C:\project\2026\code-usage-taskbar`
+- **집 PC 진행 결과 (2027-01-02):** 레포 맞추기, 빌드, 테스트(327개 통과), 백업, 연결, 자동 실행까지 했고 메뉴에 "UsageBar 제거…"가 보인다. **4의 ①~⑤는 Nas 결정으로 건너뛰어 확인하지 않았다.** 제거 흐름은 아직 실제 앱에서 실행한 적이 없다. 환경: Windows 11 Pro 10.0.26300, 배율 150%, UAC 켜짐. 원래 statusline 명령은 없었고(`--statusline`으로 연결), 새 빌드 exe는 바탕화면(OneDrive)에 두었다.
 
 ## 1. 지금 상태
 
@@ -49,7 +50,7 @@ dist/tests.exe | tail -1 # 327 run, 0 failed
 
 ## 3. 준비
 
-- [ ] **지금 상태 적기** (읽기만 한다)
+- [x] **지금 상태 적기** (읽기만 한다)
 
   ```bash
   S="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
@@ -59,7 +60,7 @@ dist/tests.exe | tail -1 # 327 run, 0 failed
   tasklist | grep -i usagebar
   ```
 
-- [ ] **백업** — 레포 밖에 둔다. settings.json의 `env`에 비밀 값이 있을 수 있으니 레포에 넣거나 내용을 공유하지 않는다.
+- [x] **백업** — 레포 밖에 둔다. settings.json의 `env`에 비밀 값이 있을 수 있으니 레포에 넣거나 내용을 공유하지 않는다.
 
   ```bash
   B="$HOME/usagebar-backup"
@@ -70,8 +71,8 @@ dist/tests.exe | tail -1 # 327 run, 0 failed
   - 데이터 폴더가 없으면(집 PC에서 쓴 적이 없으면) 두 번째 `cp`는 실패해도 된다. settings.json은 반드시 복사돼 있어야 한다.
   - 쓰던 `UsageBar.exe`가 있으면 그것도 `$B`에 복사한다.
 
-- [ ] **새 exe로 바꾸기** — 앱을 종료하고 `dist\UsageBar.exe`를 쓰던 위치에 덮어쓴다. 쓰던 것이 없으면 `%LOCALAPPDATA%\Programs\UsageBar\`에 둔다. **데이터 폴더 `%LOCALAPPDATA%\UsageBar` 안에는 두지 않는다.**
-- [ ] **시작 조건 맞추기** — 실행해서 statusline을 연결하고 "Windows 시작 시 자동 실행"을 켠다. 메뉴에 "UsageBar 제거…"가 보이는지 확인한다. 이때 statusline에 원래 명령이 있었는지 적어 둔다(4의 ③에서 기대하는 결과가 다르다).
+- [x] **새 exe로 바꾸기** — 앱을 종료하고 `dist\UsageBar.exe`를 쓰던 위치에 덮어쓴다. 쓰던 것이 없으면 `%LOCALAPPDATA%\Programs\UsageBar\`에 둔다. **데이터 폴더 `%LOCALAPPDATA%\UsageBar` 안에는 두지 않는다.**
+- [x] **시작 조건 맞추기** — 실행해서 statusline을 연결하고 "Windows 시작 시 자동 실행"을 켠다. 메뉴에 "UsageBar 제거…"가 보이는지 확인한다. 이때 statusline에 원래 명령이 있었는지 적어 둔다(4의 ③에서 기대하는 결과가 다르다).
 
 ## 4. 확인
 
@@ -79,16 +80,16 @@ dist/tests.exe | tail -1 # 327 run, 0 failed
 
 | | 할 일 | 기대하는 결과 | 결과 |
 |---|---|---|---|
-| ① 멈춤 | settings.json의 명령에서 `--tee \|\|`를 `--tee  \|\|`(공백 두 칸)로 바꿔 저장하고 "UsageBar 제거…"를 누른다. 원래 명령이 없어 `--statusline`으로 연결됐으면 `--statusline` 앞을 공백 두 칸으로 한다 | 확인 창 대신 "settings.json의 statusline에 아직 UsageBar가 있습니다" 안내와 지금 명령이 나온다. 데이터 폴더와 자동 실행이 그대로다 | |
-| | **공백을 한 칸으로 되돌린다.** 그동안 메뉴에 "statusline 연결"이 보여도 누르지 않는다 | 메뉴가 다시 "statusline 연결 해제"로 보인다 | |
-| ② 취소 | "UsageBar 제거…"를 누르고 확인 창이 뜨자마자 **Enter** | 창이 닫히고 아무것도 바뀌지 않는다. 앱도 계속 떠 있다 | |
-| | 다시 눌러 확인 창의 글을 읽는다. 그다음 취소 | settings.json 경로, 자동 실행 해제, 데이터 폴더 경로와 "설정 백업도 함께 삭제됩니다", exe는 지우지 않는다는 말, "길면 10초쯤"이 잘리지 않고 보인다 | |
-| ③ 제거 | Claude Code에 긴 답을 시키고, **응답하는 중에** 제거한다 | 길면 10초쯤 뒤 탐색기가 `UsageBar.exe`를 선택한 채 열리고 앱이 끝난다 | |
-| | statusline | 원래 명령이 있었으면 그대로 보인다. 없었으면 settings.json에서 `statusLine` 항목이 없어진다 | |
-| | 자동 실행 | 작업 관리자 시작 프로그램에 UsageBar가 없다 | |
-| | 데이터 폴더 | `%LOCALAPPDATA%\UsageBar`가 없다 | |
-| ④ 몇 분 뒤 | Claude Code를 계속 쓰다가 5분쯤 뒤 데이터 폴더를 다시 본다 | 다시 생기지 않았다 | |
-| ⑤ 재설치 | exe를 다시 실행한다 | 첫 실행 안내가 뜨고, 연결하면 사용률이 다시 보인다 | |
+| ① 멈춤 | settings.json의 명령에서 `--tee \|\|`를 `--tee  \|\|`(공백 두 칸)로 바꿔 저장하고 "UsageBar 제거…"를 누른다. 원래 명령이 없어 `--statusline`으로 연결됐으면 `--statusline` 앞을 공백 두 칸으로 한다 | 확인 창 대신 "settings.json의 statusline에 아직 UsageBar가 있습니다" 안내와 지금 명령이 나온다. 데이터 폴더와 자동 실행이 그대로다 | 확인 안 함 |
+| | **공백을 한 칸으로 되돌린다.** 그동안 메뉴에 "statusline 연결"이 보여도 누르지 않는다 | 메뉴가 다시 "statusline 연결 해제"로 보인다 | 확인 안 함 |
+| ② 취소 | "UsageBar 제거…"를 누르고 확인 창이 뜨자마자 **Enter** | 창이 닫히고 아무것도 바뀌지 않는다. 앱도 계속 떠 있다 | 확인 안 함 |
+| | 다시 눌러 확인 창의 글을 읽는다. 그다음 취소 | settings.json 경로, 자동 실행 해제, 데이터 폴더 경로와 "설정 백업도 함께 삭제됩니다", exe는 지우지 않는다는 말, "길면 10초쯤"이 잘리지 않고 보인다 | 확인 안 함 |
+| ③ 제거 | Claude Code에 긴 답을 시키고, **응답하는 중에** 제거한다 | 길면 10초쯤 뒤 탐색기가 `UsageBar.exe`를 선택한 채 열리고 앱이 끝난다 | 확인 안 함 |
+| | statusline | 원래 명령이 있었으면 그대로 보인다. 없었으면 settings.json에서 `statusLine` 항목이 없어진다 | 확인 안 함 |
+| | 자동 실행 | 작업 관리자 시작 프로그램에 UsageBar가 없다 | 확인 안 함 |
+| | 데이터 폴더 | `%LOCALAPPDATA%\UsageBar`가 없다 | 확인 안 함 |
+| ④ 몇 분 뒤 | Claude Code를 계속 쓰다가 5분쯤 뒤 데이터 폴더를 다시 본다 | 다시 생기지 않았다 | 확인 안 함 |
+| ⑤ 재설치 | exe를 다시 실행한다 | 첫 실행 안내가 뜨고, 연결하면 사용률이 다시 보인다 | 확인 안 함 |
 
 ③~④의 확인 명령(터미널을 새로 열었으면 3장의 `S=`, `B=` 줄을 먼저 다시 실행):
 
